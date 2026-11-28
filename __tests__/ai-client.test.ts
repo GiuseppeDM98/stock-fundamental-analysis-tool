@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildEffortConfig, buildResearchTools, buildThinkingParam, buildWebSearchTools, usesServerSideFallback } from "@/lib/ai/client";
-import { AI_MODEL_CATALOG } from "@/types/ai-settings";
+import { AI_MODEL_CATALOG, DEFAULT_AI_SETTINGS } from "@/types/ai-settings";
 
 describe("buildThinkingParam", () => {
   it("returns adaptive thinking whenever thinking is on, for any model", () => {
@@ -16,6 +16,24 @@ describe("buildThinkingParam", () => {
   it("uses between_tools on Sonnet 5.5, which rejects disabled with a 400", () => {
     // The API accepts between_tools only at effort high or below: since 2026-11-20 every request.
     expect(buildThinkingParam(false, "claude-sonnet-5-5")).toEqual({ type: "between_tools" });
+  });
+
+  it("keeps thinking adaptive on Opus 5.5 with the toggle off: the model has no off", () => {
+    // `disabled` is a 400 there at every effort, and `between_tools` is Sonnet 5.5 alone.
+    expect(buildThinkingParam(false, "claude-opus-5-5")).toEqual({ type: "adaptive" });
+    expect(buildThinkingParam(true, "claude-opus-5-5")).toEqual({ type: "adaptive" });
+  });
+});
+
+describe("Opus 5.5 catalog entry (the default since 2026-11-28)", () => {
+  it("is the app default, an Anthropic model with web search and the efforts up to high", () => {
+    expect(DEFAULT_AI_SETTINGS).toEqual({ model: "claude-opus-5-5", effort: "high", thinking: true });
+    const info = AI_MODEL_CATALOG["claude-opus-5-5"];
+    expect(info.provider).toBe("anthropic");
+    expect(info.efforts).toEqual(["low", "medium", "high"]);
+    expect(buildWebSearchTools("claude-opus-5-5", { maxUses: 5 })).toEqual([
+      { type: "web_search_20260209", name: "web_search", max_uses: 5, allowed_callers: ["direct"] },
+    ]);
   });
 });
 
@@ -66,8 +84,9 @@ describe("buildEffortConfig", () => {
 });
 
 describe("usesServerSideFallback", () => {
-  it("opts in Sonnet 5.5 only: no other catalog model, and never DeepSeek", () => {
+  it("opts in Sonnet 5.5 and Opus 5.5: no other catalog model, and never DeepSeek", () => {
     expect(usesServerSideFallback("claude-sonnet-5-5")).toBe(true);
+    expect(usesServerSideFallback("claude-opus-5-5")).toBe(true);
     for (const model of ["claude-opus-4-8", "claude-sonnet-5", "deepseek-v4-pro", "deepseek-flash"]) {
       expect(usesServerSideFallback(model)).toBe(false);
     }

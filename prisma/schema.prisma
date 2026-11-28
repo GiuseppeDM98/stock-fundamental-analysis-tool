@@ -31,8 +31,9 @@ model User {
   lastManualWatchlistRun  DateTime?
   // Global AI preferences — per-model/effort/thinking default used by every AI call
   // site (deep-value, verify, advisor, earnings) unless overridden per-request.
-  // "claude-opus-4-8" | "claude-sonnet-5" | "claude-sonnet-5-5" | "deepseek-v4-pro" | "deepseek-flash"
-  aiModel                 String              @default("claude-opus-4-8")
+  // A catalog id (types/ai-settings.ts, AI_MODEL_IDS). The default is DEFAULT_AI_SETTINGS.model:
+  // the stored value wins over the code, so the two change together.
+  aiModel                 String              @default("claude-opus-5-5")
   // "low" | "medium" | "high": what the app writes since 2026-11-20 (an older "xhigh" or "max" reads as "high")
   aiEffort                String              @default("high")
   aiThinkingEnabled        Boolean             @default(true)

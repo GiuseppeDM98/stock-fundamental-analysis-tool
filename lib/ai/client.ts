@@ -28,6 +28,9 @@ export function getAiClient(model: AiModelId): Anthropic {
  * every request the app sends, so the effort no longer decides anything here. */
 export function buildThinkingParam(thinking: boolean, model?: AiModelId): Anthropic.ThinkingConfigParam {
   if (thinking) return { type: "adaptive" };
+  // Opus 5.5 has no off: `disabled` is a 400 at every effort and `between_tools` is Sonnet
+  // 5.5's alone, so the toggle changes nothing there and the run records thinking as on.
+  if (model === "claude-opus-5-5") return { type: "adaptive" };
   // Sonnet 5.5 rejects `disabled` with a 400; `between_tools` is its off.
   return model === "claude-sonnet-5-5" ? { type: "between_tools" } : { type: "disabled" };
 }
@@ -44,17 +47,21 @@ export const SERVER_SIDE_FALLBACK_BETA = "server-side-fallback-2026-07-01";
 /** Whether a call on `model` opts into the server-side refusal fallback
  * (`fallbacks: "default"`).
  *
- * Only Claude Sonnet 5.5 among the catalog's models: its safety classifiers can decline
- * with HTTP 200 and `stop_reason: "refusal"`, and with the fallback the API re-runs a
- * `cyber` or `frontier_llm` decline on Claude Sonnet 5 inside the same call (it does not
- * retry `bio`, `reasoning_extraction` or `general_harms`, which still reach the routes as
- * a refusal). Opus 4.8 and Sonnet 5 take no fallback, and DeepSeek is a different
+ * Claude Sonnet 5.5 and Claude Opus 5.5 among the catalog's models: their safety classifiers
+ * can decline with HTTP 200 and `stop_reason: "refusal"`. With the fallback the API re-runs
+ * the decline inside the same call on the model Anthropic recommends for its category: on
+ * Sonnet 5.5 a `cyber` or `frontier_llm` decline goes to Claude Sonnet 5 (`bio`,
+ * `reasoning_extraction` and `general_harms` are not retried and still reach the routes as
+ * a refusal); on Opus 5.5 (2026-11-28) `reasoning_extraction` is not retried, and the model
+ * that answers runs without Opus 5.5's thinking blocks. A benign valuation flagged by a
+ * classifier is then an answer from another model, named in the saved text, not a failed
+ * run. Opus 4.8 and Sonnet 5 take no fallback, and DeepSeek is a different
  * provider behind the same SDK: its Anthropic-compat endpoint has no beta surface, so
  * the parameter is never sent there. A `between_tools` request that falls back runs on
  * Sonnet 5 with thinking disabled, server-side, so `buildThinkingParam()` needs no
  * special case. */
 export function usesServerSideFallback(model: string): boolean {
-  return model === "claude-sonnet-5-5";
+  return model === "claude-sonnet-5-5" || model === "claude-opus-5-5";
 }
 
 /** Claude's models use the native server-side web_search tool (executed and parsed by

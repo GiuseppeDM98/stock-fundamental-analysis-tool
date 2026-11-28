@@ -169,6 +169,7 @@
 - Fixed **AI answers that ended empty or with a misleading error when the model declined a request.** When Claude's safety filters decline (this can happen with Claude Sonnet 5.5), the Advisor, Deep Value and the analyst lenses now end with a visible note saying so, and the next-earnings lookup and the pasted-data preparation say "the model declined" instead of "no parseable result" or "malformed data". A Deep Value report cut off by the length limit now says so too, instead of ending silently.
 
 - Fixed **a busy or rate-limited AI provider being reported as a bad request**: the AI features now answer "try again later" in that case.
+- Fixed two readings of the **deterministic checks**: a discounted-cash-flow valuation that declares its enterprise value as the driver is no longer checked as if it were an EV/EBITDA multiple (the card could show a meaningless "1.00x" implied multiple in green), and the "same basis could not be verified" warning of the dataset preview now names the input that is actually missing.
 
 ## 🔧 Improvements
 
@@ -217,6 +218,7 @@
 - **DeepSeek web search now runs on DeepSeek's own Search API** — one key and one bill instead of a separate Tavily account, about 20× cheaper per search, and every result now carries its publication date so the Advisor can cite it. The `TAVILY_API_KEY` variable is no longer used.
 
 - **DeepSeek V4 Flash is now DeepSeek V4.1 Flash** (`deepseek-flash`): the provider retired the old model and routes it to the new one.
+- **Claude Opus 5.5 is now the default model** for the Deep Value analysis and the Analyst Panel. Accounts still on the previous default (Claude Opus 4.8) move to it automatically; Opus 4.8 stays in the model menu if you prefer it. On Opus 5.5 the model always reasons before answering, so the "thinking" switch has no effect there.
 
 ## 🔒 Security
 

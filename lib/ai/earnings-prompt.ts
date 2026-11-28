@@ -14,7 +14,7 @@
 
 /**
  * Token ceiling of the lookup's non-streaming call. The lookup runs on the user's stored
- * default (Opus 4.8 at `high` unless changed in Settings), whose adaptive thinking and
+ * default (Opus 5.5 at `high` unless changed in Settings), whose adaptive thinking and
  * web-search turns count toward it; the old 6000 had been sized for the Sonnet 5.5 `medium`
  * route fallback, which a valid stored default never reaches (2026-10-19). It must stay
  * under the SDK's non-streaming limit (~21.3k tokens: above it `messages.create` throws before

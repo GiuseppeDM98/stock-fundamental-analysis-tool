@@ -63,6 +63,19 @@ const SHARE_COUNT_JUMP_THRESHOLD = 0.1; // 10% YoY
 // without diluting a genuine multi-year coverage shortfall.
 const PAYOUT_LOOKBACK_YEARS = 3;
 
+/** Which input of kE is missing: the EBITDA the provider's EV/EBITDA implies, the statement
+ *  EBITDA, or a fiscal year that has both. Until 2026-11-28 the detail always blamed the
+ *  provider's EV, also on a dataset that had it and lacked the statement EBITDA (an insurer:
+ *  G.MI). */
+function basisUnverifiableDetail(extract: GroundedFinancials, basis: BasisReconciliation): string {
+  const provider = basis.years.some((y) => y.ebitdaProvider != null);
+  const statement = extract.financials.some((f) => f.ebitda != null && f.ebitda !== 0);
+  if (!provider && !statement) return "provider EV or EV/EBITDA absent · statement EBITDA absent";
+  if (!provider) return "provider EV or EV/EBITDA absent";
+  if (!statement) return "statement EBITDA absent";
+  return "no fiscal year with both";
+}
+
 function relDiff(stated: number, derived: number): number {
   return Math.abs(stated - derived) / (Math.abs(stated) || 1);
 }
@@ -147,7 +160,7 @@ export function checkReconciliation(extract: GroundedFinancials, basis: BasisRec
   // Basis-reconciliation warnings — these depend on `basis`, not just `extract`,
   // so they can't be folded into the per-row loop above.
   if (basis.kE == null) {
-    warnings.push({ code: "basis_unverifiable", severity: "warn", fiscalYear: null, detail: "evSales/enterpriseValue absent" });
+    warnings.push({ code: "basis_unverifiable", severity: "warn", fiscalYear: null, detail: basisUnverifiableDetail(extract, basis) });
   } else if (Math.abs(basis.kE - 1) > SAME_BASIS_TOLERANCE) {
     warnings.push({
       code: "basis_mismatch",

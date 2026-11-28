@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: November 28, 2026 — **Spec 07a retired** (the per-ticker summary), branch `chore/retire-spec-07a`; implemented in `a19fb6c` (PR #85), no migration: the Advisor's prompt reads one deterministic summary line per ticker and quotes every analysed ticker, `GET /api/history/[ticker]` serves daily closes behind a one-hour cache, the Hub lists the recent tickers with their verdict, and the ticker links to `/stocks/<ticker>`. Documented in valutazione.md § 2.10, advisor.md, shell.md, yahoo.md. **Code changed at the retirement**: the digest email escapes what the user typed and takes an optional `now`, and two concurrent requests for the same price history share one Yahoo call; six test gaps closed. The collaudo and the tour were on the code before: redo them after the deploy. The real Advisor run was redone on the isolated database. Open: the links answer 404 until spec 07b builds the page; no page reads the price history yet. Next: spec 07b (the stock page).
+**Last Updated**: November 28, 2026 — **The five-ticker tour is measured** (index § 3.20), branch `docs/giro-dei-ticker`: five Borsa Italiana tickers, five Deep Value runs each on one dataset, the three lenses on the first run. The runs, the scripted comparison and the findings (`confronto.md`, `rilievi.md`) stay outside the repo; the next two sessions (planning, model review) start from them. **Claude Opus 5.5 is the app's default**: catalog, route fallbacks and the `User.aiModel` column; migration `20261128174103_default_model_opus_5_5` rebuilds `User` and moves the rows on Opus 4.8, applied on Turso the same day (no row was on Opus 4.8). **Two defects of the checks fixed**: a DCF that declares the EV as its driver is no longer read as an EV/EBITDA bridge, and `basis_unverifiable` names the input that is missing. Documented in valutazione.md § 2.9 (durations on Opus 5.5), § 5.1, § 6. Open: the ticker links answer 404 until spec 07b; Vercel and DeepSeek durations are not measured. Next: spec 07b (the stock page).
 
 ---
 
@@ -22,7 +22,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 - **yahoo-finance2** `3.13.2` + **Zod** `4.6.7`
 - **Prisma** client `7.4.2` (CLI `7.10.0`) + **Turso** (libSQL) via `@prisma/adapter-libsql`
 - **Auth.js** `next-auth@5.0.0-beta.32` + **bcryptjs**
-- **Anthropic SDK** `0.133.0` — **Claude Opus 4.8** (the user's stored default), **Claude Sonnet 5.5** (pinned for the paste extraction and the research stage; route fallback for Advisor and earnings), **DeepSeek V4 Pro** / **V4.1 Flash** (same SDK via DeepSeek's Anthropic-compat endpoint); adaptive thinking and web search on every AI route; no effort above `high`, at most 5 searches per lens request. Who runs what, efforts and caps: doc/guide/valutazione.md § 6.
+- **Anthropic SDK** `0.133.0` — **Claude Opus 5.5** (the user's stored default since 2026-11-28, the default of the `User.aiModel` column; its thinking cannot be turned off; Opus 4.8 stays selectable), **Claude Sonnet 5.5** (pinned for the paste extraction and the research stage; route fallback for Advisor and earnings), **DeepSeek V4 Pro** / **V4.1 Flash** (same SDK via DeepSeek's Anthropic-compat endpoint); adaptive thinking and web search on every AI route; no effort above `high`, at most 5 searches per lens request. Who runs what, efforts and caps: doc/guide/valutazione.md § 6.
 - **Tailwind** `4.3.3` (`@tailwindcss/postcss`) + typography `0.5.20` + **Framer Motion** `11.18.2` + **Recharts** `2.15.4` + react-markdown + remark-gfm + node-html-parser
 - **Vitest** `4.1.11` + Testing Library `16.3.2` + **Playwright** `1.63.0` (e2e, isolated DB) + `tsx` (seed/e2e scripts). Tests live in `__tests__/` (Vitest) and `e2e/` (Playwright); how to run them: § Development Commands.
 
@@ -82,7 +82,7 @@ One line each: the page, the question it answers, where its detail lives (`doc/g
 ## Known Issues
 
 Cross-cutting only. A single area's blind spot lives in its guide: the Yahoo quote route (rate limits, no caching) in doc/guide/yahoo.md, the all-or-nothing Deep Value JSON parse in valutazione.md § 7 (gotcha 29), `/portfolio`'s currency assumption in portafoglio.md.
-- **Vercel Hobby: 300 s per function** — every AI call is its own request, persisted by the server and retried from its phase (2026-10-27); on Claude no phase measured from localhost passes 300 s since 2026-11-22 (the research in three parts, 126 s its longest; every lens and Deep Value request under 240 s). On DeepSeek a phase can (the web update, a research part): its durations are estimates. Vercel itself is read at the end of the series. Durations per phase: valutazione.md § 2.9. SETUP.md § Vercel Hobby.
+- **Vercel Hobby: 300 s per function** — every AI call is its own request, persisted by the server and retried from its phase (2026-10-27); on Claude no phase measured from localhost passes 300 s since 2026-11-22 (the research in three parts, 126 s its longest; every lens and Deep Value request under 240 s, on Opus 5.5 too, 2026-11-28). On DeepSeek a phase can (the web update, a research part): its durations are estimates. Vercel itself is read at the end of the series. Durations per phase: valutazione.md § 2.9. SETUP.md § Vercel Hobby.
 - **Tailwind 4 browser floor** — Safari 16.4+, Chrome/Edge 111+, Firefox 128+; Tailwind 3's hex palette stays pinned in `app/tailwind-v3-palette.css`. AGENTS.md gotcha #32.
 
 ---
@@ -138,6 +138,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 - No resume of a web research after its tab was closed: its `ResearchRun` is dropped after 24 hours, and a new research starts from the statements (spec 05f, 2026-11-22).
 - No Borsa Italiana dividend history (ex-dates, payment dates) by ISIN: the dividend card reads the dataset's DPS and the model's path; only the cron reads «paid today» (spec 06, 2026-11-23).
 - No dividend card on the live Deep Value panel of /analyze: only on the saved detail page (spec 06, 2026-11-23).
+- No note beside the thinking toggle on Opus 5.5, where it is inert (the model has no off): spec 08b writes it (2026-11-28).
 - No page at `/stocks/[ticker]`: every ticker link answers 404 until spec 07b, and no page reads `/api/history` yet (spec 07a, 2026-11-28).
 - No notification (email) when a run ends after its tab was closed: the status line on /analyses is the only signal (spec 05c, 2026-10-27).
 - No web-search cap on the Advisor or the earnings lookup (`buildWebSearchTools(model)` without `maxUses`): a lens request has one, 5 searches, and the Deep Value's web update 8; on DeepSeek a cap binds the loop's rounds, not the searches (spec 05d and 05e, 2026-11-22).
