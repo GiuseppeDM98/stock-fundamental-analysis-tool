@@ -8,7 +8,7 @@ Project-specific patterns, conventions, and knowledge for AI agents working on t
 
 ## Project Context
 
-Next.js 15 stock fundamental analysis tool with AI-generated investment analysis (Claude Opus 4.8 on every route as the user's stored default, Claude Sonnet 5.5 as the Advisor/earnings route fallback and the pinned Grounded extraction, DeepSeek V4 Pro as a user-selectable alternative provider, all with web search — see doc/guide/valutazione.md § 6), portfolio tracker with live P&L, watchlist, and user accounts with saved reports. Pipeline: Discover (Advisor) → Decide (Deep Value) → Monitor (Watchlist/Portfolio).
+Next.js 15 stock fundamental analysis tool with AI-generated investment analysis (Claude Opus 5.5 on every route as the user's stored default since 2026-11-28, Opus 4.8 still selectable, Claude Sonnet 5.5 as the Advisor/earnings route fallback and the pinned Grounded extraction, DeepSeek V4 Pro as a user-selectable alternative provider, all with web search — see doc/guide/valutazione.md § 6), portfolio tracker with live P&L, watchlist, and user accounts with saved reports. Pipeline: Discover (Advisor) → Decide (Deep Value) → Monitor (Watchlist/Portfolio).
 
 **Tech Stack:** Next.js 15 (App Router), TypeScript (strict), React 19, yahoo-finance2, Prisma 7 + Turso (libSQL), Auth.js v5, Anthropic SDK, Vitest + Testing Library, Tailwind CSS + `@tailwindcss/typography`, Framer Motion, Recharts
 

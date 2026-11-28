@@ -255,13 +255,34 @@ function isEvBridge(method: string): boolean | null {
 /** An EV bridge on EBITDA: the one bridge whose (equity + net debt + minorities) / driver
  *  is an EV/EBITDA, the multiple the dataset history, the basis reconciliation and the
  *  market-implied read are all built on. An EV/EBITDA method by definition, or a DCF on
- *  FCFF whose driver label names EBITDA. Never an equity-value method (equity / EBITDA is no
+ *  FCFF whose driver label names EBITDA and whose driver value is not the EV itself
+ *  (driverIsTheEv). Never an equity-value method (equity / EBITDA is no
  *  EV multiple, and a DPS per share turned it into a meaningless number on a DDM), nor
  *  SOTP, NAV or EV/RAB (their driver is a value already summed). */
-function isEvOnEbitda(method: string, bridge: { driver: string } | undefined): boolean {
+function isEvOnEbitda(method: string, bridge: EvDriverRead | undefined, intrinsicPerShare?: number): boolean {
   if (!bridge || isEvBridge(method) !== true) return false;
   const family = methodFamily(method);
-  return family === "evebitda" || (family === "dcf" && /\bebitda\b/i.test(bridge.driver));
+  if (family === "evebitda") return true;
+  return family === "dcf" && /\bebitda\b/i.test(bridge.driver) && !driverIsTheEv(bridge, intrinsicPerShare);
+}
+
+type EvDriverRead = Pick<ValuationBridge, "driver" | "driverValue" | "netDebt" | "minorities" | "shares"> & { intrinsicPerShare?: number };
+
+/** How close (equity + net debt + minorities) / driver must be to 1 for the driver to be the
+ *  EV the bridge itself recovers. No EV/EBITDA sits near 1x, so the band cannot swallow a
+ *  real multiple. */
+const DRIVER_IS_EV_TOLERANCE = 0.05;
+
+/** Whether the declared driver value is the enterprise value itself: a DCF may declare the
+ *  EV it summed and only mention EBITDA in the label ("EV from DCF FCFF 2027-2036 (EBITDA
+ *  2026 …)": two real runs on 2026-11-28). The label alone read that as a bridge on EBITDA,
+ *  and the gates then carried EV / EV = 1.00x as the implied multiple.
+ *  @param intrinsicPerShare the cross-check passes its own: its bridge has none. False
+ *    when it is unknown. */
+function driverIsTheEv(bridge: EvDriverRead, intrinsicPerShare: number | undefined = bridge.intrinsicPerShare): boolean {
+  if (intrinsicPerShare == null || bridge.driverValue === 0) return false;
+  const ev = intrinsicPerShare * bridge.shares + bridge.netDebt + bridge.minorities;
+  return Math.abs(ev / bridge.driverValue - 1) < DRIVER_IS_EV_TOLERANCE;
 }
 
 function checkOneScenario(
@@ -535,7 +556,7 @@ function checkCrossCheckBridge(
   let impliedMultiple: number | null = null;
   let impliedMultipleProvider: number | null = null;
   let impliedPercentile: number | null = null;
-  if (isEvOnEbitda(crossCheck.method, bridge) && bridge.shares !== 0 && bridge.driverValue !== 0) {
+  if (isEvOnEbitda(crossCheck.method, bridge, intrinsicPerShare) && bridge.shares !== 0 && bridge.driverValue !== 0) {
     const equityValue = intrinsicPerShare * bridge.shares;
     const evBridge = bridge.netDebt + bridge.minorities;
     impliedMultiple = (equityValue + evBridge) / bridge.driverValue;
@@ -559,7 +580,7 @@ function checkCrossCheckBasis(result: ParsedAnalystResult, { dataset, basis }: D
   if (!result.crossCheck) {
     return { code: "cross_check_basis", status: "unavailable", detail: "no cross-check declared" };
   }
-  if (result.crossCheck.bridge && !isEvOnEbitda(result.crossCheck.method, result.crossCheck.bridge)) {
+  if (result.crossCheck.bridge && !isEvOnEbitda(result.crossCheck.method, result.crossCheck.bridge, result.crossCheck.intrinsicPerShare)) {
     return { code: "cross_check_basis", status: "unavailable", detail: NOT_EV_EBITDA };
   }
   if (basis.kE == null || basis.adjustedEvEbitda == null) {

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { aiModelIdSchema } from "@/lib/ai/ai-preferences";
-import { AI_MODEL_CATALOG, callSiteDefaultEffort, isAiEffort, normalizeAiModelId } from "@/types/ai-settings";
+import { AI_MODEL_CATALOG, DEFAULT_AI_SETTINGS, callSiteDefaultEffort, isAiEffort, normalizeAiModelId } from "@/types/ai-settings";
 import type { AiSettings } from "@/types/ai-settings";
 
 const settingsSchema = z
@@ -32,7 +32,7 @@ export async function GET() {
     select: { aiModel: true, aiEffort: true, aiThinkingEnabled: true },
   });
 
-  const model = (user && normalizeAiModelId(user.aiModel)) ?? "claude-opus-4-8";
+  const model = (user && normalizeAiModelId(user.aiModel)) ?? DEFAULT_AI_SETTINGS.model;
   const stored = user?.aiEffort ?? "high";
   const settings: AiSettings = {
     model,

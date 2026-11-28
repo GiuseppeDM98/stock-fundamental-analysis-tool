@@ -212,7 +212,7 @@ Every AI call is one request ≤ 300 s, persisted by the server and retried from
 
 Upgrading to Pro lifts the ceiling to 800s by raising `maxDuration` to 800 in the three long routes (deep-value, verify, research). A queue+polling architecture, or Vercel Workflows (no duration limit), would remove it on Hobby too, at the cost of a new data model and of live streaming — evaluated and not planned for a personal tool.
 
-**Measured after the split** (2026-11-22, Opus 4.8 `high`, localhost, ENAV.MI): every lens request and every Deep Value request under 240 s (the Deep Value took 338 s as one request); the research, 245-496 s that day as one request and 668 s on CE.MI on 2026-11-20, is three requests since the same day: CE.MI took 207 s in all, its longest part 126 s. On Claude no phase measured from localhost passes 300 s; Vercel itself is read at the end of the series.
+**Measured after the split** (2026-11-22, Opus 4.8 `high`, localhost, ENAV.MI): every lens request and every Deep Value request under 240 s (the Deep Value took 338 s as one request); the research, 245-496 s that day as one request and 668 s on CE.MI on 2026-11-20, is three requests since the same day: CE.MI took 207 s in all, its longest part 126 s. **Measured on Opus 5.5 `high`** (2026-11-28, the default since that day; 25 runs and 15 lenses on five tickers, localhost): no request past 240 s, the longest a 177 s valuation; per phase in `doc/guide/valutazione.md` § 2.9. On Claude no phase measured from localhost passes 300 s; Vercel itself is read at the end of the series.
 
 ---
 

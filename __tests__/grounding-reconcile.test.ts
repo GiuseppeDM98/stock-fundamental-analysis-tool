@@ -140,7 +140,22 @@ describe("basis_unverifiable / basis_mismatch", () => {
     const basis = computeBasisReconciliation(extract); // no multiples at all ⇒ kE null
     const warnings = checkReconciliation(extract, basis);
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatchObject({ code: "basis_unverifiable", fiscalYear: null });
+    expect(warnings[0]).toMatchObject({ code: "basis_unverifiable", fiscalYear: null, detail: "provider EV or EV/EBITDA absent" });
+  });
+
+  it("names the input kE lacks: until 2026-11-28 it always blamed the provider EV, also when the statement EBITDA was the missing one", () => {
+    const detailOf = (extract: ReturnType<typeof makeExtract>) =>
+      checkReconciliation(extract, computeBasisReconciliation(extract)).find((w) => w.code === "basis_unverifiable")?.detail;
+    const providerRow = makeMultiplesRow({ fiscalYear: 2025, evEbitda: 10, enterpriseValue: 87046 });
+    // An insurer (G.MI): EV and EV/EBITDA from the provider, no EBITDA in the statements.
+    expect(detailOf(makeExtract({ financials: [makeFinancialsRow({ fiscalYear: 2025 })], multiples: [providerRow] }))).toBe("statement EBITDA absent");
+    expect(detailOf(makeExtract({ financials: [makeFinancialsRow({ fiscalYear: 2025 })], multiples: [makeMultiplesRow({ fiscalYear: 2025, pe: 9 })] }))).toBe(
+      "provider EV or EV/EBITDA absent · statement EBITDA absent"
+    );
+    // Both exist, never in the same fiscal year.
+    expect(
+      detailOf(makeExtract({ financials: [makeFinancialsRow({ fiscalYear: 2024 }), makeFinancialsRow({ fiscalYear: 2025, ebitda: 1353 })], multiples: [{ ...providerRow, fiscalYear: 2024 }] }))
+    ).toBe("no fiscal year with both");
   });
 
   it("fires basis_mismatch (THE IREN CASE) when kE is verifiable but outside tolerance", () => {

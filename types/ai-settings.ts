@@ -1,6 +1,7 @@
 export type AiProvider = "anthropic" | "deepseek";
 
 export const AI_MODEL_IDS = [
+  "claude-opus-5-5",
   "claude-opus-4-8",
   "claude-sonnet-5",
   "claude-sonnet-5-5",
@@ -33,6 +34,15 @@ export interface AiModelInfo {
 }
 
 export const AI_MODEL_CATALOG: Record<AiModelId, AiModelInfo> = {
+  // The app's default since 2026-11-28. Its thinking cannot be turned off (the API answers
+  // 400 to `disabled` at every effort): lib/ai/client.ts sends `adaptive` whatever the
+  // toggle says, and the effort is the only control of how much it thinks.
+  "claude-opus-5-5": {
+    label: "Claude Opus 5.5",
+    provider: "anthropic",
+    efforts: CLAUDE_EFFORTS,
+    supportsWebSearch: true,
+  },
   "claude-opus-4-8": {
     label: "Claude Opus 4.8",
     provider: "anthropic",
@@ -92,8 +102,10 @@ export const AI_MODEL_CATALOG: Record<AiModelId, AiModelInfo> = {
  *  any more; an unknown stored id falls back to the route default, never reaches the provider. */
 export const LEGACY_AI_MODEL_IDS: Record<string, AiModelId> = {};
 
+// The same model is the default of the `User.aiModel` column (prisma/schema.prisma): the
+// stored value wins over this one, so the two change together, with a migration.
 export const DEFAULT_AI_SETTINGS: AiSettings = {
-  model: "claude-opus-4-8",
+  model: "claude-opus-5-5",
   effort: "high",
   thinking: true,
 };

@@ -63,7 +63,7 @@ import { readLensRow, saveLensBlind, saveLensCritique, saveLensResult, type Lens
 import { AnalysisRunGone } from "@/lib/analysis-run-errors";
 import type { AnalystResult } from "@/components/report/types";
 
-const DEFAULT_SETTINGS: AiSettings = { model: "claude-opus-4-8", effort: "high", thinking: true };
+const DEFAULT_SETTINGS: AiSettings = { model: "claude-opus-5-5", effort: "high", thinking: true };
 
 // The highest effort each request of a lens runs at, whatever the run's effort: the lever
 // if a phase measures past 240 s (lowering `final` makes only the final numbers cheaper).

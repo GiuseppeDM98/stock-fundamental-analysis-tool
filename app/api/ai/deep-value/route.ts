@@ -33,7 +33,7 @@ import { phaseModelSettings, runReportPart, runUpdatePhase, runValuationPhase, t
 import { claimRunPhase, failAnalysisRun, setRunPrice, startAnalysisRun, type ClaimedPhase } from "@/lib/analyses-store";
 import { AnalysisRunConflict, AnalysisRunNotFound } from "@/lib/analysis-run-errors";
 
-const DEFAULT_SETTINGS: AiSettings = { model: "claude-opus-4-8", effort: "high", thinking: true };
+const DEFAULT_SETTINGS: AiSettings = { model: "claude-opus-5-5", effort: "high", thinking: true };
 
 // Vercel's builder rejects any maxDuration above what the *currently deployed* plan
 // allows: Hobby with Fluid Compute caps it at 300 (see SETUP.md's maxDuration table), so

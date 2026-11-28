@@ -30,9 +30,9 @@ describe("GET /api/settings/ai — no effort above high reaches the modal (2026-
     expect((await (await GET()).json()).effort).toBe("medium");
   });
 
-  it("answers high without a user row", async () => {
+  it("answers the app default without a user row", async () => {
     findUniqueMock.mockResolvedValueOnce(null);
-    expect(await (await GET()).json()).toEqual({ model: "claude-opus-4-8", effort: "high", thinking: true });
+    expect(await (await GET()).json()).toEqual({ model: "claude-opus-5-5", effort: "high", thinking: true });
   });
 });
 

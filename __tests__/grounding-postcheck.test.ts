@@ -809,6 +809,35 @@ describe("the EV/EBITDA gates read only an EV bridge on EBITDA", () => {
     expect(gateOf(onFcf, "netdebt_trajectory").detail).toBe("no scenario targets FY2026");
   });
 
+  it("a DCF that declares the EV itself as its driver is no bridge on EBITDA, whatever its label mentions", () => {
+    // ENAV.MI and RACE.MI, 2026-11-28: the label named EBITDA in a parenthesis, the gates read
+    // EV / EV as a 1.00x multiple with a +985% wedge, and trailing_forward passed on them.
+    const { multiple: _multiple, ...bridge } = scenarioAt(4.2).bridge!;
+    const ev = bridge.intrinsicPerShare * bridge.shares + bridge.netDebt + bridge.minorities;
+    const base: BridgeScenario = { fairValue: scenarioAt(4.2).fairValue, bridge: { ...bridge, driver: "EV from DCF FCFF 2027-2036 (EBITDA 2026 275)", driverValue: ev } };
+    const postCheck = checkValuationBridges(makeInput({ method: "DCF (FCFF)", base }), 0, 14.18, "EUR", extract)!;
+    const read = postCheck.scenarios.find((s) => s.scenario === "base")!;
+    expect(read.impliedMultiple).toBeNull();
+    expect(read.growthWedgePct).toBeNull();
+    expect(gateOf(postCheck, "basis_same").detail).toBe("not an EV/EBITDA bridge");
+    expect(gateOf(postCheck, "trailing_forward").detail).toBe("not an EV/EBITDA bridge");
+
+    // The same driver on the cross-check, whose intrinsic sits outside its bridge.
+    const crossed = checkValuationBridges(
+      makeInput({ crossCheck: { method: "DCF (FCFF)", intrinsicPerShare: bridge.intrinsicPerShare, reconciliation: "", bridge: { ...bridge, driver: "EV from DCF (EBITDA 2026 275)", driverValue: ev } } }),
+      0,
+      14.18,
+      "EUR",
+      extract
+    )!;
+    expect(crossed.crossCheckBridge!.impliedMultiple).toBeNull();
+    expect(gateOf(crossed, "cross_check_basis").detail).toBe("not an EV/EBITDA bridge");
+
+    // A real multiple near the band edge is still read: 1.2x is not "the EV itself".
+    const low = checkValuationBridges(makeInput({ method: "DCF (FCFF)", base: { fairValue: base.fairValue, bridge: { ...bridge, driver: "Normalized EBITDA", driverValue: ev / 1.2 } } }), 0, 14.18, "EUR", extract)!;
+    expect(low.scenarios.find((s) => s.scenario === "base")!.impliedMultiple).toBeCloseTo(1.2, 6);
+  });
+
   it("a DCF on FCFE is an equity bridge; a method of no known family cannot be read as either", () => {
     const fcfe = checkValuationBridges(makeInput({ method: "DCF on FCFE" }), 0, 14.18, "EUR", extract)!;
     expect(gateOf(fcfe, "netdebt_trajectory").detail).toBe("equity bridge · net debt 0");
