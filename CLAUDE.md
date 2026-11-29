@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: November 28, 2026 — **The five-ticker tour is measured** (index § 3.20), branch `docs/giro-dei-ticker`: five Borsa Italiana tickers, five Deep Value runs each on one dataset, the three lenses on the first run. The runs, the scripted comparison and the findings (`confronto.md`, `rilievi.md`) stay outside the repo; the next two sessions (planning, model review) start from them. **Claude Opus 5.5 is the app's default**: catalog, route fallbacks and the `User.aiModel` column; migration `20261128174103_default_model_opus_5_5` rebuilds `User` and moves the rows on Opus 4.8, applied on Turso the same day (no row was on Opus 4.8). **Two defects of the checks fixed**: a DCF that declares the EV as its driver is no longer read as an EV/EBITDA bridge, and `basis_unverifiable` names the input that is missing. Documented in valutazione.md § 2.9 (durations on Opus 5.5), § 5.1, § 6. Open: the ticker links answer 404 until spec 07b; Vercel and DeepSeek durations are not measured. Next: spec 07b (the stock page).
+**Last Updated**: November 29, 2026 — **The model review is written** (index § 3.21), branch `docs/model-review`, no app code: `doc/evoluzioni/09-revisione-del-modello.md` answers the owner's nine questions on the tour's evidence (the base value moves 9.6–29.4 % across five runs, one lever per ticker; the median of three runs moves 4.6–8.5 %). Twelve owner decisions (D-177…D-188), 19 adopted choices (T-80…T-98), contracts C-28…C-34 and **seven specs `09a`…`09g`, all before 07b**: one reading point for the verdict · declared cost of capital, lever and DCF flows with four gates · five valuations per run, the median kept · margin of safety computed by code, reliability beside the verdict, three significant figures · lenses beside the number · method by company profile with dividend gates · financial profile and dataset rows. Each spec carries its comparison run on the tour's tickers. Open: the seven specs are not adversarially read; the ticker links answer 404 until spec 07b; Vercel and DeepSeek durations are not measured. Next: the adversarial reading of 09a…09g, then spec 09a.
 
 ---
 
@@ -146,7 +146,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, the retirement dates and the owner's decisions. Live: 07b (next), 08a, 08b; after 08b, one `/deep-value` realignment pass (D-76).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, the retirement dates and the owner's decisions. Live: 09a…09g (the model review of 2026-11-29: their adversarial reading first, then 09a), then 07b, 08a, 08b; after 08b, one `/deep-value` realignment pass (D-76).
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
 
