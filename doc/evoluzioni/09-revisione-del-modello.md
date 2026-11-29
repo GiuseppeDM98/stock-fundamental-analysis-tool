@@ -1,6 +1,6 @@
 # 09 — Revisione del modello di valutazione
 
-> **Stato**: documento di revisione, scritto il 2026-11-29 (branch `docs/model-review`). Non è una spec: non si implementa e non si ritira da solo. Le sue proposte vivono nelle spec `09a`…`09g`; l'ultima spec ritirata della revisione porta nelle guide ciò che di questo documento deve restare, e lo cancella.
+> **Stato**: documento di revisione, scritto il 2026-11-29 (branch `docs/model-review`). Non è una spec: non si implementa e non si ritira da solo. Le sue proposte vivono nelle spec `09a`…`09g` (otto dalla lettura adversariale del 2026-11-29: la 09d è divisa in `09d1` e `09d2`, D-189); l'ultima spec ritirata della revisione porta nelle guide ciò che di questo documento deve restare, e lo cancella.
 
 Questo documento risponde alle nove domande dell'owner sul modello, dalla prima chiamata all'ultimo numero a video, con le prove del giro dei ticker del 2026-11-28 (indice § 3.20). Separa ciò che i dati provano dalle ipotesi. Le decisioni che ne escono sono in `00-INDICE.md` § 3.21 (D-177…D-188), le scelte adottate in § 4 (T-80…T-98), i contratti in § 6 (C-28…C-34).
 
@@ -162,12 +162,12 @@ I cinque ticker: CE.MI (banca), G.MI (assicurazione), ENAV.MI (concessione regol
 | R-3 | `processi-collaudo.mjs` cadeva su una freccia | chiuso nel giro, in `claude-config` |
 | R-4 | il metodo primario cambia su ENAV.MI | 09f (metodo per profilo); la RAB nel dataset alla 09g |
 | R-5 | il metodo di controllo cambia, e con lui il gate | 09f (controllo per regola, DDM sopra soglia) |
-| R-6 | su RACE.MI DCF e controllo distano del 36–82 % | 09b (i flussi dichiarati), 09d (alza il margine e abbassa l'affidabilità) |
+| R-6 | su RACE.MI DCF e controllo distano del 36–82 % | 09b (i flussi dichiarati), 09d1 (alza il margine), 09d2 (abbassa l'affidabilità) |
 | R-7 | un DCF dichiara l'EV, non ciò che lo genera | 09b (`dcf` nel JSON, gate `dcf_recompute`) |
 | R-8 | il costo del capitale dichiarato oscilla o manca | 09b (`costOfCapital`, gate `cost_of_capital`) |
 | R-9 | dove il metodo è un multiplo, la dispersione è nel multiplo | 09b (`leverBasis`, gate `lever_basis`), 09c (mediana) |
 | R-10 | debito netto e azioni del ponte cambiano fra le run | 09b (fatti strutturati della nota web), 09g (azioni di fine periodo) |
-| R-11 | probabilità quasi costanti | nessuna cura: il valore atteso sta entro il ±4 % dal base su quattro ticker e non entra in nessuna decisione; la 09d le toglie dai fattori del margine |
+| R-11 | probabilità quasi costanti | nessuna cura: il valore atteso sta entro il ±4 % dal base su quattro ticker e non entra in nessuna decisione; la 09d1 le toglie dai fattori del margine |
 | R-12 | il base si muove del 9,6–29,4 %, il verdetto cambia | 09c (cinque valutazioni, mediana) |
 | R-13 | sentiero del dividendo stabile, copertura non calcolabile su 3 ticker | 09f (sentiero pagabile per scenario), 09g (righe dei finanziari) |
 | R-14 | le lenti si muovono poco dopo il report | nessuna cura: è l'effetto della regola contro l'ancoraggio; la 09e le toglie dal numero |
@@ -177,7 +177,7 @@ I cinque ticker: CE.MI (banca), G.MI (assicurazione), ENAV.MI (concessione regol
 | R-18 | il prezzo di soglia dello Scettico è il suo ribassista | 09e (gate `kill_price` esteso) |
 | R-19 | la copertura del dataset decide quanti gate si calcolano | 09g (gate per profilo, righe dei finanziari, RAB) |
 | R-20 | dati del provider senza senso per il settore | 09g |
-| R-21 | due decimali su cifre che si muovono di decine di punti | 09d (tre cifre significative, l'intervallo) |
+| R-21 | due decimali su cifre che si muovono di decine di punti | 09d2 (tre cifre significative, l'intervallo) |
 | R-22 | il testo del report coincide col JSON | nessuna cura: funziona |
 | R-23 | la prima metà del report al 91 % del tetto | 09c (la sezione 5 passa alla seconda metà) |
 | R-24 | un dataset per ticker | limite dichiarato; diventa una richiesta alla pianificazione (§ 6) |
@@ -197,7 +197,7 @@ Ogni proposta dice il problema misurato, come si verifica e quanto costa per ana
 | 1 | Un solo punto di lettura per verdetto, prezzo d'acquisto, intervallo delle lenti e affidabilità | cinque superfici ricompongono a mano; due definizioni di distanza; `<` contro `<=`; la pagina dell'analisi senza verdetto (§ 2.9) | test: ogni superficie mostra lo stesso verdetto dello stesso seed; nessuna run AI | nessuno | 09a |
 | 2 | Costo del capitale, leva e flussi del DCF dichiarati nel JSON; il codice rifà il conto; tasso, premio e beta fissati | R-7, R-8, R-9, R-10, R-28: i pezzi stanno nel testo in 22 run su 25 e mai nel JSON; su RACE.MI il WACC è 7,5 con pezzi diversi | run di confronto su CE.MI e RACE.MI col dataset esportato: `costOfCapital` completo, i tre gate nuovi calcolati; su RACE.MI il premio passa da 4,5–5,0 a 5,5 | nessuna richiesta in più | 09b |
 | 3 | Cinque valutazioni sulla stessa nota web, vale la run mediana | R-12: 9,6–29,4 % di dispersione, il verdetto cambia in 1 run su 5 su due ticker | run di confronto su CE.MI e RACE.MI: la dispersione dei cinque campioni contro 19,0 e 29,4 % del giro (chiude R-25) | +0,96–1,40 $; nessun secondo in più | 09c |
-| 4 | Il margine di sicurezza calcolato dal codice, l'affidabilità accanto al verdetto, tre cifre significative | § 2.5: il 25 % copre il ribassista in 13 run su 25 ed è insufficiente su ZEST.MI; nessun gate entra nel verdetto; R-21 | run di confronto sui cinque ticker senza richieste nuove dove basta il JSON esportato; una run reale su ZEST.MI: margine atteso 30–40 | nessuno | 09d |
+| 4 | Il margine di sicurezza calcolato dal codice, l'affidabilità accanto al verdetto, tre cifre significative | § 2.5: il 25 % copre il ribassista in 13 run su 25 ed è insufficiente su ZEST.MI; nessun gate entra nel verdetto; R-21 | run di confronto sui cinque ticker senza richieste nuove dove basta il JSON esportato; una run reale su ZEST.MI: margine atteso 30–40 | nessuno | 09d1, 09d2 |
 | 5 | Le lenti fuori dal numero, coi gate sui propri numeri | R-15…R-18: consenso al +38,7 % su RACE.MI; orizzonte rosso mai riparato | pannello ripetuto su CE.MI e RACE.MI (chiude R-27) | nessuno in più per analisi | 09e |
 | 6 | Il metodo per profilo; il controllo per regola; rendimento implicito e sentiero pagabile | R-4, R-5, R-13: il metodo cambia su ENAV.MI, il controllo su CE.MI e G.MI | run di confronto su ENAV.MI e CE.MI: stesso metodo primario e stesso controllo nei cinque campioni | nessuna richiesta in più | 09f |
 | 7 | Il profilo finanziario e le righe del dataset che mancano | R-19, R-20, R-10: 7 gate su 17 non calcolabili sui finanziari; azioni di ZEST.MI; RAB di ENAV.MI | ricerca rifatta su CE.MI e ENAV.MI: righe nuove presenti, gate non calcolabili in calo | una ricerca per ticker, come oggi | 09g |
@@ -214,10 +214,10 @@ Ogni proposta dice il problema misurato, come si verifica e quanto costa per ana
 
 Non sono decise qui: sono domande che questa revisione apre e che toccano il prodotto, non il modello.
 
-1. **Che cosa fa l'Advisor di un verdetto poco affidabile** (R-6, R-17). Dalla 09d il riepilogo per ticker porta l'affidabilità: il prompt dell'Advisor può ignorarla, citarla, o non consigliare su un verdetto ad affidabilità bassa.
+1. **Che cosa fa l'Advisor di un verdetto poco affidabile** (R-6, R-17). Dalla 09d2 il riepilogo per ticker porta l'affidabilità: il prompt dell'Advisor può ignorarla, citarla, o non consigliare su un verdetto ad affidabilità bassa. **Decisa il 2026-11-29 (D-196)**: la cita, e non consiglia un acquisto su un verdetto ad affidabilità bassa senza dirlo.
 2. **Lo storico dei dataset per ticker** (R-24). Oggi una ricerca nuova rifà tutto e un dataset salvato si riusa per 7 giorni. Per sapere quanto un dataset sposta il risultato servono due dataset dello stesso ticker confrontabili.
 3. **Quando un'analisi è superata** (R-12, R-25). Con cinque valutazioni un'analisi costa di più: serve una regola che dica quando rifarla (nuovi risultati, prezzo fuori dall'intervallo, età).
 4. **Il costo del pannello delle lenti** (§ 2.6). Fuori dal numero, le tre lenti costano 2,07–3,14 $ per una critica e un intervallo: quante lenti, e se di default.
-5. **Il tasso privo di rischio di un gruppo globale quotato a Milano** (R-6). Le tre lenti di RACE.MI indicano BTP contro Bund come leva principale; la regola di oggi è il Paese della società.
+5. **Il tasso privo di rischio di un gruppo globale quotato a Milano** (R-6). Le tre lenti di RACE.MI indicano BTP contro Bund come leva principale; la regola di oggi è il Paese della società. **Decisa il 2026-11-29 (D-202)**: il decennale del Paese della borsa e della valuta di quotazione.
 6. **Un secondo modello** (R-26). Se la dispersione misurata è del modello o del metodo si vede solo rifacendo un ticker su un altro modello.
 7. **Un profilo per immobiliari e fondi** (09g § 10). I profili sono quattro e una società immobiliare o un fondo quotato cade oggi in `holding` (NAV). Se un ticker dell'owner lo chiede, serve dire se basta o se ne nasce un quinto, con le sue righe del dataset.
