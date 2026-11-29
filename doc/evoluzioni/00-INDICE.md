@@ -38,7 +38,7 @@
 > `AGENTS.md`, una riga per gruppo di file). La 05d, la 05e e la 05f sono implementate e ritirate il 2026-11-22, la 06 implementata e ritirata il 2026-11-23 (§ 3.18), la 07a implementata e ritirata il 2026-11-28 (§ 3.19); il prossimo passo è implementare la 07b.
 > **Il giro dei ticker (D-121) è fatto il 2026-11-28** (§ 3.20), anticipato dall'owner a prima della 07b: cinque titoli, cinque run Deep Value ciascuno su Opus 5.5, che dallo stesso giorno è il default dell'app (D-172). `confronto.md` e `rilievi.md`, nella cartella del giro fuori dal repo, sono la lettura obbligata delle due sessioni che seguono (pianificazione, revisione del modello).
 > **La revisione del modello è fatta il 2026-11-29** (§ 3.21): le nove risposte, l'esito dei 30 rilievi e le proposte sono in `09-revisione-del-modello.md`; 12 decisioni dell'owner D-177…D-188 (D-179 chiude la «mediana di più run» di D-121: cinque valutazioni, vale la mediana; D-180 toglie le lenti dal numero; D-177 fa calcolare il margine di sicurezza al codice; D-182 porta il profilo finanziario dentro la serie), 19 scelte T-80…T-98, contratti C-28…C-34, sette spec `09a`…`09g` da implementare **prima della 07b** (D-183). Le vive erano dieci: 09a…09g, 07b, 08a, 08b.
-> **Lettura adversariale delle sette fatta il 2026-11-29** (§ 3.22: otto lettori Opus in sola lettura, uno per spec più uno trasversale; 246 + 29 rilievi riletti sul codice, nessuno smentito; 23 decisioni dell'owner D-189…D-211; 52 scelte T-99…T-150 e T-81, T-92, T-94, T-96, T-97 riscritte; la 09d divisa in `09d1` e `09d2` (D-189); contratti C-2, C-7, C-10, C-12, C-16, C-17, C-19, C-26 e C-28…C-34 aggiornati; ciò che i contratti nuovi rompono in 07b, 08a, 08b e `PROMPT-RITIRO.md` è elencato in § 3.22 e non corretto: le tre non erano in lettura). Le vive sono undici: 09a, 09b, 09c, 09d1, 09d2, 09e, 09f, 09g, 07b, 08a, 08b. Il prossimo passo è aggiornare in loco `PROMPT-RITIRO.md` per le otto, poi implementare la 09a.
+> **Lettura adversariale delle sette fatta il 2026-11-29** (§ 3.22: otto lettori Opus in sola lettura, uno per spec più uno trasversale; 246 + 29 rilievi riletti sul codice, nessuno smentito; 23 decisioni dell'owner D-189…D-211; 52 scelte T-99…T-150 e T-81, T-92, T-94, T-96, T-97 riscritte; la 09d divisa in `09d1` e `09d2` (D-189); contratti C-2, C-7, C-10, C-12, C-16, C-17, C-19, C-26 e C-28…C-34 aggiornati; ciò che i contratti nuovi rompono in 07b, 08a, 08b e `PROMPT-RITIRO.md` è elencato in § 3.22 e non corretto: le tre non erano in lettura). Le vive sono undici: 09a, 09b, 09c, 09d1, 09d2, 09e, 09f, 09g, 07b, 08a, 08b. `PROMPT-RITIRO.md` è aggiornato in loco per le otto lo stesso giorno (branch `docs/prompt-ritiro-09`: parametri rimisurati, corpo riallineato al testo di `08`, regola 6 di § 7 riscritta); il prossimo passo è implementare la 09a.
 
 ## 1. I punti, con le parole dell'owner (2026-10-11)
 
@@ -497,7 +497,8 @@ Sessione senza codice (branch `docs/adversarial-reading-09`), senza run AI e sen
 | 08b § 4 | «con MoS 0 la zona watch è assente» | il margine lo calcola il codice, fra 15 e 40 (D-177): il caso resta solo per le analisi salvate prima | 09d1 |
 | 08b (catalogo dei modelli) | Haiku 5.5 entra nel catalogo | `PROFILE_DECIDER_MODEL = "claude-haiku-5-5"` è già una costante del decisore (C-33): resta fuori dalla scelta dell'utente | 09f |
 | 08b, `CLAUDE.md` | «17 gates» | 21, 24, 25 codici (T-119); gate nascosti per profilo (`hiddenByProfile`) | 09b, 09f, 09g |
-| `PROMPT-RITIRO.md` | le misure (`valutazione.md` 354 righe, `AGENTS.md` 487), le guide citate, i precedenti | `valutazione.md` 356 righe oggi e `doc/guide/dataset.md` dalla 09a (T-102); le run di confronto e `misure-09x.md` (regola 17, T-101); otto spec da ritirare, col file della 09d diviso | l'aggiornamento in loco, il passo dopo questa lettura |
+| `PROMPT-RITIRO.md` | le misure (`valutazione.md` 354 righe, `AGENTS.md` 487), le guide citate, i precedenti | `valutazione.md` 356 righe oggi e `doc/guide/dataset.md` dalla 09a (T-102); le run di confronto e `misure-09x.md` (regola 17, T-101); otto spec da ritirare, col file della 09d diviso | **portata il 2026-11-29** (l'aggiornamento in loco, branch `docs/prompt-ritiro-09`; le misure sono quelle del giorno: `valutazione.md` 356, `AGENTS.md` 487) |
+| 08b § 8 | «il ritiro della cartella segue la regola 6 (storia della serie → `README.md § Documentazione`, sezione da creare al ritiro)» | nessuna storia della serie si scrive: la regola 6 è riscritta il 2026-11-29 col prompt di ritiro, l'archivio è `git log -- doc/evoluzioni` | l'aggiornamento in loco di `PROMPT-RITIRO.md` |
 
 ## 4. Scelte adottate dal pianificatore («adottata, ribaltabile» — rovesciabili prima dell'implementazione)
 
@@ -698,7 +699,7 @@ Dopo la divisione (D-23) le spec vive sono `01 02 03 04 05a 05b 06 07a 07b 08a 0
 
 Le `05d`, `05e` e `05f`, scritte il 2026-11-20, sono state lette il 2026-11-21 con la riga `SERIE: doc/evoluzioni/ · INDICE: doc/evoluzioni/00-INDICE.md · SPEC VIVE: 05d 05e 05f` e quattro lettori (uno per spec, uno trasversale): § 3.17. La serie ha già il suo prompt di ritiro (`PROMPT-RITIRO.md`); la 05d, la 05e e la 05f sono ritirate il 2026-11-22, la 06 il 2026-11-23, la 07a il 2026-11-28; il passo dopo era implementare la 07b, fino al 2026-11-29.
 
-Le sette spec della revisione del modello (`09a`…`09g`, § 3.21), scritte il 2026-11-29, sono state lette lo stesso giorno con la riga `SERIE: doc/evoluzioni/ · INDICE: doc/evoluzioni/00-INDICE.md · SPEC VIVE: 09a 09b 09c 09d 09e 09f 09g` e otto lettori (uno per spec, uno trasversale): § 3.22. Dalla lettura escono otto spec (la 09d divisa in 09d1 e 09d2). Il passo dopo è aggiornare in loco `PROMPT-RITIRO.md` per le otto; poi si implementa la 09a.
+Le sette spec della revisione del modello (`09a`…`09g`, § 3.21), scritte il 2026-11-29, sono state lette lo stesso giorno con la riga `SERIE: doc/evoluzioni/ · INDICE: doc/evoluzioni/00-INDICE.md · SPEC VIVE: 09a 09b 09c 09d 09e 09f 09g` e otto lettori (uno per spec, uno trasversale): § 3.22. Dalla lettura escono otto spec (la 09d divisa in 09d1 e 09d2). `PROMPT-RITIRO.md` è aggiornato in loco per le otto il 2026-11-29; il passo dopo è implementare la 09a.
 
 ## 6. Contratti condivisi fra spec (da usare IDENTICI: nome, firma, file)
 
@@ -774,10 +775,13 @@ Le sette spec della revisione del modello (`09a`…`09g`, § 3.21), scritte il 2
 6. **Ritiro**: una spec in esercizio si ritira con `doc/evoluzioni/PROMPT-RITIRO.md` (generato
    con `08_CREA_RITIRO_SPEC` di claude-config e rigenerato il 2026-10-11 dopo la lettura
    adversariale; dal 2026-10-14 chi lo usa dopo un ritiro aggiorna in loco i precedenti e le
-   misure e lascia il corpo com'è, e si rigenera solo se cambia il metodo):
+   misure e lascia il corpo com'è, e si rigenera solo se cambia il metodo; il 2026-11-29 è
+   aggiornato in loco per le otto 09x, col corpo riallineato al testo di `08` di quel giorno):
    verifica criterio per criterio, travaso del perché nei documenti, `git rm` della
-   spec, stato chiuso con un grep. L'ultima spec (08b) ritira la cartella intera (storia della
-   serie → `README.md § Documentazione`, sezione da creare al ritiro).
+   spec, stato chiuso con un grep. L'ultima spec (08b) ritira la cartella intera: nessuna storia
+   della serie si scrive, né nel README né altrove (owner, 2026-11-29; prima «storia della serie →
+   `README.md § Documentazione`»): le date e che cosa ha corretto ogni ritiro stanno in
+   `git log -- doc/evoluzioni`.
 7. **Il collaudo guidato** segue `WORKFLOW.md § 2-3`: ambiente isolato (`.e2e/e2e.db`), decoy
    nel seed, fasi A–G, esito atteso dichiarato prima, ogni esito promosso a test.
    `e2e/support/test.ts` rifiuta `/api/ai/**`: ogni percorso AI toccato si collauda con test
