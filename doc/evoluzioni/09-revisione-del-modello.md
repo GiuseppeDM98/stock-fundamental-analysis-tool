@@ -1,6 +1,6 @@
 # 09 — Revisione del modello di valutazione
 
-> **Stato**: documento di revisione, scritto il 2026-11-29 (branch `docs/model-review`). Non è una spec: non si implementa e non si ritira da solo. Le sue proposte vivono nelle spec `09a`…`09g` (otto dalla lettura adversariale del 2026-11-29: la 09d è divisa in `09d1` e `09d2`, D-189); l'ultima spec ritirata della revisione porta nelle guide ciò che di questo documento deve restare, e lo cancella.
+> **Stato**: documento di revisione, scritto il 2026-11-29 (branch `docs/model-review`). Non è una spec: non si implementa. Le sue proposte vivono nelle spec `09a`…`09g` (otto dalla lettura adversariale del 2026-11-29: la 09d è divisa in `09d1` e `09d2`, D-189); la sessione che implementa l'ultima, la 09g, porta nelle guide ciò che di questo documento deve restare e lo cancella nel suo commit (dal 2026-12-17).
 
 Questo documento risponde alle nove domande dell'owner sul modello, dalla prima chiamata all'ultimo numero a video, con le prove del giro dei ticker del 2026-11-28 (indice § 3.20). Separa ciò che i dati provano dalle ipotesi. Le decisioni che ne escono sono in `00-INDICE.md` § 3.21 (D-177…D-188), le scelte adottate in § 4 (T-80…T-98), i contratti in § 6 (C-28…C-34).
 

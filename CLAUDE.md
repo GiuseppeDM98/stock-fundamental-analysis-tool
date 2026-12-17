@@ -2,7 +2,7 @@
 
 Current project state and context for AI assistants. Implementation patterns & gotchas live in [AGENTS.md](AGENTS.md), domain detail in `doc/guide/` (listed in AGENTS.md § Guides).
 
-> **Before starting any work, read [WORKFLOW.md](WORKFLOW.md)**: the standing session rules (explicit approval before any commit, one branch and one commit per session, Italian replies, guided verification). They live in the repo, not in agent memory.
+> **Before starting any work, read [WORKFLOW.md](WORKFLOW.md)**: the standing session rules (explicit approval before any commit, one branch and one commit per session, Italian replies, the verification every change goes through). They live in the repo, not in agent memory.
 
 > **This file is an index** (since 2026-11-21): what exists and where it is documented, one line per feature. A behaviour detail goes to its guide, a repo-wide rule to AGENTS.md, a single page's blind spot to its guide, history to `git log`; nothing is described twice.
 
@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: November 29, 2026 — **The retirement prompt is updated in place for the eight model-review specs** (`doc/evoluzioni/PROMPT-RITIRO.md`), branch `docs/prompt-ritiro-09`, no app code, no AI run, no server: its parameters re-measured on the repo, its body realigned to the standard text, the precedents cut to one line per commit. New in it: the comparison run (index rule 17) is checked when 09b…09g retire, each retirement carries into 07b, 08a, 08b the entries of the § 3.22 table it made true, and `09-revisione-del-modello.md` leaves with 09g; no history of the series is written when the folder goes (index rule 6, rewritten). The specs before 07b are eight (09d split, D-189): `09a` one reading point · `09b` declared levers and gates · `09c` five valuations · `09d1` computed margin · `09d2` reliability and three figures · `09e` lenses beside the number · `09f` method by profile · `09g` financial profile. Open: what the new contracts break in 07b, 08a, 08b is listed in § 3.22, not corrected; Vercel and DeepSeek durations are not measured. Next: spec 09a.
+**Last Updated**: December 17, 2026 — **The repo follows the new method** (WORKFLOW.md §§ 1-2: one spec = one session = one commit = one page = one «ok»): documents only, no app code, no AI run, no server. The session that implements a spec verifies it whole, shows the before and the after, and deletes the spec in the same commit; the «ok» goes as far as the merge into `develop`, while production and a Turso migration are steps of their own (WORKFLOW.md § 3). The retirement prompt is gone: what only it knew is in `doc/evoluzioni/00-INDICE.md` § 8, and each live spec ends with its `/implementa` line and its own instructions. The specs before 07b are eight: `09a` one reading point · `09b` declared levers and gates · `09c` five valuations · `09d1` computed margin · `09d2` reliability and three figures · `09e` lenses beside the number · `09f` method by profile · `09g` financial profile. Open: what they break in 07b, 08a, 08b is listed in § 3.22, and each 09x session carries its own entries there; Vercel and DeepSeek durations are not measured. Next: spec 09a.
 
 ---
 
@@ -146,7 +146,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, the retirement dates and the owner's decisions. Live: 09a, 09b, 09c, 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29, `PROMPT-RITIRO.md` updated in place the same day: 09a is next), then 07b, 08a, 08b; after 08b, one `/deep-value` realignment pass (D-76).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09a, 09b, 09c, 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29: 09a is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
 

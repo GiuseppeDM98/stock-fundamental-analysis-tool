@@ -1,6 +1,6 @@
 # Collaudo — the gates, the e2e suite, the isolated environment and their traps
 
-Read this before running the gates, the e2e suite, a manual tour or a real AI run in a collaudo: `scripts/ci-local.sh`, `playwright.config.ts`, `e2e/` (specs, `run-isolated.ts`, `prepare-db.ts`, `support/`), `scripts/seed-e2e.ts`. WORKFLOW.md § 3 keeps the commands, the gates and their order, each rule in one line; this guide keeps why each rule exists, its history and its measurements. The blocks below moved here from WORKFLOW.md § 3 on 2026-11-22, when that section was brought under 12,000 characters: each is the text as it stood there, dates included.
+Read this before running the gates, the e2e suite, a capture of the before and the after or a real AI run in a collaudo: `scripts/ci-local.sh`, `playwright.config.ts`, `e2e/` (specs, `run-isolated.ts`, `prepare-db.ts`, `support/`), `scripts/seed-e2e.ts`. WORKFLOW.md § 3 keeps the commands, the gates and their order, each rule in one line; this guide keeps why each rule exists, its history and its measurements. The blocks below moved here from WORKFLOW.md § 3 on 2026-11-22, when that section was brought under 12,000 characters: each is the text as it stood there, dates included.
 
 ## 1. Gates — local CI (`npm run ci:local`)
 
@@ -26,9 +26,9 @@ Sessions are JWT (Auth.js v5 credentials provider, `session: { strategy: "jwt" }
 
 ## 3. Running the app by hand
 
-**`.env` points `TURSO_DATABASE_URL` at the hosted Turso database (`libsql://…`).** A checkout that keeps its variables in `.env.local` instead (the Windows one, 2026-10-29) is in the same position: Next.js reads both. A plain `npm run dev` therefore reads and writes production data. Anything run by hand must override the variables in the shell (variables already present in the environment win over `.env`, for Next.js and for Prisma's `dotenv`). The e2e tooling already does this; the command for a manual tour is in WORKFLOW.md § 3.
+**`.env` points `TURSO_DATABASE_URL` at the hosted Turso database (`libsql://…`).** A checkout that keeps its variables in `.env.local` instead (the Windows one, 2026-10-29) is in the same position: Next.js reads both. A plain `npm run dev` therefore reads and writes production data. Anything run by hand must override the variables in the shell (variables already present in the environment win over `.env`, for Next.js and for Prisma's `dotenv`). The e2e tooling already does this; the command for a server started by hand is in WORKFLOW.md § 3. The database comes first, from `npx tsx e2e/prepare-db.ts` (new file, migrations, fixtures): `npm run seed:e2e` only fills a file that already has the schema, and phase G deletes `.e2e/`.
 
-Quotes are live in this mode, not stubbed. To show a missing provider key, add `ANTHROPIC_API_KEY="" DEEPSEEK_API_KEY=""` to the command: a variable present in the environment wins over `.env.local` even when empty (verified on Windows, 2026-11-09), so an AI route answers 503 without spending. After any schema change restart the dev server: it keeps a stale Prisma client and crashes with `no such column` (AGENTS.md, gotcha #7).
+Quotes are live in this mode, not stubbed. To show a missing provider key, add `ANTHROPIC_API_KEY="" DEEPSEEK_API_KEY=""` to the command: a variable present in the environment wins over `.env.local` even when empty (verified on Windows, 2026-11-09), so the research route answers 503, and a Deep Value or lens phase ends in an `error` event, without spending (2026-12-17). After any schema change restart the dev server: it keeps a stale Prisma client and crashes with `no such column` (AGENTS.md, gotcha #7).
 
 ## 4. Seed and throwaway identities
 
@@ -45,9 +45,23 @@ Quotes are live in this mode, not stubbed. To show a missing provider key, add `
 
 For a throwaway user created on the fly: `POST /api/auth/register` with `{ "email": "e2e+<tag>@example.test", "password": "<8+ chars>" }` returns 201 while `DISABLE_REGISTRATION` is not `true`. Sign in over HTTP with `GET /api/auth/csrf` (cookie jar), then `POST /api/auth/callback/credentials` with `csrfToken`, `email`, `password`, `json=true` as form data. Send the body with `curl --data-urlencode`: a raw `+` in `e2e+tag@…` is read as a space and the login silently fails (302, no session). A 302 that sets `authjs.session-token` is success, and `GET /api/auth/session` then returns the user (verified 2026-10-11).
 
-## 5. Handing the app to the owner (obligation 5)
+## 5. Photographing the before and the after (obligation 5)
 
-The seeded tickers are invented and a manual run's quotes are live, so a page that needs a quote (`/analyze`) shows nothing past the error in the owner's browser (2026-10-29). Open such a page in a headed Playwright window instead: A's `storageState`, the suite's guards (quotes and FX stubbed, paid routes blocked, `serviceWorkers: "block"`), one window per item, closed by you after each outcome. A script that signs in on a freshly started `next dev` waits for `networkidle` before filling the form: a click before hydration submits it as a native GET (`/login?`) and no session is set (2026-11-09).
+The captures (`cattura.mjs` of the `collaudo` skill, since 2026-12-17) run on the server started by hand of § 3, with the fixtures of § 4: there is no copy of real data here. They use a browser of their own: the suite's guards are in it only if the plan asks for them (below).
+
+- **Quotes.** The seeded tickers are invented and the quotes of a server started by hand are live, so a page loses its prices and verdicts and `/analyze` shows nothing past the error (2026-10-29). The plan's `prepara` names a module beside it that installs the suite's own guards before any page opens: quotes, price history and FX from the stubs, everything off localhost and every paid route refused.
+
+  ```js
+  import { pathToFileURL } from "node:url";
+  const { installNetworkGuards } = await import(pathToFileURL("<the repo>/e2e/support/test.ts").href);
+  export default ({ context }) => installNetworkGuards(context, []);
+  ```
+
+  The guards are TypeScript, so the captures run as `npx tsx "$HOME/.claude/skills/collaudo/cattura.mjs" prima <plan>`. Tried on 2026-12-17: `/analyze?ticker=FNCT.MI` and `/portfolio` show prices and verdicts. The web font they refuse leaves one console error in both pictures.
+- **Getting in.** A script that signs in on a freshly started `next dev` waits for `networkidle` before filling the form: a click before hydration submits it as a native GET (`/login?`) and no session is set (2026-11-09). In the plan's `accesso` that wait is the first step. The sessions the suite saves in `.e2e/state/` are signed with its throwaway secret (`buildIsolatedEnv()` in `e2e/support/env.ts`), so a server that signs with the secret of `.env` refuses them.
+- **Print.** A `script` step with `page.emulateMedia({ media: "print" })` gives what «Download PDF» (`window.print()`) prints, as `e2e/visual.spec.ts` does.
+- **The email digest.** A throwaway `tsx` script writes `renderWatchlistDigestHtml` (`lib/email.ts`) to a file, photographed like a page. The cron route is never called: it sends mail.
+- **A window for the owner, only if they ask to see something live** (2026-12-17). Their browser cannot reuse a script's `storageState`: give them A's email and password and the exact URL on the seeded server, and keep the fixtures until they have looked. A page that needs a quote opens in a headed Playwright window instead, signed in as A through the form (WORKFLOW.md § 3, «Getting in»: the suite's `.e2e/state/` does not open this server), with the suite's guards (quotes and FX stubbed, paid routes blocked, `serviceWorkers: "block"`), closed by you when they have looked.
 
 ## 6. Real AI runs in a collaudo
 

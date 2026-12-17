@@ -382,7 +382,7 @@ Cifre inventate.
 
 **Schermate**: cambiano `hub` e `analyses` (un ticker in più) e `analysis-grounded` con la sua stampa (il dettaglio di `fixed_inputs` guadagna la distanza delle azioni); si rigenerano con `npm run e2e:visual:update`, e il diff delle immagini si guarda prima di tenerle: ogni altra schermata deve restare identica.
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 DB isolato, mai la produzione.
 
@@ -390,11 +390,11 @@ DB isolato, mai la produzione.
 |---|---|---|
 | A | baseline verde; un dataset vecchio (senza i campi) si legge come prima | verde |
 | B | seed nuovo: il dataset e l'analisi di Banca Airone | letti dal DB |
-| C | script Playwright (headed): la pagina di AIRN.MI coi 17 controlli, la riga dei nascosti col suo `title`, le righe della banca con la fonte, il ponte col capitale in eccesso; l'anteprima di FNCT.MI corretta a «Bank or insurer» mostra la nota delle righe mancanti (il pulsante no: è un paste) | come dichiarato |
+| C | script Playwright: la pagina di AIRN.MI coi 17 controlli, la riga dei nascosti col suo `title`, le righe della banca con la fonte, il ponte col capitale in eccesso; l'anteprima di FNCT.MI corretta a «Bank or insurer» mostra la nota delle righe mancanti (il pulsante no: è un paste) | come dichiarato |
 | D | sotto la UI, col server finto della 09c (il decisore finto risponde `financial`): la parte `statements` riceve il blocco della banca nel prompt di sistema; il dataset salvato ha i campi e nessun `ebitda_derived`; una seconda ricerca con `profile: "regulated"` nel corpo non chiama il decisore e riceve il blocco del regolato | come dichiarato, letto dal DB e dalle richieste registrate |
 | E | il dataset di un altro utente non si legge (404) | come dichiarato |
 | **Run di confronto** | vedi sotto | vedi sotto |
-| F | giro dell'owner: l'anteprima di CE.MI con le righe della banca; la sua analisi coi controlli del profilo; ENAV.MI; le righe di G.MI e di ZEST.MI nell'anteprima; phone | — |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390: la pagina di `e2e_an_grounded` con la card dei controlli aperta; l'anteprima di FNCT.MI corretta a «Bank or insurer» su `/analyze`; la pagina di `e2e_an_bank` (AIRN.MI, il seed nuovo), col solo «dopo»; dalla run di confronto, col solo «dopo»: l'anteprima e la pagina di CE.MI e di ENAV.MI, l'anteprima di G.MI e di ZEST.MI | sulla prima cambia solo il dettaglio di `fixed_inputs`, che guadagna la distanza delle azioni; l'anteprima corretta guadagna la nota delle righe mancanti; AIRN.MI mostra 17 controlli, la riga dei nascosti, le righe della banca e il capitale in eccesso nel ponte, e CE.MI legge allo stesso modo; ENAV.MI, G.MI e ZEST.MI mostrano le righe nuove che hanno un valore |
 | G | ripristino; il server finto cancellato | — |
 
 **La run di confronto (regola 17, con l'eccezione di D-210).** Qui il dataset esportato non basta: la spec cambia ciò che la ricerca raccoglie. `scripts/comparison-run.ts` (09b) guadagna `research <ticker>` (le tre parti della ricerca sul server isolato, una richiesta alla volta, con le durate annotate) ed `export-dataset <datasetId> <file-uscita.json>`.
@@ -402,7 +402,7 @@ DB isolato, mai la produzione.
 1. **Ricerca rifatta su quattro ticker**: CE.MI, ENAV.MI, G.MI, ZEST.MI (nel giro 1,11–1,21 $ l'una): `research`, poi `export-dataset … <TICKER>-09g-research.json`.
 2. **Un'analisi su CE.MI e una su ENAV.MI** dal dataset nuovo, cinque campioni, senza lenti (2,0–2,8 $ l'una): `run`, poi `export … <TICKER>-09g.json`.
 
-Ticker e OK dell'owner prima di ogni ricerca e di ogni analisi. Costo stimato **8,7–10,3 $** a listino. Il dataset del giro (`<TICKER>-run1.json`, campo `dataset`) è il termine di confronto. Le cifre misurate vanno in `misure-09g.md` nella cartella del giro (T-101).
+L'OK dell'owner si chiede una volta, con l'elenco e il costo, prima delle quattro ricerche e delle due analisi: sono chiamate a pagamento, il solo passo suo in questa sessione. Costo stimato **8,7–10,3 $** a listino. Il dataset del giro (`<TICKER>-run1.json`, campo `dataset`) è il termine di confronto. Le cifre misurate vanno in `misure-09g.md` nella cartella del giro (T-101).
 
 | Cifra | Nel giro | Atteso, dichiarato prima |
 |---|---|---|
@@ -432,7 +432,7 @@ Misure d'inizio: quelle lasciate dalla 09f; si rimisurano a inizio sessione (`wc
 - `doc/guide/dataset.md`: § 5 (le righe per profilo, le azioni di fine periodo e chi le legge), § 5.1 (`justified_ptbv`, i gate nascosti per profilo: 24 → 25 codici; la soglia sulle azioni), § 5.2 (la ricerca per profilo, il profilo imposto). Saldo ≤ +10.
 - `AGENTS.md § Directory Structure`: `gates-by-profile.ts` e `shares.ts` nella riga di `lib/grounding/`. Saldo zero.
 - `CLAUDE.md`, per sezione: «Last Updated» sostituita (≤ 1.100 caratteri, saldo ≈ 0); «Current Features», riga dei controlli: «24 gates» → «25 gates» (0); «Not yet present»: −1 riga, l'EV/RAB dei regolati (≈ −125); la riga delle lenti della 09e riscritta, «A lens declares no `dcf`, and `leverBasis` only on a financial profile: its `dcf_recompute` gate is never computed, its `lever_basis` only there (spec 09e, 09g)» (≈ +30); +2 righe: «No risk-weighted assets, non-performing loans, fee income or contractual service margin in the dataset: the excess capital a valuation declares is added and shown, not verified (spec 09g)» (≈ +190) e «The driver of an EV/RAB valuation is not checked against the dataset's asset base (spec 09g)» (≈ +105). Saldo atteso ≈ +200.
-- Indice: stato, C-34 «in codice dal …», D-120 chiusa; la frase con l'esito della run di confronto. **Ritiro della revisione**: con questa spec ritirata, `09-revisione-del-modello.md` versa nelle guide ciò che deve restare e si cancella (lo dice la sua intestazione); il saldo per guida si dichiara in quella sessione, e una guida che passerebbe 400 righe si spezza per tema (regola 3).
+- Indice: stato, C-34 «in codice dal …», D-120 chiusa; la frase con l'esito della run di confronto. **Chiusura della revisione**, in questa sessione e nello stesso commit (dal 2026-12-17): `09-revisione-del-modello.md` versa nelle guide ciò che deve restare e si cancella (lo dice la sua intestazione); il saldo per guida si dichiara prima di scrivere, e una guida che passerebbe 400 righe si spezza per tema (regola 3).
 
 ## 10. Fuori ambito, dichiarato
 
@@ -448,53 +448,25 @@ Misure d'inizio: quelle lasciate dalla 09f; si rimisurano a inizio sessione (`wc
 | Un profilo per immobiliari e fondi distinto da `holding` | richiesta alla pianificazione, se un ticker lo chiede |
 | Il riallineamento della skill `/deep-value` | D-76 |
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/09g-profilo-finanziario-dataset.md`
 
 > Modello: Claude Opus 5.5, effort `medium` (contratto condiviso C-34, schema del dataset letto da ricerca, estrazione, fusione, gate, lenti e pagine; ogni criterio è chiuso da un test o dalla run di confronto). Taglia: L (circa 34 file di codice e 15 di test toccati). Una sessione, un branch, un commit.
 
-```
-Ciao, in questa sessione vorrei implementare la spec doc/evoluzioni/09g-profilo-finanziario-dataset.md
+Oltre ai passi del comando, questa spec chiede:
 
-Contesto, prima di toccare qualsiasi file (le regole del repo cambiano il modo di lavorare):
-- Leggi WORKFLOW.md (regole di sessione e di collaudo; l'ultima sezione dice come si
-  applicano in questo repo)
-- Leggi AGENTS.md (pattern, convenzioni, gotcha)
-- CLAUDE.md (l'indice: che cos'è e dove sta ogni cosa, lo stato corrente) è già nel
-  contesto: usalo per trovare la guida giusta
-- Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-99, D-120,
-  D-182, D-190, D-197, D-198, D-199, D-210, D-211, T-95, T-96, T-99, T-101, T-116, T-117,
-  T-118, T-146…T-150, C-9, C-29, C-32, C-33, C-34 e le regole 1, 8, 9, 13, 16 e 17 di § 7;
-  del documento doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.7; nella cartella
-  del giro, misure-09b.md (le distanze fra le azioni del ponte e i fatti) e misure-09f.md
-- Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1, § 2.9,
-  § 3), doc/guide/dataset.md (§ 5, § 5.1, § 5.2, § 5.3) e doc/guide/collaudo.md (§ 6)
-- Tocca la UI (le tabelle del dataset, l'anteprima, la card dei controlli, una riga del
-  ponte): leggi DESIGN.md e PRODUCT.md prima di disegnare
-- Leggi COMMENTS.md e DEVELOPMENT_GUIDELINES.md: il codice che scrivi li segue
+Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-99, D-120,
+D-182, D-190, D-197, D-198, D-199, D-210, D-211, T-95, T-96, T-99, T-101, T-116, T-117,
+T-118, T-146…T-150, C-9, C-29, C-32, C-33, C-34 e le regole 1, 8, 9, 13, 16 e 17 di § 7;
+del documento doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.7; nella cartella
+del giro, misure-09b.md (le distanze fra le azioni del ponte e i fatti) e misure-09f.md.
 
-Prima di tutto: lancia `node ~/.claude/processi-collaudo.mjs` (conta gli script di collaudo e i servizi
-che questo repo usa — il server Next — ancora accesi; la seconda riga dell'output
-dice quali servizi ha cercato). Se trova qualcosa non è di
-questa sessione, che è appena iniziata: quelli «di un'altra sessione aperta» non si toccano; quelli
-«di nessuna sessione nota» me li nomini (cosa, da quanto) e li chiudi con `--chiudi --anche-ignote`
-solo dopo il mio sì. Dimmelo in una riga: «processi: nessuno» oppure l'elenco.
+Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1, § 2.9,
+§ 3), doc/guide/dataset.md (§ 5, § 5.1, § 5.2, § 5.3) e doc/guide/collaudo.md (§ 6).
 
-Se il repo ha un lockfile: lancia l'audit del gestore di pacchetti e confrontalo con
-doc/guide/dipendenze.md (regola 8 di WORKFLOW.md). Rispondimi in una riga: invariate dal
-<data>, oppure gli avvisi nuovi; quelli nuovi li registriamo nella guida con una decisione,
-non si aggiorna nulla in questa sessione. Se la guida manca, creala.
-
-Prima della prima modifica: controlla il branch attivo (git branch --show-current) e crea
-il branch di sessione da lì (feature/financial-profile da develop). Mai modificare un file sul
-branch di integrazione.
-
-Crea SESSION_NOTES.md per tracciare il lavoro (non tracciato: a fine sessione si riversa
-nei documenti e si cancella).
-
-Ogni dubbio o scelta che spetta a me me la chiedi SUBITO con AskUserQuestion, una scelta
-per domanda, a gruppi di quattro: mai un «da decidere» lasciato nel codice, nei documenti o
-nel riassunto. Se serve un comando che solo io posso lanciare (produzione, un login
-interattivo), dammelo una riga alla volta con l'esito atteso.
+Tocca la UI (le tabelle del dataset, l'anteprima, la card dei controlli, una riga del
+ponte): leggi DESIGN.md e PRODUCT.md prima di disegnare.
 
 Grep di partenza (se uno manca, fermati e dimmelo): requiredMethods, decideProfile,
 datasetProfile, formatMethodRuleForPrompt, run.profile e opts.profile (09f), checkLeverBasis,
@@ -517,12 +489,14 @@ profilo imposto e research-to-dataset; (6) i prompt della valutazione e delle le
 golden (1), (3) e (9) più il caso (10): il diff lo leggi a mano e me lo riassumi; (2) e
 (4)-(8) devono restare identici; (7) sanificatore, conto del ponte, postcheck, lenti e
 pannello; (8) tabelle, anteprima, card dei controlli, ponte; (9) seed, e2e e schermate;
-(10) collaudo § 7 una fase per messaggio; per la run di confronto mi chiedi ticker e OK
-prima di ogni ricerca e di ogni analisi, usi scripts/comparison-run.ts, e gli export e le
-cifre restano nella cartella del giro, mai nel repo; (11) npm run ci:local; (12) documenti
-di § 9 misurati (guide entro 400 righe: misura prima di aggiungere; CLAUDE.md per sezione);
-(13) SESSION_NOTES nelle destinazioni, riassunto del diff e delle cifre contro le attese,
-poi il mio OK per il commit
-"feat: financial profile, dataset rows by profile, period-end shares".
+(10) collaudo § 7; per la run di confronto mi chiedi una volta l'OK per
+le ricerche e le analisi, col costo, poi usi scripts/comparison-run.ts, e gli export e le
+cifre restano nella cartella del giro, mai nel repo; (11) documenti
+di § 9 misurati (guide entro 400 righe: misura prima di aggiungere; CLAUDE.md per sezione),
+con la chiusura della revisione; (12) npm run ci:local, per ultimo.
+
+Nella pagina del collaudo le cifre contro le attese.
+
+Titolo del commit: "feat: financial profile, dataset rows by profile, period-end shares"
+
 Mai la produzione.
-```

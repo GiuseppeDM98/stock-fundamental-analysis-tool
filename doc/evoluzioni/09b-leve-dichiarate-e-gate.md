@@ -53,7 +53,7 @@ Già prese: T-82 (premio 5,5 costante; tasso e beta dalla nota web; `fixed_input
 - **T-106**: la fonte di un fatto della nota web si mostra come host con link e la data; nessun chip «verificato» (una URL citata non è una URL aperta).
 - **T-120**: `sanitizeDeepValueResult` non tiene mai `contract` dal testo del modello; lo rilegge solo `readSavedResult`, dalla colonna che il server ha scritto.
 
-Scelte di questa spec, da riportare in § 4 dell'indice al ritiro:
+Scelte di questa spec, da riportare in § 4 dell'indice nello stesso commit:
 
 - **Unità**: ogni percentuale di `costOfCapital` e di `dcf` è in punti percentuali (8,5, mai 0,085), come `assumptions`; `debtWeight` e `taxRate` compresi. Il beta è un numero puro.
 - **Convenzione del DCF**: sconto a fine anno, valore finale di Gordon sull'ultimo flusso. È nel prompt, perché senza una convenzione il conto non è rifacibile.
@@ -533,7 +533,7 @@ Cifre inventate.
 
 **Il seed e2e dopo questa spec** (`scripts/seed-e2e.ts`). L'analisi `IDS.analysisGrounded` (FNCT.MI, EV/EBITDA, `assumptions.wacc` 8, multiplo base 8,0 su una storia 7,0–8,2 con mediana 7,8) guadagna: `contract: 2`; `costOfCapital` `{ riskFree: 3.5, equityRiskPremium: 5.5, beta: 1.0, extraPremium: 0, costOfEquity: 9.0, costOfDebt: 5, taxRate: 20, debtWeight: 20, wacc: 8.0 }` (9,0 × 0,8 + 5 × 0,8 × 0,2 = 8,0); `leverBasis` `{ kind: "history", anchorValue: 7.8, roe: null, growth: null, note: … }`; nessun `dcf` (non è un DCF); in coda a `updateNotesMd` il blocco dei fatti con tasso 3,5, beta 1,0 `company`, debito netto 300, azioni 100. Esito atteso sulla pagina: `cost_of_capital`, `fixed_inputs` e `lever_basis` verdi, `dcf_recompute` «non calcolabile · not a DCF». Le altre analisi del seed restano senza `contract`: i quattro gate «non calcolabile». Le schermate visual della pagina cambiano: `analysis-grounded`, `analysis-panel`, `analysis-legacy` e le due varianti `-print`, desktop e phone, si rigenerano col comando della 09a § 5 esteso a `-g "analysis-"`, guardando ogni differenza.
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 DB isolato (`WORKFLOW.md § 3`), mai la produzione.
 
@@ -541,22 +541,22 @@ DB isolato (`WORKFLOW.md § 3`), mai la produzione.
 |---|---|---|
 | A | baseline: `npm run test`, `npm run typecheck`; un'analisi del seed senza `contract` si legge come prima | verde; le 16 righe di oggi più quattro «non calcolabile» |
 | B | seed nuovo; lo script legge dal DB il blocco dei fatti dell'analisi seminata | quattro fatti |
-| C | script (headed, guardie della suite): la pagina di `e2e_an_grounded` mostra i quattro controlli nuovi coi dettagli attesi; col beta del blocco dei fatti manomesso nel DB (1,0 → 1,3 in `updateNotesMd`) `fixed_inputs` diventa fallito in ambra e gli altri tre non cambiano; col `costOfEquity` manomesso (9,0 → 8,0) `cost_of_capital` diventa rosso | come dichiarato |
-| D | sotto la UI: `POST /api/ai/deep-value` con le chiavi AI vuote → 503 (nessuna spesa); il prompt assemblato letto da uno script (`buildValuationUserPrompt`) contiene `FIXED INPUTS` e non il blocco ```json delle note | come dichiarato |
+| C | script (guardie della suite): la pagina di `e2e_an_grounded` mostra i quattro controlli nuovi coi dettagli attesi; col beta del blocco dei fatti manomesso nel DB (1,0 → 1,3 in `updateNotesMd`) `fixed_inputs` diventa fallito in ambra e gli altri tre non cambiano; col `costOfEquity` manomesso (9,0 → 8,0) `cost_of_capital` diventa rosso | come dichiarato |
+| D | sotto la UI: `POST /api/ai/deep-value` con le chiavi AI vuote → evento `error` e riga `failed` (nessuna spesa); il prompt assemblato letto da uno script (`buildValuationUserPrompt`) contiene `FIXED INPUTS` e non il blocco ```json delle note | come dichiarato |
 | E | un'analisi di un altro utente → 404 | come dichiarato |
 | **Run di confronto** | vedi sotto | vedi sotto |
-| F | giro dell'owner: la pagina di RACE.MI coi controlli nuovi; la nota web coi quattro fatti; la pagina su phone | — |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390: la pagina di `e2e_an_grounded` con le card dei controlli e della nota web aperte; quella di `e2e_an_panel`, salvata senza `contract`; la pagina di RACE.MI dalla run di confronto, nuova, col solo «dopo» | la prima passa da 16 a 20 righe di controllo e la nota web mostra i quattro fatti con data e fonte; la seconda guadagna le stesse quattro righe, «non calcolabile», e le card delle lenti restano identiche; su RACE.MI i controlli leggono come nella tabella qui sotto; verdetto, righello e valori delle prime due identici |
 | G | ripristino; script usa-e-getta e proxy cancellati (`scripts/comparison-run.ts` resta: è del repo); processi: nessuno | — |
 
-**Lo script delle run di confronto** (D-194): `scripts/comparison-run.ts`, tracciato, lanciato con `npx tsx`. Parte solo su un DB isolato (`assertIsolatedDatabaseUrl` di `e2e/support/env.ts`, come il seed), usa il codice dell'app e non contiene cifre né ticker. Tre comandi:
+**Lo script delle run di confronto** (D-194): `scripts/comparison-run.ts`, tracciato, lanciato con `npx tsx`. Parte solo su un DB isolato (`assertIsolatedDatabaseUrl` di `e2e/support/env.ts`, come il seed), usa il codice dell'app e non contiene cifre né ticker. Un modulo che importa `server-only` qui non si carica con `tsx`, perché il pacchetto non è installato: lo script si lancia con un tsconfig nello scratchpad che estende quello del repo e in `paths`, con i percorsi interi, riscrive `@/*` e mappa `server-only` su `vitest.server-only-stub.ts` (`npx tsx --tsconfig <quel file> scripts/comparison-run.ts …`; provato il 2026-12-17, mentre `--conditions=react-server` non basta). Tre comandi:
 
 - `import <file-export.json>`: legge l'oggetto `dataset` di un export della cartella del giro e crea la riga `FinancialDataset` per l'utente A del seed, con `createdAt` di adesso; stampa l'id.
-- `run <ticker> <datasetId> [--lenses]`: con il server isolato acceso (porta 3200), prende il cookie di sessione dallo `storageState` dell'utente A (`STORAGE_STATE.userA`) e chiama `POST /api/ai/deep-value` con `{ ticker, datasetId, language: "Italiano", mosPercent: 25 }`, poi la catena `{ analysisId, phase }` fino a `done`, una richiesta alla volta, con `node:http` (il `fetch` di Node rinuncia a 300 s: `doc/guide/collaudo.md § 6`); annota per richiesta inizio, durata ed esito. Senza `--lenses` non lancia le lenti.
+- `run <ticker> <datasetId> [--lenses]`: con il server isolato acceso (porta 3200), entra come utente A con il login via HTTP di `doc/guide/collaudo.md § 4` (corretto il 2026-12-17: lo `storageState` della suite è firmato con il suo segreto, e un server acceso a mano lo rifiuta) e chiama `POST /api/ai/deep-value` con `{ ticker, datasetId, language: "Italiano", mosPercent: 25 }`, poi la catena `{ analysisId, phase }` fino a `done`, una richiesta alla volta, con `node:http` (il `fetch` di Node rinuncia a 300 s: `doc/guide/collaudo.md § 6`); annota per richiesta inizio, durata ed esito. Senza `--lenses` non lancia le lenti.
 - `export <analysisId> <file-uscita.json>`: scrive l'analisi, il suo dataset, le durate annotate e l'oggetto `derived` (gate, verdetto, scenari, ricalcolati con le funzioni dell'app) con le stesse chiavi di `<TICKER>-run1.json`.
 
 Il file di uscita va **fuori dal repo**, nella cartella del giro. Test: `scripts/` è nel `typecheck`; un test unitario prova che `import` ed `export` rifiutano un URL che non è `file:`.
 
-**La run di confronto (regola 17).** Due run reali, CE.MI e RACE.MI, una per ticker, senza lenti, ognuna col dataset di `stock-analysis-runs/giro-2026-11-28/<TICKER>-run1.json` importato nel DB isolato. Ticker e OK dell'owner prima di ogni run. Costo stimato: 1,06–1,42 $ a run sul listino del giro, quindi **2,1–2,9 $**. Export in `<TICKER>-09b.json` nella stessa cartella; le cifre lette e il loro confronto con le attese si scrivono in `misure-09b.md` nella stessa cartella (T-101): nel repo e nell'indice va solo la frase con l'esito.
+**La run di confronto (regola 17).** Due run reali, CE.MI e RACE.MI, una per ticker, senza lenti, ognuna col dataset di `stock-analysis-runs/giro-2026-11-28/<TICKER>-run1.json` importato nel DB isolato. L'OK dell'owner si chiede una volta, con il costo, prima delle due run: sono chiamate a pagamento, il solo passo suo in questa sessione. Costo stimato: 1,06–1,42 $ a run sul listino del giro, quindi **2,1–2,9 $**. Export in `<TICKER>-09b.json` nella stessa cartella; le cifre lette e il loro confronto con le attese si scrivono in `misure-09b.md` nella stessa cartella (T-101): nel repo e nell'indice va solo la frase con l'esito.
 
 Che cosa deve muoversi rispetto a `confronto.json` / `revisione.json`, dichiarato prima:
 
@@ -575,11 +575,11 @@ Che cosa deve muoversi rispetto a `confronto.json` / `revisione.json`, dichiarat
 
 «Completo» vuol dire: `riskFree`, `equityRiskPremium`, `beta`, `extraPremium`, `costOfEquity`, `wacc` e `debtWeight` numerici; `costOfDebt` e `taxRate` numerici solo per un metodo sull'impresa (su CE.MI, P/B, sono `null` e `debtWeight` è 0).
 
-Una cifra che non si muove come dichiarato è un rilievo da scrivere in SESSION_NOTES e nel riassunto, non una run da rifare finché non torna. Le distanze di debito netto e azioni dai fatti della nota si annotano in `misure-09b.md`: la 09g le legge da lì.
+Una cifra che non si muove come dichiarato è un rilievo da scrivere in SESSION_NOTES e nella pagina del collaudo, non una run da rifare finché non torna. Le distanze di debito netto e azioni dai fatti della nota si annotano in `misure-09b.md`: la 09g le legge da lì.
 
 ## 8. Messa in esercizio
 
-Nessuna migrazione, nessuna variabile. Le analisi salvate restano leggibili (criterio 6). La prima analisi nuova in produzione è il controllo: la nota web deve portare il blocco e la pagina mostrare 20 righe di controllo. La skill `/deep-value` fuori dall'app resta sul formato vecchio fino al suo riallineamento (D-76): le sue analisi non hanno `contract` e leggono «non calcolabile».
+Nessuna migrazione, nessuna variabile. Le analisi salvate restano leggibili (criterio 6). Il passo di produzione che resta, da scrivere nella riga di § 5 dell'indice fino alla fine della serie: alla prima analisi nuova in produzione la nota web porta il blocco e la pagina mostra 20 righe di controllo. La skill `/deep-value` fuori dall'app resta sul formato vecchio fino al suo riallineamento (D-76): le sue analisi non hanno `contract` e leggono «non calcolabile».
 
 ## 9. Documentazione
 
@@ -600,58 +600,30 @@ Misure d'inizio: quelle lasciate dalla 09a (`valutazione.md` ≈ 270 righe, `dat
 | Le lenti che dichiarano `costOfCapital` e rivedono i quattro gate | 09e |
 | La soglia sulle azioni contro le azioni di fine periodo | 09g (2 %, D-211) |
 | Una soglia sul debito netto contro il fatto della nota | nessuno: uno scenario può proiettarlo |
-| Una soglia sul peso del valore finale | nessuna finché non è misurato (T-84); la misura è la colonna «terminal» della run di confronto, riletta al ritiro della 09c |
+| Una soglia sul peso del valore finale | nessuna finché non è misurato (T-84); la misura è la colonna «terminal» della run di confronto, riletta dalla sessione della 09c |
 | Il sentiero del DDM dichiarato e ricalcolato | 09f |
 | I gate di conto dentro l'affidabilità | 09d2 |
 | Il calcolo dei gate sul server a fine valutazione | 09c |
 | Il riallineamento della skill `/deep-value` | D-76, dopo la 08b |
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/09b-leve-dichiarate-e-gate.md`
 
 > Modello: Claude Opus 5.5, effort `medium` (contratto condiviso C-29, prompt e gate; ogni criterio è chiuso da un test o dalla run di confronto). Taglia: L. Una sessione, un branch, un commit.
 
-```
-Ciao, in questa sessione vorrei implementare la spec doc/evoluzioni/09b-leve-dichiarate-e-gate.md
+Oltre ai passi del comando, questa spec chiede:
 
-Contesto, prima di toccare qualsiasi file (le regole del repo cambiano il modo di lavorare):
-- Leggi WORKFLOW.md (regole di sessione e di collaudo; l'ultima sezione dice come si
-  applicano in questo repo)
-- Leggi AGENTS.md (pattern, convenzioni, gotcha)
-- CLAUDE.md (l'indice: che cos'è e dove sta ogni cosa, lo stato corrente) è già nel
-  contesto: usalo per trovare la guida giusta
-- Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-176, D-190,
-  D-194, D-202, T-82, T-83, T-84, T-99, T-100, T-101, T-106, T-119, T-120, C-29 e le regole
-  8, 16 e 17 di § 7; del documento doc/evoluzioni/09-revisione-del-modello.md i paragrafi
-  2.1 e 2.2
-- Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1.2, § 2,
-  § 6, § 7), doc/guide/dataset.md (§ 5.1) e doc/guide/collaudo.md (§ 6, le run AI reali)
-- Tocca la UI (quattro righe nella card dei controlli, una riga nella card della nota web):
-  leggi DESIGN.md e PRODUCT.md prima di disegnare
-- Leggi COMMENTS.md e DEVELOPMENT_GUIDELINES.md: il codice che scrivi li segue
+Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-176, D-190,
+D-194, D-202, T-82, T-83, T-84, T-99, T-100, T-101, T-106, T-119, T-120, C-29 e le regole
+8, 16 e 17 di § 7; del documento doc/evoluzioni/09-revisione-del-modello.md i paragrafi
+2.1 e 2.2.
 
-Prima di tutto: lancia `node ~/.claude/processi-collaudo.mjs` (conta gli script di collaudo e i servizi
-che questo repo usa — il server Next — ancora accesi; la seconda riga dell'output
-dice quali servizi ha cercato). Se trova qualcosa non è di
-questa sessione, che è appena iniziata: quelli «di un'altra sessione aperta» non si toccano; quelli
-«di nessuna sessione nota» me li nomini (cosa, da quanto) e li chiudi con `--chiudi --anche-ignote`
-solo dopo il mio sì. Dimmelo in una riga: «processi: nessuno» oppure l'elenco.
+Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1.2, § 2,
+§ 6, § 7), doc/guide/dataset.md (§ 5.1) e doc/guide/collaudo.md (§ 6, le run AI reali).
 
-Se il repo ha un lockfile: lancia l'audit del gestore di pacchetti e confrontalo con
-doc/guide/dipendenze.md (regola 8 di WORKFLOW.md). Rispondimi in una riga: invariate dal
-<data>, oppure gli avvisi nuovi; quelli nuovi li registriamo nella guida con una decisione,
-non si aggiorna nulla in questa sessione. Se la guida manca, creala.
-
-Prima della prima modifica: controlla il branch attivo (git branch --show-current) e crea
-il branch di sessione da lì (feature/declared-levers da develop). Mai modificare un file sul
-branch di integrazione.
-
-Crea SESSION_NOTES.md per tracciare il lavoro (non tracciato: a fine sessione si riversa
-nei documenti e si cancella).
-
-Ogni dubbio o scelta che spetta a me me la chiedi SUBITO con AskUserQuestion, una scelta
-per domanda, a gruppi di quattro: mai un «da decidere» lasciato nel codice, nei documenti o
-nel riassunto. Se serve un comando che solo io posso lanciare (produzione, un login
-interattivo), dammelo una riga alla volta con l'esito atteso.
+Tocca la UI (quattro righe nella card dei controlli, una riga nella card della nota web):
+leggi DESIGN.md e PRODUCT.md prima di disegnare.
 
 Grep di partenza (se uno manca, fermati e dimmelo): readValuation (09a), assumptionsCrossCheckJson,
 BRIDGE_RULE, buildUpdateSystemPrompt, buildValuationUserPrompt, sanitizeAssumptions,
@@ -664,11 +636,13 @@ test e le mutazioni; (3) declared-levers coi test e le mutazioni, una alla volta
 sanificatore, readSavedResult e chi scrive contract; (5) prompt e golden (1), (2), (3) ×3 e
 (7): il diff lo leggi a mano e me lo riassumi; (6) postcheck e i tre chiamanti di § 4.5;
 (7) card, i18n e lo streaming del pannello live; (8) seed, e2e e le schermate rigenerate;
-(9) scripts/comparison-run.ts; (10) collaudo § 7 una fase per messaggio; per la run di
-confronto mi chiedi ticker e OK prima di ogni run, importi il dataset dal file esportato nel
+(9) scripts/comparison-run.ts; (10) collaudo § 7; per la run di
+confronto mi chiedi una volta l'OK, col costo, poi importi il dataset dal file esportato nel
 DB isolato, e l'export e le cifre restano nella cartella del giro, mai nel repo;
-(11) npm run ci:local; (12) documenti di § 9 misurati; (13) SESSION_NOTES nelle destinazioni,
-riassunto del diff e dell'esito della run di confronto contro le attese, poi il mio OK per
-il commit "feat: declared cost of capital, lever basis and DCF flows, four gates".
+(11) documenti di § 9 misurati; (12) npm run ci:local, per ultimo.
+
+Nella pagina del collaudo l'esito della run di confronto contro le attese.
+
+Titolo del commit: "feat: declared cost of capital, lever basis and DCF flows, four gates"
+
 Mai la produzione.
-```

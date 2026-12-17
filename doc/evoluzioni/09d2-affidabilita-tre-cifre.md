@@ -247,21 +247,22 @@ Cifre inventate e tonde.
 
 **Seed dopo la 09d2** (`scripts/seed-e2e.ts`): nessun dato nuovo. `IDS.analysisGrounded` (FNCT.MI) ha già `run` (09c: cinque campioni da 12,1 a 13,7, `failedGates: []`) e `marginOfSafety` (09d1). Atteso sul seed: dispersione `(13,7 − 12,1) / mediana`, sotto 0,15; un metodo; quindi il livello dipende dal solo prezzo dello stub di FNCT.MI: l'e2e legge il livello sulla pagina dell'analisi e asserisce che le altre quattro superfici mostrano lo stesso testo. ORNT (formato vecchio, senza `run`) non mostra nessun badge di affidabilità su nessuna superficie: è l'altra metà dell'asserzione. **Schermate**: cambiano `hub`, `analyses`, `analysis-grounded`, `analysis-panel`, `analysis-legacy`, `portfolio`, `watchlist` e le due varianti `-print`; `login`, `analyze` e `advisor` restano. Si rigenerano con `npm run e2e:visual:update`: il diff delle immagini si guarda prima di tenerle, e le tre che restano non devono risultare cambiate.
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
-DB isolato, mai la produzione.
+DB isolato, mai la produzione. Nessun passo dell'owner in questa sessione: la spec non fa richieste a pagamento (T-132).
 
 | Fase | Che cosa | Esito atteso |
 |---|---|---|
 | A | baseline verde; schermate rigenerate prima del cambio | verde |
 | B | il seed com'è: FNCT.MI (nuova) e ORNT (vecchia) | lette dal DB: `run` e `marginOfSafety` su FNCT.MI, assenti su ORNT |
-| C | script Playwright (headed) con `page.route("**/api/quote/*")`: su FNCT.MI lo stesso livello su `/analyses`, watchlist, hub, portafoglio, pagina; la card del margine coi fattori del seed; ORNT «scelto dall'utente» e nessun badge; ogni stima a tre cifre e il prezzo a due decimali | come dichiarato |
-| D | il segnale debole: con un prezzo dello stub a ridosso della base intrinseca di FNCT.MI il livello scende di un gradino e il motivo è «il prezzo è dentro la forbice degli scenari»; con un prezzo lontano torna su | come dichiarato |
-| E | sotto la UI: la riga dell'Advisor (script `tsx` che stampa `formatTickerSummaryForPrompt` sul seed) porta `reliability …`; il digest in anteprima (script `tsx` che stampa `renderWatchlistDigestHtml`, il cron non si lancia) porta la parola dell'affidabilità e le stime a tre cifre | come dichiarato |
-| F | col server finto della 09c una run intera: a fine run il pannello di `/analyze` mostra verdetto, affidabilità e card del margine | come dichiarato |
+| C | script Playwright con `page.route("**/api/quote/*")`: su FNCT.MI lo stesso livello su `/analyses`, watchlist, hub, portafoglio, pagina; la card del margine coi fattori del seed; ORNT «scelto dall'utente» e nessun badge; ogni stima a tre cifre e il prezzo a due decimali | come dichiarato |
+| C | il segnale debole: con un prezzo dello stub a ridosso della base intrinseca di FNCT.MI il livello scende di un gradino e il motivo è «il prezzo è dentro la forbice degli scenari»; con un prezzo lontano torna su | come dichiarato |
+| C | col server finto della 09c una run intera: a fine run il pannello di `/analyze` mostra verdetto, affidabilità e card del margine | come dichiarato |
+| D | sotto la UI: la riga dell'Advisor (script `tsx` che stampa `formatTickerSummaryForPrompt` sul seed) porta `reliability …`; il digest in anteprima (script `tsx` che stampa `renderWatchlistDigestHtml`, il cron non si lancia) porta la parola dell'affidabilità e le stime a tre cifre | come dichiarato |
+| E | nessun oggetto: la spec non aggiunge rotte né permessi | — |
 | **Confronto** | vedi sotto | vedi sotto |
-| G | giro dell'owner: la card del margine e l'affidabilità sulla pagina; il badge sulle liste; il portafoglio; phone; la stampa della pagina | — |
-| H | ripristino | — |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390: la pagina di FNCT.MI e la sua stampa; la pagina di ORNT; `/analyses`, watchlist e hub; `/portfolio` con l'elenco delle analisi aperto; il pannello di `/analyze` a run finita, col server finto; il digest | sulla prima compaiono la card del margine coi fattori, il badge accanto al verdetto, l'intervallo accanto alla base; su ORNT la card dice «scelto dall'utente» e non c'è badge; sulle liste il badge prende il posto della pillola «weak signal»; nel portafoglio e nel pannello live compaiono verdetto e badge; dovunque le stime sono a tre cifre, e nessun verdetto né prezzo di mercato cambia |
+| G | ripristino | — |
 
 **Il confronto (regola 17), senza richieste nuove** (T-132). `scripts/comparison-run.ts` guadagna il comando `reliability <export.json>…`: per ogni export stampa in JSON il livello e i motivi di `readValuation(analysis, { price, currency })` sull'analisi esportata, col prezzo salvato con lei. Nessun database, nessuna rete. Si lancia sui quattro export della run di confronto della 09c (due di CE.MI, due di RACE.MI) e su `ZEST.MI-09d1.json`. Le cifre vanno in `misure-09d2.md` nella cartella del giro (T-101).
 
@@ -277,7 +278,7 @@ Un livello fuori dall'atteso non blocca la spec: si scrive in `misure-09d2.md` e
 
 ## 8. Messa in esercizio
 
-Nessuna migrazione, nessuna variabile d'ambiente. Le analisi salvate prima della 09c non mostrano l'affidabilità. La prima analisi nuova è il controllo: la pagina mostra la card del margine coi fattori e il badge accanto al verdetto.
+Nessuna migrazione, nessuna variabile d'ambiente. Le analisi salvate prima della 09c non mostrano l'affidabilità. Il passo di produzione che resta, nella riga di § 5 dell'indice fino alla fine della serie: alla prima analisi nuova la pagina mostra la card del margine coi fattori e il badge accanto al verdetto.
 
 ## 9. Documentazione
 
@@ -300,54 +301,26 @@ Misure d'inizio: quelle lasciate dalla 09d1; si rimisurano a inizio sessione.
 | I prezzi di mercato nella lingua della pagina | nessuno: restano come oggi (D-195) |
 | L'affidabilità sulle analisi senza `run` | nessuno: non si calcola |
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/09d2-affidabilita-tre-cifre.md`
 
 > Modello: Claude Opus 5.5, effort `medium` (un conto puro e undici superfici; due componenti nuovi da disegnare sul design system; ogni regola è decisa). Taglia: L (circa 20 file di codice e 15 di test toccati, 5 file nuovi). Una sessione, un branch, un commit.
 
-```
-Ciao, in questa sessione vorrei implementare la spec doc/evoluzioni/09d2-affidabilita-tre-cifre.md
+Oltre ai passi del comando, questa spec chiede:
 
-Contesto, prima di toccare qualsiasi file (le regole del repo cambiano il modo di lavorare):
-- Leggi WORKFLOW.md (regole di sessione e di collaudo; l'ultima sezione dice come si
-  applicano in questo repo)
-- Leggi AGENTS.md (pattern, convenzioni, gotcha)
-- CLAUDE.md (l'indice: che cos'è e dove sta ogni cosa, lo stato corrente) è già nel
-  contesto: usalo per trovare la guida giusta
-- Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-186, D-187,
-  D-189, D-190, D-191, D-192, D-195, D-196, D-204, T-92, T-101, T-118, T-129…T-133, C-12,
-  C-28, C-31 e le regole 1, 9, 13 e 17 di § 7; del documento
-  doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.9; nella cartella del giro,
-  misure-09c.md e misure-09d1.md
-- Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 2.2,
-  § 2.7, § 2.10), doc/guide/monitor.md, doc/guide/analisi-salvate.md, doc/guide/advisor.md,
-  doc/guide/portafoglio.md, doc/guide/shell.md, doc/guide/collaudo.md
-- Tocca la UI (un badge e una card nuovi su otto superfici): leggi DESIGN.md e PRODUCT.md
-  prima di disegnare
-- Leggi COMMENTS.md e DEVELOPMENT_GUIDELINES.md: il codice che scrivi li segue
+Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-186, D-187,
+D-189, D-190, D-191, D-192, D-195, D-196, D-204, T-92, T-101, T-118, T-129…T-133, C-12,
+C-28, C-31 e le regole 1, 9, 13 e 17 di § 7; del documento
+doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.9; nella cartella del giro,
+misure-09c.md e misure-09d1.md.
 
-Prima di tutto: lancia `node ~/.claude/processi-collaudo.mjs` (conta gli script di collaudo e i servizi
-che questo repo usa — il server Next — ancora accesi; la seconda riga dell'output
-dice quali servizi ha cercato). Se trova qualcosa non è di
-questa sessione, che è appena iniziata: quelli «di un'altra sessione aperta» non si toccano; quelli
-«di nessuna sessione nota» me li nomini (cosa, da quanto) e li chiudi con `--chiudi --anche-ignote`
-solo dopo il mio sì. Dimmelo in una riga: «processi: nessuno» oppure l'elenco.
+Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 2.2,
+§ 2.7, § 2.10), doc/guide/monitor.md, doc/guide/analisi-salvate.md, doc/guide/advisor.md,
+doc/guide/portafoglio.md, doc/guide/shell.md, doc/guide/collaudo.md.
 
-Se il repo ha un lockfile: lancia l'audit del gestore di pacchetti e confrontalo con
-doc/guide/dipendenze.md (regola 8 di WORKFLOW.md). Rispondimi in una riga: invariate dal
-<data>, oppure gli avvisi nuovi; quelli nuovi li registriamo nella guida con una decisione,
-non si aggiorna nulla in questa sessione. Se la guida manca, creala.
-
-Prima della prima modifica: controlla il branch attivo (git branch --show-current) e crea
-il branch di sessione da lì (feature/verdict-reliability da develop). Mai modificare un file
-sul branch di integrazione.
-
-Crea SESSION_NOTES.md per tracciare il lavoro (non tracciato: a fine sessione si riversa
-nei documenti e si cancella).
-
-Ogni dubbio o scelta che spetta a me me la chiedi SUBITO con AskUserQuestion, una scelta
-per domanda, a gruppi di quattro: mai un «da decidere» lasciato nel codice, nei documenti o
-nel riassunto. Se serve un comando che solo io posso lanciare (produzione, un login
-interattivo), dammelo una riga alla volta con l'esito atteso.
+Tocca la UI (un badge e una card nuovi su otto superfici): leggi DESIGN.md e PRODUCT.md
+prima di disegnare.
 
 Grep di partenza (se uno manca, fermati e dimmelo): readValuation, readLatestValuation,
 ReliabilityReason e verdictLabels (09a), SEVERE_FAIL_GATES e cost_of_capital (09b),
@@ -361,11 +334,13 @@ mutazioni, una alla volta; (3) readValuation, digestPriceRead, buildTickerSummar
 badge e la card, coi loro test; (5) le superfici di § 4.5, una per volta, togliendo la
 pillola weak signal; (6) il digest, la riga e il prompt dell'Advisor; (7) il pannello live
 a run finita e il portafoglio; (8) e2e e schermate, il diff delle immagini guardato; (9)
-collaudo § 7 una fase per messaggio; il confronto col comando reliability sugli export
+collaudo § 7; il confronto col comando reliability sugli export
 della 09c e della 09d1: nessuna richiesta AI, le cifre in misure-09d2.md nella cartella del
-giro, mai nel repo; (10) npm run ci:local; (11) documenti di § 9 misurati (valutazione.md
-sotto 400 righe, CLAUDE.md per sezione); (12) SESSION_NOTES nelle destinazioni, riassunto
-del diff e dell'esito del confronto contro le attese, poi il mio OK per il commit
-"feat: verdict reliability beside every verdict, estimates to three figures".
+giro, mai nel repo; (10) documenti di § 9 misurati (valutazione.md
+sotto 400 righe, CLAUDE.md per sezione); (11) npm run ci:local, per ultimo.
+
+Nella pagina del collaudo l'esito del confronto contro le attese.
+
+Titolo del commit: "feat: verdict reliability beside every verdict, estimates to three figures"
+
 Mai la produzione.
-```

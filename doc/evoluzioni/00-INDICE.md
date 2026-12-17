@@ -1,7 +1,9 @@
 # Serie «Evoluzioni» — indice
 
 > Prima serie di spec di questo repo (cartella nata il 2026-10-11, decisione D-1). Convenzione:
-> una spec = una sessione di implementazione = un branch = un commit; le spec sono SOLO
+> una spec = una sessione = un branch = un commit = una pagina = un «ok» (dal 2026-12-17, D-212): la
+> sessione che implementa una spec la collauda per intero, la fa leggere da agenti che non l'hanno
+> scritta, porta le lezioni nelle guide e cancella la spec nello stesso commit (§ 8). Le spec sono SOLO
 > istruzioni di sviluppo (chi implementa non decide niente); lo stato vive qui, nell'intestazione
 > di ogni spec e in `CLAUDE.md § Last Updated`, e si chiude con un grep (§ Regole della serie).
 > Le spec si leggono con il codice accanto: i numeri di riga sono datati (commit `17e54b6`,
@@ -10,7 +12,7 @@
 > uno trasversale; 292 + 26 rilievi, tutti riletti sul codice; 36 decisioni dell'owner D-21…D-56;
 > 13 scelte del pianificatore T-21…T-33; tre spec divise in due per D-23). Le spec erano
 > dodici: 01, 02, 03, 04, 05a, 05b, 05c, 06, 07a, 07b, 08a, 08b (la 05c dal 2026-10-27); la 01, la 02
-> e la 03 sono ritirate il 2026-10-29, la 04 e la 05a il 2026-10-30, la 05b il 2026-11-09, la 05c il 2026-11-20, la 05d, la 05e e la 05f il 2026-11-22, la 06 il 2026-11-23, la 07a il 2026-11-28; le vive sono tre: 07b, 08a, 08b.
+> e la 03 sono ritirate il 2026-10-29, la 04 e la 05a il 2026-10-30, la 05b il 2026-11-09, la 05c il 2026-11-20, la 05d, la 05e e la 05f il 2026-11-22, la 06 il 2026-11-23, la 07a il 2026-11-28; quel giorno le vive erano tre: 07b, 08a, 08b.
 > **Aggiornamento del 2026-10-18** (§ 3.3): DeepSeek ha pubblicato le Search/Fetch API; D-70 e
 > T-34 portano la sostituzione di Tavily nella 01; D-71 e T-35 riaprono D-5 e portano DeepSeek
 > nello stadio 1 (05a); D-72 rinomina il modello Flash nella 01; 02 e 05b allineate.
@@ -38,7 +40,8 @@
 > `AGENTS.md`, una riga per gruppo di file). La 05d, la 05e e la 05f sono implementate e ritirate il 2026-11-22, la 06 implementata e ritirata il 2026-11-23 (§ 3.18), la 07a implementata e ritirata il 2026-11-28 (§ 3.19); il prossimo passo è implementare la 07b.
 > **Il giro dei ticker (D-121) è fatto il 2026-11-28** (§ 3.20), anticipato dall'owner a prima della 07b: cinque titoli, cinque run Deep Value ciascuno su Opus 5.5, che dallo stesso giorno è il default dell'app (D-172). `confronto.md` e `rilievi.md`, nella cartella del giro fuori dal repo, sono la lettura obbligata delle due sessioni che seguono (pianificazione, revisione del modello).
 > **La revisione del modello è fatta il 2026-11-29** (§ 3.21): le nove risposte, l'esito dei 30 rilievi e le proposte sono in `09-revisione-del-modello.md`; 12 decisioni dell'owner D-177…D-188 (D-179 chiude la «mediana di più run» di D-121: cinque valutazioni, vale la mediana; D-180 toglie le lenti dal numero; D-177 fa calcolare il margine di sicurezza al codice; D-182 porta il profilo finanziario dentro la serie), 19 scelte T-80…T-98, contratti C-28…C-34, sette spec `09a`…`09g` da implementare **prima della 07b** (D-183). Le vive erano dieci: 09a…09g, 07b, 08a, 08b.
-> **Lettura adversariale delle sette fatta il 2026-11-29** (§ 3.22: otto lettori Opus in sola lettura, uno per spec più uno trasversale; 246 + 29 rilievi riletti sul codice, nessuno smentito; 23 decisioni dell'owner D-189…D-211; 52 scelte T-99…T-150 e T-81, T-92, T-94, T-96, T-97 riscritte; la 09d divisa in `09d1` e `09d2` (D-189); contratti C-2, C-7, C-10, C-12, C-16, C-17, C-19, C-26 e C-28…C-34 aggiornati; ciò che i contratti nuovi rompono in 07b, 08a, 08b e `PROMPT-RITIRO.md` è elencato in § 3.22 e non corretto: le tre non erano in lettura). Le vive sono undici: 09a, 09b, 09c, 09d1, 09d2, 09e, 09f, 09g, 07b, 08a, 08b. `PROMPT-RITIRO.md` è aggiornato in loco per le otto lo stesso giorno (branch `docs/prompt-ritiro-09`: parametri rimisurati, corpo riallineato al testo di `08`, regola 6 di § 7 riscritta); il prossimo passo è implementare la 09a.
+> **Lettura adversariale delle sette fatta il 2026-11-29** (§ 3.22: otto lettori Opus in sola lettura, uno per spec più uno trasversale; 246 + 29 rilievi riletti sul codice, nessuno smentito; 23 decisioni dell'owner D-189…D-211; 52 scelte T-99…T-150 e T-81, T-92, T-94, T-96, T-97 riscritte; la 09d divisa in `09d1` e `09d2` (D-189); contratti C-2, C-7, C-10, C-12, C-16, C-17, C-19, C-26 e C-28…C-34 aggiornati; ciò che i contratti nuovi rompono in 07b, 08a, 08b e `PROMPT-RITIRO.md` è elencato in § 3.22 e non corretto: le tre non erano in lettura). Le vive sono undici: 09a, 09b, 09c, 09d1, 09d2, 09e, 09f, 09g, 07b, 08a, 08b; il prossimo passo è implementare la 09a.
+> **Il metodo nuovo dal 2026-12-17** (§ 3.23, D-212): una spec, una sessione, un «ok». Il prompt di ritiro non c'è più: ciò che solo lui sapeva e che serve ancora è in § 8, il resto è in `git log -- doc/evoluzioni/PROMPT-RITIRO.md`. In fondo a ogni spec viva, al posto del prompt lungo, c'è la riga `/implementa <percorso>` con le istruzioni proprie di quella spec.
 
 ## 1. I punti, con le parole dell'owner (2026-10-11)
 
@@ -131,7 +134,7 @@ spec). Esiti che hanno orientato le decisioni:
 
 | # | Decisione | Spec |
 |---|---|---|
-| D-1 | La serie nasce in `doc/evoluzioni/` con la convenzione Hub (NN-slug.md, 00-INDICE.md con D-N/T-N, `PROMPT-RITIRO.md`). | tutte |
+| D-1 | La serie nasce in `doc/evoluzioni/` con la convenzione Hub (NN-slug.md, 00-INDICE.md con D-N/T-N, `PROMPT-RITIRO.md`). Il prompt di ritiro non c'è più dal 2026-12-17 (D-212). | tutte |
 | D-2 | Il percorso principale diventa a due stadi: stadio 1 ricerca web → dataset finanziario strutturato (stesso schema del paste, provenienza per numero), persistito; stadio 2 valutazione che riceve anchor, basis reconciliation e gate esattamente come oggi Grounded. | 04, 05a, 05b |
 | D-3 | Nuova route `/stocks/[ticker]` come hub per titolo; `/analyses/[id]` resta la vista del singolo report; lista, watchlist, portfolio e hub linkano alla pagina titolo. | 07a, 07b |
 | D-4 | Redesign di tutta l'app come ULTIMA spec della serie (impeccable + skill design, DESIGN.md rigenerato). | 08a, 08b |
@@ -192,7 +195,7 @@ spec). Esiti che hanno orientato le decisioni:
 | D-54 | `print.css` ridefinisce i token dentro `@media print { .print-report { … } }`; nessun selettore per classe. | 08b |
 | D-55 | Le tinte passano ai modifier sui token (`bg-success/15`, `bg-danger/15`, `hover:text-accent/80`). | 08b |
 | D-56 | I token `--chart-1..4` della 06 vengono migrati alla famiglia nuova e tolti (mappa fissa; grep vuoto). | 08b |
-| D-57 | La guida di dominio ha un tetto di 400 righe per file: la spec che lo supera la spezza per tema (`doc/guide/<tema>.md`), come chiede il prompt di ritiro (regola 3). | 02…07b |
+| D-57 | La guida di dominio ha un tetto di 400 righe per file: la spec che lo supera la spezza per tema (`doc/guide/<tema>.md`), come dice la regola 3. | 02…07b |
 | D-58…D-69 | Riservate alle risposte dell'owner nella 08a (North Star, tipografia, palette dataviz, accento AI, consenso, densità, stampa). | 08a |
 
 ### 3.3 Aggiornamenti dopo la lettura (2026-10-18)
@@ -215,7 +218,7 @@ spec). Esiti che hanno orientato le decisioni:
 | # | Decisione | Spec |
 |---|---|---|
 | D-75 | **Riscritta da D-77** (2026-10-27). (owner, 2026-10-20): **il limite di 300 s delle function su Vercel Hobby è un limite dichiarato del progetto**, nessuna spec lo rimuove. Con Fluid Compute (default di Vercel) Hobby ha 300 s di default e di massimo, Pro ed Enterprise 800 s (1800 s in beta), verificato sulla documentazione di Vercel il 2026-10-20; la vecchia cifra di 60 s in SETUP, README e 05a era di prima di Fluid Compute. Una run Deep Value o una lente che li supera gira in locale: l'app con `npm run dev`, o il comando `/deep-value`. Valutati e scartati: Vercel Pro, coda con polling, Vercel Workflows. | 05a (route research) |
-| D-76 | (owner, 2026-10-20): **`.claude/commands/deep-value.md` si riallinea in una passata unica dopo la 08b**, non spec per spec. Le spec non cambiano: la 01 (`normalizeTicker`) e la 05b (stadio 1, D-41) fanno la loro parte come scritto. **Dal merge della 02 alla passata il comando è sospeso**: le sue regole scritte a mano descrivono il contratto di oggi (JSON in testa, nessun `resultJson`, gate a mano, `*BlindJson` sempre null) e salverebbero su Turso righe nel formato superato; le analisi lunghe si fanno con l'app in locale. La run reale di `/deep-value` prevista dall'A7 della 05b si fa nella passata. La passata rilegge il comando contro il codice della serie: marker `<!--report-->` e JSON in coda (02), `resultJson` (02), gate dell'app al posto di quelli a mano (03), dataset e blind-first su ogni lente (04, 05b), modelli e costi della serie 5.5 (08b), scrittura della riga dal server, `phase` delle lenti, niente `saveAnalysis`/`updateAnalystOpinion` (05c). Se al ritiro della 08b la passata non è fatta, il ritiro travasa D-76 in `.claude/commands/deep-value.md` (proprietario, 2026-10-23), perché la sospensione non si perda con l'indice. | 02, 05b, 08b |
+| D-76 | (owner, 2026-10-20): **`.claude/commands/deep-value.md` si riallinea in una passata unica dopo la 08b**, non spec per spec. Le spec non cambiano: la 01 (`normalizeTicker`) e la 05b (stadio 1, D-41) fanno la loro parte come scritto. **Dal merge della 02 alla passata il comando è sospeso**: le sue regole scritte a mano descrivono il contratto di oggi (JSON in testa, nessun `resultJson`, gate a mano, `*BlindJson` sempre null) e salverebbero su Turso righe nel formato superato; le analisi lunghe si fanno con l'app in locale. La run reale di `/deep-value` prevista dall'A7 della 05b si fa nella passata. La passata rilegge il comando contro il codice della serie: marker `<!--report-->` e JSON in coda (02), `resultJson` (02), gate dell'app al posto di quelli a mano (03), dataset e blind-first su ogni lente (04, 05b), modelli e costi della serie 5.5 (08b), scrittura della riga dal server, `phase` delle lenti, niente `saveAnalysis`/`updateAnalystOpinion` (05c). Se quando si chiude la 08b la passata non è fatta, la sessione della 08b travasa D-76 in `.claude/commands/deep-value.md` nel suo commit (proprietario, 2026-10-23), perché la sospensione non si perda con l'indice. | 02, 05b, 08b |
 
 ### 3.6 Corsa a fasi e audit delle dipendenze (2026-10-27)
 
@@ -396,7 +399,7 @@ iterazioni arriva un `pause_turn`: per questo la sonda di D-144.
 | D-156 | (owner, 2026-11-21): se il **ticker cambia a metà ricerca la catena si ferma**: nessuna richiesta nuova, nessun dataset per il ticker vecchio. **Precisata al ritiro della 05f (owner, 2026-11-22)**: la richiesta in volo il server la finisce comunque; se era quella che chiude la run (le stime o lo skip dell'ultima parte), il dataset del ticker vecchio è salvato e offerto al ritorno su quel ticker, mai mostrato sul nuovo (guida § 5.3, «The client»). | 05f |
 | D-157 | (owner, 2026-11-21): un **dataset unito non porta mai `research_part_skipped`**: la fusione con l'incollato non cambia. | 05f |
 | D-158 | (owner, 2026-11-22): le sessioni del redesign, **08a e 08b, girano su Claude Fable 5.2 a effort `high`** (prima Opus 5.5 a `xhigh`): la direzione e i comp sono giudizio, e la build ne porta la qualità. È l'effort della sessione di Claude Code, non dell'app (il tetto `high` dell'app è D-117). | 08a, 08b |
-| D-159 | (owner, 2026-11-22): **`develop` si promuove a `main` una volta sola, a fine serie**, non una spec con DDL per volta. Ogni migrazione aggiuntiva si applica su Turso alla fine della sessione che la porta (la 05e il 2026-11-22): il codice su `main` non legge le colonne o le tabelle nuove, e al deploy finale lo schema le ha già tutte. **Supera T-19 per l'ordine di promozione**; una migrazione distruttiva resta da decidere con l'owner nella sua sessione. | 05e, 05f e seguenti |
+| D-159 | (owner, 2026-11-22): **`develop` si promuove a `main` una volta sola, a fine serie**, non una spec con DDL per volta. Ogni migrazione aggiuntiva si applica su Turso alla fine della sessione che la porta (la 05e il 2026-11-22): il codice su `main` non legge le colonne o le tabelle nuove, e al deploy finale lo schema le ha già tutte. **Supera T-19 per l'ordine di promozione**; una migrazione distruttiva resta da decidere con l'owner nella sua sessione. **Precisata da D-212** (2026-12-17): una migrazione su Turso è produzione, quindi è un passo a parte dall'«ok», col suo sì. | 05e, 05f e seguenti |
 | D-160 | (owner, 2026-11-22): **l'asticella della 08a** è il miglior design che l'app possa avere, non una pulizia di quello attuale; un comp che sembra la versione ordinata di oggi si rifà prima di portarlo all'owner. | 08a |
 
 ### 3.18 Implementazione e ritiro della 06 (2026-11-23)
@@ -485,7 +488,7 @@ Sessione senza codice (branch `docs/adversarial-reading-09`), senza run AI e sen
 | D-210 | **La run di confronto della 09g rifà la ricerca**: CE.MI ed ENAV.MI con ricerca e analisi, G.MI e ZEST.MI con la sola ricerca (≈ 2,4 $ in più). Eccezione dichiarata alla regola 17. | 09g |
 | D-211 | **La soglia sulle azioni in `fixed_inputs` è fissata**: 2 % fra le azioni del ponte base e quelle di oggi. Chiude il rinvio a «dopo la misura» della 09b. | 09g |
 
-**Ciò che i contratti nuovi rompono in 07b, 08a, 08b e `PROMPT-RITIRO.md`** (non lette qui e non corrette: ogni voce si porta nella spec al ritiro della 09x che cambia il contratto, come già scritto per C-28 in § 5):
+**Ciò che i contratti nuovi rompono in 07b, 08a, 08b** (non lette qui e non corrette: ogni voce la porta in quelle tre la sessione che implementa la 09x della colonna «Dalla», nel suo commit, come dice § 8, e la segna «portata il <data>»):
 
 | Dove | Che cosa cita | Che cosa diventa | Dalla |
 |---|---|---|---|
@@ -497,8 +500,13 @@ Sessione senza codice (branch `docs/adversarial-reading-09`), senza run AI e sen
 | 08b § 4 | «con MoS 0 la zona watch è assente» | il margine lo calcola il codice, fra 15 e 40 (D-177): il caso resta solo per le analisi salvate prima | 09d1 |
 | 08b (catalogo dei modelli) | Haiku 5.5 entra nel catalogo | `PROFILE_DECIDER_MODEL = "claude-haiku-5-5"` è già una costante del decisore (C-33): resta fuori dalla scelta dell'utente | 09f |
 | 08b, `CLAUDE.md` | «17 gates» | 21, 24, 25 codici (T-119); gate nascosti per profilo (`hiddenByProfile`) | 09b, 09f, 09g |
-| `PROMPT-RITIRO.md` | le misure (`valutazione.md` 354 righe, `AGENTS.md` 487), le guide citate, i precedenti | `valutazione.md` 356 righe oggi e `doc/guide/dataset.md` dalla 09a (T-102); le run di confronto e `misure-09x.md` (regola 17, T-101); otto spec da ritirare, col file della 09d diviso | **portata il 2026-11-29** (l'aggiornamento in loco, branch `docs/prompt-ritiro-09`; le misure sono quelle del giorno: `valutazione.md` 356, `AGENTS.md` 487) |
-| 08b § 8 | «il ritiro della cartella segue la regola 6 (storia della serie → `README.md § Documentazione`, sezione da creare al ritiro)» | nessuna storia della serie si scrive: la regola 6 è riscritta il 2026-11-29 col prompt di ritiro, l'archivio è `git log -- doc/evoluzioni` | l'aggiornamento in loco di `PROMPT-RITIRO.md` |
+| 08b § 8 | «il ritiro della cartella segue la regola 6 (storia della serie → `README.md § Documentazione`, sezione da creare al ritiro)» | nessuna storia della serie si scrive (regola 6, riscritta il 2026-11-29): l'archivio è `git log -- doc/evoluzioni` | **portata il 2026-12-17** (08b § 8) |
+
+### 3.23 Il metodo nuovo (2026-12-17)
+
+| # | Decisione | Spec |
+|---|---|---|
+| D-212 | (owner, 2026-12-17): **una spec = una sessione = un commit = una pagina = un «ok»** (WORKFLOW.md §§ 1-2). La sessione che implementa una spec la collauda per intero, fasi da A a G, la F compresa; la fa leggere da agenti che non l'hanno scritta; mostra una pagina col prima e il dopo; dopo l'«ok» chiude fino all'unione in `develop`; porta le lezioni nelle guide e **cancella la spec nello stesso commit**. Non ci sono più la sessione di ritiro e il suo prompt, il prompt lungo in fondo alle spec, il giro dell'owner. All'owner restano il sì per ogni run AI a pagamento (col ticker), la produzione, un telefono vero. **Ribalta D-1** nel punto del prompt di ritiro e **precisa D-159**: una migrazione su Turso è un passo a parte dall'«ok», col suo sì; senza quel sì resta scritta nella riga di § 5. | tutte le vive |
 
 ## 4. Scelte adottate dal pianificatore («adottata, ribaltabile» — rovesciabili prima dell'implementazione)
 
@@ -657,6 +665,8 @@ Sessione senza codice (branch `docs/adversarial-reading-09`), senza run AI e sen
 
 ## 5. Ordine, dipendenze e stato
 
+**Lo stato** (dal 2026-12-17): da implementare → «**unita il <data>**», con ciò che la spec lascia alla produzione (che cosa, il comando o la query con l'esito atteso, in che ordine) oppure «niente in sospeso». In questa serie quei passi aspettano la promozione di fine serie (D-159); chi li fa chiude la riga. Le righe «ritirata il …» sono di prima del 2026-12-17.
+
 | Ord. | Spec | Dipende da | Stato |
 |---|---|---|---|
 | 1 | 01-hardening-e-pulizia (`git log -- doc/evoluzioni/01-hardening-e-pulizia.md`) | — | **ritirata il 2026-10-29** (branch `chore/retire-spec-01`); implementata in `cd4ada6` (PR #46), migrata su Turso il 2026-10-29 (`bc672d1`: otto conteggi uguali prima e dopo); il grep di A9 trova anche `lastManualWatchlistRun`, una colonna tenuta: con `grep -w` è vuoto |
@@ -668,10 +678,10 @@ Sessione senza codice (branch `docs/adversarial-reading-09`), senza run AI e sen
 | 7 | 05c-corsa-a-fasi (`git log -- doc/evoluzioni/05c-corsa-a-fasi.md`) | 02 ritirata il 2026-10-29, 03 ritirata il 2026-10-29, 04 ritirata il 2026-10-30, 05a ritirata il 2026-10-30 (`POST /api/ai/research`), 05b ritirata il 2026-11-09 (percorso unico, `datasetId` obbligatorio, `hasDataset`, D-112…D-114) | **ritirata il 2026-11-20** (branch `chore/retire-spec-05c`); implementata in `31e64d5` (PR #72, promossa con #73, in produzione su `2329e2d`); migrata su Turso prima del deploy (riletta al ritiro in sola `SELECT`/`PRAGMA` con `@libsql/client`, senza CLI: le quattro colonne, `runStatus` `TEXT` default `'done'`; `SELECT runStatus, count(*) FROM Analysis GROUP BY runStatus` vuota perché `Analysis` è vuota, D-98, e `runStatus IS NULL` 0); Fluid compute ON (owner, 2026-11-20); collaudo B–E automatico e run reale su CE.MI dall'isolato (§ 3.14, guida § 2.9); al ritiro nessun codice dell'app cambiato, quattro buchi di test chiusi e `AGENTS.md` scorporato (§ 3.15); in sospeso fino a fine serie (D-123) il § 8 punto 2, la prima run in produzione: `SELECT id, runStatus, runStartedAt, runError, length(reportMd) FROM Analysis ORDER BY createdAt DESC LIMIT 3;` → una riga `done` con il report; una `running` da più di 20 minuti è una fase oltre il tetto (durata = `runStartedAt` contro l'ora della kill nei log di Vercel) |
 | 8 | 06-dividendi (`git log -- doc/evoluzioni/06-dividendi.md`) | 02 ritirata il 2026-10-29 (`dividends`), 03 ritirata il 2026-10-29 (gate, `AnalysisDetailBody`, `sameCurrency`), 04 ritirata il 2026-10-30 (dataset), 05a ritirata il 2026-10-30 (seed ORNT), 05b ritirata il 2026-11-09 (fixture) | **ritirata il 2026-11-23** (branch `chore/retire-spec-06`); riletta il 2026-10-11 (29 rilievi, 5 decisioni); implementata in `84e586e` (PR #83), nessun DDL: card «Dividend outlook» sulla pagina salvata fra la scheda verifiche e le tabelle (D-101), copertura condivisa col gate (`dividendCoverageRatio`), yield trailing in una pill e YoC «trailing» senza percorso, lotti in valute diverse senza YoC né P&L del banner; legenda delle fonti per sito (D-161); collaudo A–E automatico (e2e 42/42, visual: differenze solo sulla card), run reali su localhost (Sonnet 5.5 per la ricerca), ticker e run scelti e approvati dall'owner: SRG.MI e ENEL.MI con card e gate concordi su «unavailable», poi FCF calcolato e azioni diluite nel prompt (D-162) ed ENEL.MI concorde su «2.12 ✗»; CAGR a 5 anni «—» con 5 esercizi (D-163); giro dell'owner fatto; tre run ≈ 6 $ (≈ 1,5 $ previsti); al ritiro (§ 3.18) corretti il prompt dei bilanci (D-164) e il motivo del banner (D-165), chiuso un buco di test, la 08b riallineata (D-166), C-17 e C-18 precisati, quindi i segnali sul codice nuovo si rifanno dopo il deploy (la promozione di fine serie, D-159); in sospeso fino a fine serie: alla prima analisi reale con un dividendo in produzione, la card e il gate `dividend_coverage` con lo stesso ratio |
 | 9 | 07a-riepilogo-ticker-storico-prezzo (`git log -- doc/evoluzioni/07a-riepilogo-ticker-storico-prezzo.md`) | 01 ritirata il 2026-10-29 (C-2, C-14), 02 ritirata il 2026-10-29 (C-15), 05c ritirata il 2026-11-20 (C-23: `isDone`, `runStatus: "done"` nel hub e nell'Advisor, D-87), 06 ritirata il 2026-11-23 (ordine) | **ritirata il 2026-11-28** (branch `chore/retire-spec-07a`); riletta il 2026-10-11 (20 rilievi, 5 decisioni); implementata in `a19fb6c` (PR #85), nessun DDL: riepilogo deterministico per ticker (`buildTickerSummary`), prompt dell'Advisor su una riga per ticker con le quote di ogni ticker analizzato, `GET /api/history/[ticker]` con un'ora di cache, link del ticker verso `/stocks/<ticker>` da `/analyses`, watchlist, portfolio, breadcrumb del dettaglio e digest, hub sui tre ticker più recenti col verdetto, nav evidenziata sulle pagine di dettaglio; collaudo e giro dell'owner fatti (cinque voci), una run reale dell'Advisor su Sonnet 5.5 (4,3 s, 7.991 token in ingresso, ≈ 0,03 $), due chiamate reali allo storico di Yahoo; al ritiro (§ 3.19) corretto il codice (escape dell'HTML nel digest, `now` nel render del digest, richieste in volo unite nello storico: D-167, D-170), chiusi sei buchi di test con quindici mutanti uccisi (D-169), rifatta la run reale con il prompt tenuto (D-168), quindi i segnali sul codice nuovo si rifanno dopo il deploy (la promozione di fine serie, D-159); in sospeso: i link verso `/stocks/*` rispondono 404 e nessuna pagina legge `/api/history` finché la 07b non è in esercizio (`CLAUDE.md § Not yet present`, che la 07b toglie) |
-| 10 | [07b-pagina-titolo.md](07b-pagina-titolo.md) | 01 (ritirata il 2026-10-29), 02 (ritirata il 2026-10-29), 03 (ritirata il 2026-10-29), 04 (ritirata il 2026-10-30), 05a (ritirata il 2026-10-30), 05c (ritirata il 2026-11-20: C-23, riga di stato e `runStatus: "done"` nel loader, D-87), 05e ritirata il 2026-11-22 (C-26: la riga di stato legge `runPhase` e `createdAt`, `retryPlanOf`), 06 ritirata il 2026-11-23 (C-11, C-17), 07a ritirata il 2026-11-28 (C-12, C-13, i link e i loro sei cast `as Route`, lo stub history) | riletta il 2026-10-11: 22 rilievi, 6 decisioni; pronta; dal 2026-11-21 la select della riga di stato porta `runPhase` e `createdAt` |
-| 11 | [08a-redesign-direzione.md](08a-redesign-direzione.md) | 07b (tutte le superfici esistono) | riletta il 2026-10-11: 12 rilievi, 5 decisioni; pronta |
-| 12 | [08b-redesign-build.md](08b-redesign-build.md) | 08a, 07a ritirata il 2026-11-28 (`renderWatchlistDigestHtml` con `now?`, D-170; l'escape del digest, D-167), 06 ritirata il 2026-11-23 (C-17: token e grafico, D-56, D-166), 07b, 05c (ritirata il 2026-11-20: C-23, stato `cut` e righe di stato), 05d ritirata il 2026-11-22 (C-25: `buildThinkingParam` senza effort, `buildWebSearchTools(model, { maxUses })`, la pill della lente a metà), 05e ritirata il 2026-11-22 (C-26: elenco delle fasi, `<WebUpdateCard>`, riga di stato che nomina la fase), 05f ritirata il 2026-11-22 (C-27: righe delle parti della ricerca, «Continua senza») | riletta il 2026-10-11: 25 rilievi, 8 decisioni; pronta; riallineata il 2026-11-21 (intestazione, A9, passo 3, costo della run reale) e il 2026-11-28 (D-172: Opus 5.5 è già nel catalogo e default, colonna migrata; restano Haiku 5.5, gli alias, la nota del toggle) |
-| 13 | Riallineamento di `/deep-value` (D-76): sessione senza spec propria finché non la si scrive | 08b (e tutte le precedenti) | da scrivere; il comando è sospeso dal merge della 02; la 05b ne ha aggiornato il testo (stadio 1, `datasetId`, lenti blind-first) e vi ha rinviato la sua run reale (D-109); al suo ritiro (2026-11-09) il testo è allineato alla route della ricerca (D-116); al ritiro della 05c le etichette della serie nel file sono riscritte in loco (D-124), la sua riga 88 nomina ancora `POST /api/analyses`, che la 05c ha tolto; trappola da risolvere nella passata: `lib/datasets/store.ts` importa `server-only`, che sotto `tsx` lancia senza la condizione `react-server`, quindi lo script del passo 1b non può importare `saveFinancialDataset` così com'è; **dalla 05d** la sua riga 44 chiama `buildThinkingParam` con tre argomenti e la fase 2 delle lenti (riga 100) non chiede più il JSON (i numeri sono la fase 3, `buildAnalystFinalUserPrompt`); **dalla 05e** la riga 56 nomina due builder cancellati (i builder sono sette, uno per fase); **dalla 05f** il passo 1b (righe 41-49) non è più una sequenza di funzioni (tre parti, `ResearchRun`, `buildResearchTools(model, budget)`, `buildResearchSystemPrompt({ currentDate, part })`, uno schema per parte, `RESEARCH_PART_SCHEMAS`, al posto di `researchOutputSchema` alla riga 46, `RESEARCH_MAX_FETCHES` cancellata) |
+| 10 | [07b-pagina-titolo.md](07b-pagina-titolo.md) | 01 (ritirata il 2026-10-29), 02 (ritirata il 2026-10-29), 03 (ritirata il 2026-10-29), 04 (ritirata il 2026-10-30), 05a (ritirata il 2026-10-30), 05c (ritirata il 2026-11-20: C-23, riga di stato e `runStatus: "done"` nel loader, D-87), 05e ritirata il 2026-11-22 (C-26: la riga di stato legge `runPhase` e `createdAt`, `retryPlanOf`), 06 ritirata il 2026-11-23 (C-11, C-17), 07a ritirata il 2026-11-28 (C-12, C-13, i link e i loro sei cast `as Route`, lo stub history) | riletta il 2026-10-11: 22 rilievi, 6 decisioni; da riscrivere in una sessione di pianificazione dopo la 09g (§ 8); dal 2026-11-21 la select della riga di stato porta `runPhase` e `createdAt` |
+| 11 | [08a-redesign-direzione.md](08a-redesign-direzione.md) | 07b (tutte le superfici esistono) | riletta il 2026-10-11: 12 rilievi, 5 decisioni; da riscrivere con la 07b (§ 8) |
+| 12 | [08b-redesign-build.md](08b-redesign-build.md) | 08a, 07a ritirata il 2026-11-28 (`renderWatchlistDigestHtml` con `now?`, D-170; l'escape del digest, D-167), 06 ritirata il 2026-11-23 (C-17: token e grafico, D-56, D-166), 07b, 05c (ritirata il 2026-11-20: C-23, stato `cut` e righe di stato), 05d ritirata il 2026-11-22 (C-25: `buildThinkingParam` senza effort, `buildWebSearchTools(model, { maxUses })`, la pill della lente a metà), 05e ritirata il 2026-11-22 (C-26: elenco delle fasi, `<WebUpdateCard>`, riga di stato che nomina la fase), 05f ritirata il 2026-11-22 (C-27: righe delle parti della ricerca, «Continua senza») | riletta il 2026-10-11: 25 rilievi, 8 decisioni; da riscrivere con la 07b (§ 8); riallineata il 2026-11-21 (intestazione, A9, passo 3, costo della run reale) e il 2026-11-28 (D-172: Opus 5.5 è già nel catalogo e default, colonna migrata; restano Haiku 5.5, gli alias, la nota del toggle) |
+| 13 | Riallineamento di `/deep-value` (D-76): sessione senza spec propria finché non la si scrive | 08b (e tutte le precedenti) | da scrivere; il comando è sospeso dal merge della 02; la 05b ne ha aggiornato il testo (stadio 1, `datasetId`, lenti blind-first) e vi ha rinviato la sua run reale (D-109); al suo ritiro (2026-11-09) il testo è allineato alla route della ricerca (D-116); al ritiro della 05c le etichette della serie nel file sono riscritte in loco (D-124), la sua riga 88 nomina ancora `POST /api/analyses`, che la 05c ha tolto; trappola da risolvere nella passata: `lib/datasets/store.ts` importa `server-only`, che sotto `tsx` non si carica, quindi lo script del passo 1b si lancia col tsconfig che lo mappa (09b, «Lo script»); **dalla 05d** la sua riga 44 chiama `buildThinkingParam` con tre argomenti e la fase 2 delle lenti (riga 100) non chiede più il JSON (i numeri sono la fase 3, `buildAnalystFinalUserPrompt`); **dalla 05e** la riga 56 nomina due builder cancellati (i builder sono sette, uno per fase); **dalla 05f** il passo 1b (righe 41-49) non è più una sequenza di funzioni (tre parti, `ResearchRun`, `buildResearchTools(model, budget)`, `buildResearchSystemPrompt({ currentDate, part })`, uno schema per parte, `RESEARCH_PART_SCHEMAS`, al posto di `researchOutputSchema` alla riga 46, `RESEARCH_MAX_FETCHES` cancellata) |
 | 14 | 05d-effort-high-lenti-in-tre (`git log -- doc/evoluzioni/05d-effort-high-lenti-in-tre.md`) — effort massimo `high` (D-117), lenti in tre richieste (D-133) | 05c ritirata il 2026-11-20 (C-23) | **ritirata il 2026-11-22** (branch `chore/retire-spec-05d`); implementata in `e411965` (PR #76), nessuna DDL; collaudo A–G automatico (il taglio della `final` in F e le baseline visual non lasciano traccia nel repo: la prova è il collaudo della sessione), H la sonda del tetto «non provato» (3 ricerche su 3 in una risposta, nessun `pause_turn`: la prova passa alla parte bilanci della 05f, che la porta nel suo § 7), run reale su ENAV.MI (Opus 4.8 `high`: ricerca 245 s, Deep Value 338 s, le nove richieste delle lenti 8–151 s, 2 ricerche per blind e 0 per critica, critiche 606–633 parole; nessuna leva scattata; la run è esportata fuori dal repo), giro dell'owner; dal giro due correzioni fuori spec, decise dall'owner: niente backtick attorno al codice inline nei blocchi `prose`, e in stampa paragrafi, voci ed elenchi non si spezzano fra pagine (guida § 2.5); al ritiro (workflow Opus in sola lettura, 5 lettori + 4 verificatori su 159 voci, 22 segnalate e 5 smentite) nessun difetto di comportamento: corretti due commenti, quattro righe della guida (il tetto attraverso `pause_turn` non provato, la ricerca che ha i suoi tetti, DeepSeek non misurato, le leve sopra i 240 s), i rimandi delle spec vive e il compito DeepSeek della riga 15; in sospeso fino a fine serie (D-123, D-143) il § 8 punto 3: le tre righe `[ai-run] verify` di una lente nei log di Vercel, ognuna sotto i 300 s |
 | 14b | 05e-deep-value-in-quattro-richieste (`git log -- doc/evoluzioni/05e-deep-value-in-quattro-richieste.md`) — Deep Value per ruolo: aggiornamento web → valutazione → report in due parti (D-119, D-126…D-130) | 05d ritirata il 2026-11-22 (C-25: `capEffort`, `buildWebSearchTools(model, { maxUses })`, la riga `[tool-loop]` con `searches=`/`fetches=`) | **ritirata il 2026-11-22** (branch `chore/retire-spec-05e`); implementata in `f54d7ec` (PR #79); migrazione `add_analysis_run_phases` (tre colonne su `Analysis`) applicata su Turso il 2026-11-22 prima del deploy (`f24d64a`: senza CLI, con `@libsql/client` e `migrate()`, `Analysis` da 46 a 49 colonne, conteggi di ogni tabella uguali prima e dopo) e riletta al ritiro in sola `SELECT`/`PRAGMA`: `SELECT runPhase, updateNotesMd, valuationMemo FROM Analysis LIMIT 1` risponde (0 righe, D-98), le tre colonne `TEXT` nullable senza default; promossa a `main` a fine serie (D-159); golden rigenerato nei soli casi (1), (2), (7), (8); collaudo automatico (taglio a metà di report1 ripreso da report1 dopo 330 s, riga invecchiata di 2 h ripartita da capo con prezzo e `createdAt` nuovi, pannello a 390 px), tre run reali su ENAV.MI (Opus 4.8 `high`, localhost): update 44–47 s con 8 ricerche, valutazione 153–185 s, report1 68–86 s, report2 50–70 s (cache di report1 letta, circa 12k token), una run circa 6 minuti e 1,20 $; nessuna leva scattata; due difetti del report corretti nel prompt con un test di contratto (il `fairValue` letto come valore intrinseco e ridotto di nuovo dal margine; i titoli inglesi in un report italiano) e uno della stampa (`beforeprint`/`afterprint` e `::details-content`); giro dell'owner; al ritiro (workflow Opus in sola lettura, 5 lettori + 4 verificatori su 162 voci, 9 segnalate e nessuna smentita) nessun difetto di comportamento né buco di test: le due regole nuove del prompt del report scritte nella guida § 1.1 e nel commento del builder, quattro righe della guida rimaste dalla richiesta unica corrette, `reset` aggiunto a C-26, la D-159 doppia rinumerata (D-160 la 08a), il rinvio dei controlli sul report in due metà portato sulla riga 15, `CLAUDE.md` riallineato (tetto delle ricerche, migrazione applicata, prossima spec); in sospeso fino a fine serie (D-123, D-143): le quattro righe `[ai-run] deep-value` (una per fase) nei log di Vercel, ognuna sotto i 300 s |
 | 14c | 05f-ricerca-in-tre-parti (`git log -- doc/evoluzioni/05f-ricerca-in-tre-parti.md`) — ricerca del dataset: bilanci → multipli e peer → stime, tetti veri (D-131) | 05e ritirata il 2026-11-22 (ordine; C-26: `runPhaseTypical`), 05d ritirata il 2026-11-22 (C-25: T-54, `buildThinkingParam` senza effort) | **ritirata il 2026-11-22** (branch `chore/retire-spec-05f`); scritta il 2026-11-20, riletta il 2026-11-21 (49 rilievi, 6 decisioni); implementata in `805a2a8` (PR #81); migrazione `add_research_run` (tabella nuova) **applicata su Turso il 2026-11-22** a fine sessione (senza CLI, con `@libsql/client` e `migrate()`: 2 istruzioni in un batch, conteggi di ogni tabella uguali prima e dopo, `SELECT count(*) FROM ResearchRun` → 0), promossa a `main` a fine serie (D-159); mutazioni di § 6 tutte rosse; collaudo A–C automatico (e2e:visual 26/26 sulle baseline dell'HEAD), run reali su CE.MI (Sonnet 5.5 `high`, localhost): 207 s dal clic all'anteprima, bilanci 85–126 s, multipli 48–53 s, stime 12–16 s, un round per parte e nessun `pause_turn` (il tetto attraverso una ripresa resta non provato, D-144), tetti rispettati (un sesto fetch rifiutato da `max_uses_exceeded` ma contato nell'usage), ricerca ≈ 1,05–1,35 $; Riprova su `market` dopo un arresto del server rifà la sola parte, «Continua senza» su `estimates` registra lo skip senza modello e il Deep Value parte sul dataset (253 s); i bilanci hanno letto fino a 4 PDF contro i 2 del prompt: resta regola del prompt (owner, D-134 confermata il 2026-11-22); un tentativo dei bilanci chiuso da un evento d'errore dello stream dopo 4 PDF, testo non catturato; due aggiunte decise dall'owner al collaudo: la riga `[research] <ticker> <part> error <status>: <messaggio>` per un errore lanciato e la parte saltata letta già come finita durante la richiesta di skip; nessuna richiesta su Claude oltre i 300 s da localhost, Known Issues riscritta (Vercel a fine serie, D-143; DeepSeek non misurato, D-135); al ritiro la migrazione riletta su Turso in sola `SELECT`/`PRAGMA` con `@libsql/client` (`SELECT count(*) FROM ResearchRun` → 0, undici colonne, l'indice `(userId, createdAt)`, la FK su `User` in cascata) e il § 8 punto 4, il deploy, è la promozione di fine serie (D-159); verifica (workflow Opus in sola lettura, 5 lettori + 4 verificatori su 142 voci, 20 segnalate e 4 smentite): nessun difetto di comportamento; quattro buchi di test chiusi, otto mutanti uccisi (i tetti e i round delle stime nella route, anche su DeepSeek, mai asseriti; nessun test della classificazione `lost` del client; i bilanci falliti provati con un errore senza run, che non distingueva «Continua senza» sui bilanci); D-156 precisata dall'owner; la guida riallineata (il client a tre parti in § 5.2, «Continua senza» che vuole la run, la riga della parte saltata, gli intervalli di § 2.9 su quelli di § 5.3), il costo della ricerca ≈ 1,05–1,35 $ in README, collaudo.md e qui; in sospeso fino a fine serie (D-123, D-143): le tre righe `[research]` nei log di Vercel, ognuna sotto i 300 s |
@@ -686,20 +696,9 @@ Sessione senza codice (branch `docs/adversarial-reading-09`), senza run AI e sen
 | 22 | [09f-metodo-per-profilo-dividendi.md](09f-metodo-per-profilo-dividendi.md) — il profilo nel dataset, la coppia di metodi per profilo, DDM di controllo sopra soglia, rendimento implicito, sentiero pagabile (C-33) | 09b (`costOfCapital`, `contract`), 09c (`run`), 09d1, 09d2 (`ARITHMETIC_GATES`), 09e (`opts.isLens`) | scritta il 2026-11-29; riletta in modo adversariale il 2026-11-29: 43 rilievi, 20 decisioni |
 | 23 | [09g-profilo-finanziario-dataset.md](09g-profilo-finanziario-dataset.md) — banche e assicurazioni (D-120), RAB, azioni di fine periodo, gate per profilo, le lenti sul profilo finanziario (C-34) | 09f (il profilo, `run.profile`), 09b (`leverBasis`, `checkFixedInputs`), 09d2, 09e (le lenti) | scritta il 2026-11-29; riletta in modo adversariale il 2026-11-29: 36 rilievi, 15 decisioni |
 
-**Ordine di implementazione dal 2026-11-29 (D-183, D-189)**: 17 → 18 → 19 → 20a → 20b → 21 → 22 → 23, poi 10 (07b), 11 (08a), 12 (08b), 13 (`/deep-value`). Ogni spec si ritira prima che parta la seguente; il ritiro della 09a porta nella 07b il contratto C-28 al posto delle letture di C-2 e C-12.
+**Ordine di implementazione dal 2026-11-29 (D-183, D-189)**: 17 → 18 → 19 → 20a → 20b → 21 → 22 → 23, poi 10 (07b), 11 (08a), 12 (08b), 13 (`/deep-value`). Ogni spec è unita prima che parta la seguente; la sessione della 09a porta nella 07b il contratto C-28 al posto delle letture di C-2 e C-12.
 
-La **lettura adversariale** (prompt `07_LETTURA_ADVERSARIALE_SPEC` di claude-config) è stata
-fatta il 2026-10-11, prima di implementare la 01. La riga usata:
-
-```
-SERIE: doc/evoluzioni/ · INDICE: doc/evoluzioni/00-INDICE.md · SPEC VIVE: 01 02 03 04 05 06 07 08
-```
-
-Dopo la divisione (D-23) le spec vive sono `01 02 03 04 05a 05b 06 07a 07b 08a 08b`; la `05c`, aggiunta il 2026-10-27, è stata letta lo stesso giorno con la stessa riga (`SPEC VIVE: 05c`) e tre lettori (spec, riferimento net-worth-tracker, trasversale).
-
-Le `05d`, `05e` e `05f`, scritte il 2026-11-20, sono state lette il 2026-11-21 con la riga `SERIE: doc/evoluzioni/ · INDICE: doc/evoluzioni/00-INDICE.md · SPEC VIVE: 05d 05e 05f` e quattro lettori (uno per spec, uno trasversale): § 3.17. La serie ha già il suo prompt di ritiro (`PROMPT-RITIRO.md`); la 05d, la 05e e la 05f sono ritirate il 2026-11-22, la 06 il 2026-11-23, la 07a il 2026-11-28; il passo dopo era implementare la 07b, fino al 2026-11-29.
-
-Le sette spec della revisione del modello (`09a`…`09g`, § 3.21), scritte il 2026-11-29, sono state lette lo stesso giorno con la riga `SERIE: doc/evoluzioni/ · INDICE: doc/evoluzioni/00-INDICE.md · SPEC VIVE: 09a 09b 09c 09d 09e 09f 09g` e otto lettori (uno per spec, uno trasversale): § 3.22. Dalla lettura escono otto spec (la 09d divisa in 09d1 e 09d2). `PROMPT-RITIRO.md` è aggiornato in loco per le otto il 2026-11-29; il passo dopo è implementare la 09a.
+La **lettura adversariale** viene prima dell'implementazione, in una sessione sua (oggi `/pianifica rileggi doc/evoluzioni/`). È passata su tutte: le prime otto il 2026-10-11 (undici dopo la divisione di D-23), la `05c` il 2026-10-27 (tre lettori: spec, riferimento net-worth-tracker, trasversale), le `05d`, `05e` e `05f` il 2026-11-21 (quattro lettori, § 3.17), le sette della revisione del modello il 2026-11-29 (otto lettori, § 3.22: ne escono otto spec, la 09d divisa in 09d1 e 09d2). Il passo dopo è implementare la 09a.
 
 ## 6. Contratti condivisi fra spec (da usare IDENTICI: nome, firma, file)
 
@@ -765,29 +764,34 @@ Le sette spec della revisione del modello (`09a`…`09g`, § 3.21), scritte il 2
    per file (D-57): la spec che la porta oltre la spezza per tema (`doc/guide/<tema>.md`:
    valutazione, dataset, pagina-titolo), aggiorna i rimandi (stub di AGENTS.md, CLAUDE.md,
    spec vive) e lo dichiara nel suo § 9; i «§» citati dalle spec si leggono nel file del tema.
-4. **Stato**: ogni spec apre con una riga `> **Stato**: …` che vale la stessa cosa della riga
-   di stato in § 5 e del rigo in `CLAUDE.md § Last Updated` quando è in esercizio. Si chiude
-   con `grep -rn "Stato" doc/evoluzioni/*.md` e `grep -n "evoluzioni" CLAUDE.md`.
-5. **In esercizio** vuol dire: PR mergiata in `develop` E `npm run ci:local` verde su
-   `develop` E (se la spec ha DDL) la migrazione applicata a Turso con il controllo di
-   lettura descritto nella spec. Il collaudo della sessione vale come prova della spec, non
-   come segnale. Il caso reale non si aspetta.
-6. **Ritiro**: una spec in esercizio si ritira con `doc/evoluzioni/PROMPT-RITIRO.md` (generato
-   con `08_CREA_RITIRO_SPEC` di claude-config e rigenerato il 2026-10-11 dopo la lettura
-   adversariale; dal 2026-10-14 chi lo usa dopo un ritiro aggiorna in loco i precedenti e le
-   misure e lascia il corpo com'è, e si rigenera solo se cambia il metodo; il 2026-11-29 è
-   aggiornato in loco per le otto 09x, col corpo riallineato al testo di `08` di quel giorno):
-   verifica criterio per criterio, travaso del perché nei documenti, `git rm` della
-   spec, stato chiuso con un grep. L'ultima spec (08b) ritira la cartella intera: nessuna storia
-   della serie si scrive, né nel README né altrove (owner, 2026-11-29; prima «storia della serie →
-   `README.md § Documentazione`»): le date e che cosa ha corretto ogni ritiro stanno in
-   `git log -- doc/evoluzioni`.
-7. **Il collaudo guidato** segue `WORKFLOW.md § 2-3`: ambiente isolato (`.e2e/e2e.db`), decoy
-   nel seed, fasi A–G, esito atteso dichiarato prima, ogni esito promosso a test.
-   `e2e/support/test.ts` rifiuta `/api/ai/**`: ogni percorso AI toccato si collauda con test
-   unitari a mock + una run reale documentata in `SESSION_NOTES.md` (ticker, costo, esito),
-   mai in e2e; ogni spec rifà la propria run (D-24) e dichiara il costo nel § 7; una run che
-   chiede un paste dell'owner si salta (D-99).
+4. **Stato**: ogni spec apre con una riga `> **Stato**: …` che vale la stessa cosa della riga di stato
+   in § 5 e del rigo in `CLAUDE.md § Last Updated`. Quando la spec è unita, lo stato cambia nello stesso
+   commit in tutti i posti in cui vive: la riga di § 5 (il link diventa «NN-slug
+   (`git log -- doc/evoluzioni/NN-slug.md`)», lo stato «**unita il <data>**» col branch, la frase della
+   run di confronto e ciò che resta alla produzione); «Le vive sono …» in testa all'indice; la riga
+   «Ordine di implementazione»; le «Spec vive» di § 8; il `Dipende da` delle spec sorelle e la colonna
+   di § 5 («NN unita il <data>»); in `CLAUDE.md` la voce `Last Updated`, l'elenco «Live:» di § Next
+   Priorities e § Not yet present. Si chiude con tre grep che devono dire la stessa cosa:
+   `grep -n "Stato" doc/evoluzioni/*.md`,
+   `grep -n -E "[Ll]e vive (sono|erano)|Ordine di implementazione|Spec vive" doc/evoluzioni/00-INDICE.md`,
+   `grep -n -E "evoluzioni|Live:" CLAUDE.md`.
+5. **Unita** vuol dire: PR unita in `develop` dopo l'«ok», con `npm run ci:local` verde come ultimo
+   passo prima della pagina (D-212; fino al 2026-12-17 era «in esercizio», e il ritiro veniva dopo). Il
+   collaudo della sessione vale come prova della spec. Ciò che si vede solo in produzione non si
+   aspetta: la migrazione su Turso col controllo di lettura scritto nella spec, le durate nei log di
+   Vercel (D-123, D-143), la prima analisi (la produzione è vuota fino a fine serie, D-98) restano nella
+   riga di § 5 con la query e l'esito atteso, e quando il caso arriva si annota lì.
+6. **Chiusura di una spec** (dal 2026-12-17, D-212; prima una sessione di ritiro col suo prompt): la fa
+   la sessione che la implementa, nello stesso commit, come dice § 8. L'ultima spec (08b) porta via la
+   cartella intera: nessuna storia della serie si scrive, né nel README né altrove (owner, 2026-11-29;
+   prima «storia della serie → `README.md § Documentazione`»): le date e che cosa ha corretto ogni
+   ritiro stanno in `git log -- doc/evoluzioni`.
+7. **Il collaudo** segue `WORKFLOW.md § 2-3`: ambiente isolato (`.e2e/e2e.db`), decoy nel seed, fasi A–G
+   tutte della sessione, esito atteso dichiarato prima, il prima e il dopo in una pagina, ogni esito
+   promosso a test. `e2e/support/test.ts` rifiuta `/api/ai/**`: ogni percorso AI toccato si collauda con
+   test unitari a mock + una run reale documentata in `SESSION_NOTES.md` (ticker, costo, esito), mai in
+   e2e; ogni spec rifà la propria run (D-24), ne dichiara il costo nel § 7 e la lancia solo col sì
+   dell'owner, che sceglie il ticker; una run che chiede un paste dell'owner si salta (D-99).
 8. **Golden**: fino alla 05b era `__tests__/deep-value-prompts-quick-identical.test.ts`, rigenerato
    SOLO dalla 02 con `-u` e un diff letto a mano riportato in `SESSION_NOTES.md`; la 05b l'ha
    cancellato (test e `.snap`) e ha creato `__tests__/deep-value-prompts-golden.test.ts` (2026-11-09); da lì
@@ -797,7 +801,7 @@ Le sette spec della revisione del modello (`09a`…`09g`, § 3.21), scritte il 2
    mai nel prompt.
 10. **Modello/effort nelle spec**: Claude Opus 5.5 a `high` al massimo per valutazione e lenti (il modello dal 2026-11-28, D-172, prima Opus 4.8; l'effort da D-117, 2026-11-20, prima `xhigh`, D-9); la 08b completa la serie 5.5 (D-74: Haiku 5.5, alias);
     Claude Sonnet 5.5 `high` per la ricerca (D-5) e per l'aggiornamento web del Deep Value (D-127), `medium` per l'estrazione (già oggi);
-    i prompt in fondo alle spec consigliano il modello che IMPLEMENTA, non quello che gira.
+    la riga del modello in fondo a ogni spec è il modello che IMPLEMENTA, non quello che gira.
     La ricerca web dei modelli DeepSeek (stadio 1, stadio 2, Advisor, earnings) passa dalle
     Search/Fetch API di DeepSeek dietro i tool client-executed (D-70 dalla 01, D-71 dalla
     05a): nessuna spec cita più Tavily; lo stadio 1 su DeepSeek usa il modello DeepSeek del
@@ -809,10 +813,13 @@ Le sette spec della revisione del modello (`09a`…`09g`, § 3.21), scritte il 2
     misura della regola 3, `wc -l AGENTS.md`), conteggi e audit prima/dopo vanno nel messaggio del
     commit e, dove insegnano qualcosa, nella guida: mai nella voce. Un'azione post-merge fatta
     (una migrazione applicata, con le righe toccate) è stato del progetto e sta nella voce, in una riga.
-12. **Migrazioni** (T-19, D-159): dalla 05e `develop` si promuove a `main` una volta sola, a fine
-    serie, e ogni migrazione aggiuntiva si applica su Turso alla fine della sessione che la porta;
-    ogni migrazione che ricostruisce una tabella ha dump fuori dal repo e conteggi di tutte le
-    tabelle prima e dopo.
+12. **Migrazioni** (T-19, D-159): dalla 05e `develop` si promuove a `main` una volta sola, a fine serie,
+    e ogni migrazione aggiuntiva si applica su Turso alla fine della sessione che la porta, prima del
+    deploy; ogni migrazione che ricostruisce una tabella o toglie colonne ha dump fuori dal repo e
+    conteggi di tutte le tabelle prima e dopo, e se toglie qualcosa va da sola, dopo il deploy del
+    codice che non lo legge più (la 01, `bc672d1`, 2026-10-29). Dal 2026-12-17 (D-212) applicarla è un
+    passo a parte dall'«ok», perché Turso è produzione: la pagina del collaudo lo nomina con comando,
+    ordine e rilettura, si fa solo col sì dell'owner, e senza quel sì resta nella riga di § 5.
 13. **Valute** (D-25): ogni confronto prezzo↔valore passa da `sameCurrency`; valute diverse →
     `unavailable`/omesso con nota, mai una conversione implicita.
 14. **Test di route in Vitest**: `// @vitest-environment node`, mock di `@/lib/ai/client` con
@@ -844,3 +851,67 @@ Le sette spec della revisione del modello (`09a`…`09g`, § 3.21), scritte il 2
     frase con l'esito. Le run si lanciano con `scripts/comparison-run.ts`, che la 09b scrive (D-194); la
     09d2 non fa richieste (T-132). Una sola eccezione allo «stesso dataset»: la 09g rifà la ricerca su
     quattro ticker, perché cambia ciò che la ricerca raccoglie (D-210).
+
+## 8. Le spec ancora da implementare, e come si chiude una spec di questa serie
+
+Spec vive: 09a, 09b, 09c, 09d1, 09d2, 09e, 09f, 09g, poi 07b, 08a, 08b, in quest'ordine, ognuna unita
+prima che parta la seguente; una spec unita esce da questa riga. Le ultime tre le riscrive una sessione
+di pianificazione prima che si implementino (2026-11-29): DDL, run reali e documenti toccati si leggono
+nella spec riscritta. `09-revisione-del-modello.md` non è una spec: va via con la 09g, dopo aver portato
+nelle guide ciò che deve restare.
+
+Oltre ai passi di `/implementa`, chiudere una spec di questa serie vuol dire (2026-12-17; viene dal
+prompt di ritiro che ha servito dalla 01 alla 07a, `git log -- doc/evoluzioni/PROMPT-RITIRO.md`):
+
+- **Lo stato** si chiude in tutti i posti della regola 4, coi suoi tre grep.
+- **I contratti di § 6** che la spec crea esistono nel codice con quel nome e quella firma; se uno nasce
+  diverso, si aggiornano l'indice e ogni spec viva che lo cita.
+- **Le voci di § 3.22** con la spec nella colonna «Dalla» si portano in 07b, 08a, 08b: 09a la lettura da
+  `readValuation` (C-28) al posto di C-2 e C-12; 09b il conto dei gate; 09d1 il margine della watchlist
+  e la zona watch; 09d2 affidabilità, intervallo dei campioni, tre cifre; 09e il consenso e il suo
+  colore; 09f Haiku 5.5 e il conto dei gate; 09g le azioni di oggi, i grafici per profilo, i gate
+  nascosti. Nome e firma si verificano sul codice quel giorno, non sulla tabella; se la spec di arrivo è
+  già riscritta, la voce si verifica lì. Nella tabella la voce diventa «portata il <data>».
+- **La run di confronto** (regola 17, da 09b a 09g) la controlla la sessione stessa, non un agente:
+  fatta sul DB isolato con `scripts/comparison-run.ts` (D-194), sul dataset esportato del giro,
+  esportata nella cartella del giro (`~/Documents/stock-analysis-runs/giro-2026-11-28/`) col suffisso
+  della spec, con le cifre in `misure-09x.md` lì (T-101). Nel repo va la sola frase con l'esito, nella
+  riga di § 5: nessuna cifra in un file tracciato, nessuna cifra né ticker nello script. La cifra di
+  `confronto.json` che la spec dichiarava si è mossa di quanto dichiarato, o la spec dice perché no.
+  Eccezioni: la 09d2 non fa richieste (T-132), la 09g rifà la ricerca su quattro ticker (D-210). Una run
+  che manca, o una cifra ferma senza un perché scritto, ferma la sessione. La cartella del giro si cerca
+  al passo 1.3 di `/implementa`, insieme al modello: se su questa macchina manca, la sessione lo dice in
+  quel messaggio e si ferma prima del codice (2026-12-17). L'OK dell'owner per le run si chiede una volta
+  sola, con l'elenco e il costo; i ticker li fissa la spec.
+- **I totali si rimisurano**: «N gates» in `CLAUDE.md § Current Features` conta i codici `GateCode`
+  (T-119: 17 il 2026-11-29, 21 dopo la 09b, 24 dopo la 09f, 25 dopo la 09g); il golden cambia nei soli
+  casi che la regola 8 dichiara per quella spec, col diff letto a mano; ogni richiesta AI aggiunta o
+  cambiata ha la durata misurata e, sopra i 240 s, la leva scattata (regola 16).
+- **Nessuna 09x porta DDL** (misurato il 2026-11-29). La prova: `ls -d prisma/migrations/*/ | wc -l` →
+  25, l'ultima `20261128174103_default_model_opus_5_5`, e
+  `git diff <commit prima della spec> -- prisma/schema.prisma` senza colonne né tabelle nuove. Se una
+  migrazione serve, vale la regola 12; la rilettura su Turso è in sola `SELECT`/`PRAGMA`, con
+  `@libsql/client` dove manca il CLI `turso` (il checkout Windows, 2026-11-22).
+- **Nessuna etichetta della serie nel codice** (regola 1):
+  `grep -rnI -E "\b(D|T|C)-[0-9]+\b|spec 0[1-9][a-g]?[12]?\b|\bv3\b" app components lib types __tests__ e2e scripts prisma .claude`
+  ha un solo esito atteso, `app/globals.css:9`, l'import di `tailwind-v3-palette.css` (2026-11-29; `-I`
+  salta le baseline PNG di `e2e/`). Ogni altro esito si riscrive in loco, col perché e la data.
+- **I commenti che contano**: una spec che aggiunge un ramo lascia indietro i conti e gli elenchi chiusi
+  scritti accanto ai nomi che tocca («le due scritture», «i quattro gesti»), nei commenti e nelle guide.
+  Nessun cancello li legge: si cercano nei file del suo commit e si riscrivono in forma aperta
+  (COMMENTS.md § Keep Comments Updated).
+- **Dove va ciò che resta**: prompt, contratto JSON, lenti e modelli in `doc/guide/valutazione.md`;
+  dataset, gate, ricerca e dividendi in `doc/guide/dataset.md`, che nasce con la 09a (T-102); le misure
+  delle run reali nel messaggio del commit e, se insegnano qualcosa, in `doc/guide/collaudo.md` § 6; una
+  regola visiva in `DESIGN.md`, solo con la skill impeccable; una cosa lasciata fuori dalla serie in
+  `CLAUDE.md § Not yet present` (T-21).
+- **I limiti** (misure del 2026-11-29; qui valgono questi, non quelli di `documenti.md` § 4): una guida 400 righe (D-57; `valutazione.md` 356), `AGENTS.md`
+  600 righe e saldo zero (487; una riga in più solo con la 09a, T-102), `CLAUDE.md` 40.000 caratteri
+  (14.615). Una spec che sfora non taglia in chiusura: lo dice, e lo scorporo è una sessione a parte.
+- **Il visual** (`npm run e2e:visual`) non è un cancello, ma si rilancia prima e dopo quando la spec
+  tocca una pagina.
+- **L'ultima, la 08b, porta via la cartella intera**, indice compreso. Prima vanno nella documentazione
+  del repo le decisioni, i contratti e le regole ancora veri, e nella voce di stato di `CLAUDE.md` i
+  passi di produzione ancora aperti in § 5. Si riscrivono i rimandi alla cartella: `CLAUDE.md` (§
+  Project Structure, § Next Priorities), `WORKFLOW.md § 3`, `.claude/commands/deep-value.md`. Dopo di
+  lei resta il riallineamento di `/deep-value` (D-76), una sessione senza spec.

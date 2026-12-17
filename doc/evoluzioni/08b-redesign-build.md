@@ -1,6 +1,6 @@
 # 08b — Redesign dell'app: build sui token, a11y, stampa, email, DESIGN.md rigenerato, modelli Claude 5.5
 
-> **Stato**: scritta 2026-10-11 (nata dalla divisione della 08, D-23); riletta in modo adversariale il 2026-10-11: 25 rilievi (la parte «build» dei 37 della 08), 8 decisioni (D-21, D-22, D-23, D-51, D-53, D-54, D-55, D-56; T-30); integrata il 2026-10-19 con A8/A9 (tutti i modelli Claude dell'app sulla serie 5.5 — D-74); riallineata il 2026-11-28 (D-172: Opus 5.5 è già nel catalogo e default dell'app, con la colonna migrata). Pronta per l'implementazione dopo la 08a.
+> **Stato**: scritta 2026-10-11 (nata dalla divisione della 08, D-23); riletta in modo adversariale il 2026-10-11: 25 rilievi (la parte «build» dei 37 della 08), 8 decisioni (D-21, D-22, D-23, D-51, D-53, D-54, D-55, D-56; T-30); integrata il 2026-10-19 con A8/A9 (tutti i modelli Claude dell'app sulla serie 5.5 — D-74); riallineata il 2026-11-28 (D-172: Opus 5.5 è già nel catalogo e default dell'app, con la colonna migrata). Da riscrivere in una sessione di pianificazione dopo la 09g (00-INDICE § 8), poi dopo la 08a.
 > **Branch**: `feature/redesign-build` da `develop`. **Dipende da**: 08a (audit, direction contract, comp approvati, decisioni D-58…), 07a ritirata il 2026-11-28 (`renderWatchlistDigestHtml({ runDate, items, now? })` in `lib/email.ts`: `now` fissa il conto alla rovescia degli earnings per un render che non dipende dal giorno, e ticker, nome e metodo passano da `escapeHtml`, da tenere in ogni riscrittura del markup), 06 ritirata il 2026-11-23 (`components/report/dividend-chart.tsx` su `--chart-*`)/07b (grafici su `--chart-*`), 01 ritirata il 2026-10-29 (`lang="en"` lasciato al cookie di questa spec), 05c ritirata il 2026-11-20 (C-23: lo stato `cut` del pannello Deep Value e le righe di stato di `components/analysis-run-status.tsx`), 05d ritirata il 2026-11-22 (C-25: `buildThinkingParam(thinking, model)`, `buildWebSearchTools(model, { maxUses })`, la pill «Fase 3 da fare» di /analyses), 05e ritirata il 2026-11-22 (C-26: l'elenco delle quattro fasi nel pannello Deep Value, `<WebUpdateCard>` sul pannello e sulla pagina salvata, la riga di stato che nomina la fase), 05f ritirata il 2026-11-22 (C-27: le tre righe delle parti della ricerca in `<DatasetSection>`, «Continua senza», l'avviso `research_part_skipped` nell'anteprima).
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-4, D-21, D-22, D-23, D-51, D-53, D-54, D-55, D-56, D-58…, D-72, D-74; scelte T-30; contratti consumati C-8, C-13, C-16, C-17 (ridefinito); contratto nuovo C-22.
 
@@ -22,7 +22,7 @@ Un'app coerente con la direzione approvata nella 08a su TUTTE le pagine (hub, an
 | A4 | `DESIGN.md` rigenerato dal documenter impeccable sul codice finale (sezioni stale tolte, componenti reali aggiunti, token elencati); `PRODUCT.md` corretto a mano (righe 18, 20-24, 26, 51: 3 stadi, digest feriale, niente price alerts, principio 6 senza Compare); `.impeccable/design.json` rigenerato. | diff letto; `grep -c -i compare DESIGN.md PRODUCT.md` = 0. |
 | A5 | Email digest allineata: `lib/email-theme.ts` esporta `EMAIL_THEME: Record<string, { hex: string; token: string }>` con un token per OGNI colore usato in `lib/email.ts` (i colori oggi non-token — border, text, faint, `#022c22`, `#fff0f3`, `#94a3b8`, emerald/rose diversi da `--success`/`--danger` — diventano token nuovi in `:root` o voci di `tailwind-v3-palette.css`); `grep -E "#[0-9a-fA-F]{6}" lib/email.ts` vuoto; il link alla pagina titolo (07a) resta. | `__tests__/email-theme.test.ts`: ogni `hex` = valore del token risolto ricorsivamente leggendo `app/globals.css` e `app/tailwind-v3-palette.css` (`var(--x)` compresi); `renderWatchlistDigestHtml` contiene `href` che termina con `/stocks/<ticker codificato>`. |
 | A6 | Audit ripetuto a build finita con lo stesso comando della 08a: tabella pagina × rilievi prima/dopo nel messaggio del commit; finish-reviewer impeccable per pagina con i rilievi «material» chiusi. | messaggio del commit. |
-| A7 | `npm run e2e:visual:update` PRIMA di toccare qualsiasi file (fase A) e `npm run e2e:visual` DOPO: TUTTE le baseline cambiano (atteso) — la prova non è l'uguaglianza ma il giro owner (fase F) su ogni pagina desktop+phone, le 2 stampe e l'email renderizzata; `ci:local` verde; run reale (D-24, T-30): una Deep Value sull'isolato per vedere il pannello live ridisegnato in streaming (quattro richieste dalla 05e, al costo misurato dalla sua run reale: guida § 2.9). | messaggio del commit; una riga nella voce Last Updated (regola 11). |
+| A7 | `npm run e2e:visual:update` PRIMA di toccare qualsiasi file (fase A) e `npm run e2e:visual` DOPO: TUTTE le baseline cambiano (atteso) — la prova non è l'uguaglianza ma il prima e il dopo (fase F) di ogni pagina desktop+phone, delle 2 stampe e dell'email renderizzata; `ci:local` verde; run reale (D-24, T-30): una Deep Value sull'isolato per vedere il pannello live ridisegnato in streaming (quattro richieste dalla 05e, al costo misurato dalla sua run reale: guida § 2.9). | messaggio del commit; una riga nella voce Last Updated (regola 11). |
 | A8 | Ogni modello Claude dell'app è della serie 5.5 (D-74; dal 2026-11-28 `claude-opus-5-5` è già nel catalogo e in ogni default, D-172: di questo criterio restano Haiku 5.5 e l'alias dei due id vecchi): il catalogo Claude di `types/ai-settings.ts` è `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`; `claude-opus-4-8` e `claude-sonnet-5` entrano in `LEGACY_AI_MODEL_IDS` (D-72, `types/ai-settings.ts`; mappa vuota dal 2026-10-29, quando è uscito l'alias `deepseek-v4-flash`) e si risolvono a `claude-opus-5-5` e `claude-sonnet-5-5` in lettura (`normalizeAiModelId`: default salvati e override); `DEFAULT_AI_SETTINGS`, il fallback di `/api/settings/ai` e i `DEFAULT_SETTINGS` di Deep Value e verify passano a `claude-opus-5-5`. | `__tests__/ai-settings-alias.test.ts` (+3 casi); typecheck; `grep -rnE 'claude-(opus-4-8\|sonnet-5[^-])' app lib types components scripts` trova solo l'alias. |
 | A9 | Le richieste rispettano le regole dei modelli 5.5: `buildThinkingParam` manda sempre `{type: "adaptive"}` a `claude-opus-5-5` (già così dal 2026-11-28, D-172, con il suo test; il toggle «thinking off» lì non spegne nulla, e la UI lo dice accanto al toggle: la nota resta da scrivere), `{type: "disabled"}` a `claude-haiku-5-5` a ogni effort (dalla 05d l'effort massimo è `high`, D-117, e la firma è `buildThinkingParam(thinking, model)`: nessun ramo per effort); l'effort parte sempre esplicito (`buildEffortConfig`, già oggi); `usesServerSideFallback` vale per Opus 5.5 e Sonnet 5.5, non per Haiku 5.5; `buildWebSearchTools` dà a Haiku 5.5 la variante che l'API accetta, con la stessa opzione `{ maxUses }` (C-25): con il tetto porta `max_uses` e `allowed_callers: ["direct"]` (regola 16), verificata con una chiamata nel collaudo. | `__tests__/ai-client.test.ts`: una riga per (modello × thinking) dei tre; run reale § 7. |
 
@@ -46,7 +46,7 @@ Un'app coerente con la direzione approvata nella 08a su TUTTE le pagine (hub, an
 5. **Email** (A5): `lib/email-theme.ts` + `lib/email.ts` + test.
 6. **Audit finale + documenter** (A4, A6): `impeccable audit` sulle stesse route; `DESIGN.md` + `.impeccable/design.json` rigenerati; `PRODUCT.md` a mano.
 7. **Modelli Claude 5.5** (A8, A9, D-74): catalogo e alias in `types/ai-settings.ts`; `lib/ai/client.ts` (`buildThinkingParam`, `usesServerSideFallback`, `buildWebSearchTools`); i `DEFAULT_SETTINGS` delle route e il fallback di `/api/settings/ai`; la nota accanto al toggle del thinking quando il modello è Opus 5.5; i commenti che nominano Opus 4.8 o Sonnet 5 riscritti.
-8. **Visual + giro** (A7).
+8. **Visual + prima e dopo** (A7).
 
 ## 5. Vincoli e trappole
 
@@ -75,11 +75,13 @@ Un'app coerente con la direzione approvata nella 08a su TUTTE le pagine (hub, an
 | component | `valuation-ruler.test.tsx` | `role="img"`, `aria-label` con verdetto e prezzo; senza prezzo → `rulerAriaNoPrice`; tabella sr-only senza antenato `role="img"`; `compact` senza tabella | togliere `role` |
 | component | `language-cookie.test.tsx` (provider vero) | `setLanguage("it")` scrive `document.cookie` con `sfa_language=it` e `documentElement.lang === "it"`; localStorage `it` + cookie assente → cookie riscritto | togliere la scrittura del cookie |
 | e2e | `pages.spec.ts` | `request.get("/login", { headers: { cookie: "sfa_language=it" } })` → HTML grezzo contiene `<html lang="it"`; senza cookie `lang="en"`; ogni pagina a 390 px: `scrollWidth <= 390`; ogni grafico e il righello hanno `role="img"` | togliere `cookies()` in layout → rosso; un `w-[500px]` → rosso |
-| visual | tutte le pagine (con `/analyze`, dal 2026-11-09) + 2 print + `/register` | baseline nuova, giro owner | — |
+| visual | tutte le pagine (con `/analyze`, dal 2026-11-09) + 2 print + `/register` | baseline nuova, prima e dopo (fase F) | — |
 | unit | `ai-settings-alias.test.ts` (+3) | `normalizeAiModelId("claude-opus-4-8") === "claude-opus-5-5"`; `"claude-sonnet-5"` → `claude-sonnet-5-5`; `claude-haiku-5-5` identità | togliere una voce dall'alias |
 | unit | `ai-client.test.ts` (+) | Opus 5.5 con thinking off → `adaptive`; Haiku 5.5 off → `disabled` (nessun effort sopra `high` dalla 05d, D-117); `usesServerSideFallback` vero per Opus 5.5 e Sonnet 5.5, falso per Haiku 5.5 | mandare `disabled` a Opus 5.5 |
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
+
+Le due run reali partono col sì dell'owner: sono chiamate a pagamento, il solo passo suo in questa sessione.
 
 | Fase | Che cosa | Esito atteso |
 |---|---|---|
@@ -90,12 +92,12 @@ Un'app coerente con la direzione approvata nella 08a su TUTTE le pagine (hub, an
 | E | — (nessuna autorizzazione nuova) | — |
 | Run reale (T-30) | una Deep Value sull'isolato: pannello live in streaming con il nuovo design (quattro richieste dalla 05e, al costo misurato dalla sua run reale: guida § 2.9) | come dichiarato |
 | Run reale (D-74) | sull'isolato, tre Deep Value in tutto (ognuna quattro richieste dalla 05e, l'aggiornamento web su Sonnet 5.5) al costo misurato dalla run reale della 05e (guida § 2.9) moltiplicato per tre, più Advisor ed earnings (≈ 0,1 $); il costo previsto si scrive in dollari prima della run (D-24): una Deep Value su un dataset seminato (il solo percorso dal 2026-11-09) su Opus 5.5 a `high` (D-117: il massimo dalla 05d); un Advisor su Sonnet 5.5; un lookup earnings su Haiku 5.5, come default globale di A impostato via `PATCH /api/settings/ai` mandando prima il VECCHIO id `claude-opus-4-8` (la riga `User` legge `claude-opus-5-5`: l'alias regge) e poi `claude-haiku-5-5`, ripristinato in G; poi lo sweep dell'effort: la stessa Deep Value a `medium` e a `high` su Opus 5.5, con durata, costo e verdetto nel messaggio del commit | nessun 400; `stop_reason` atteso; la ricerca web di Haiku 5.5 risponde |
-| F | giro owner su TUTTE le pagine, desktop e phone, EN e IT, più le 2 stampe e l'email renderizzata: al massimo 5 cose per pagina, dette prima | — |
+| F | **prima e dopo** (obbligo 5) di TUTTE le pagine, a 1280 e a 390, EN e IT, più le 2 stampe e l'email renderizzata: al massimo 5 cose per pagina, dette prima; il pannello live dalla run reale, col solo «dopo» | ogni pagina prende il disegno dei comp della 08a; cifre e verdetti sono identici; nel menu dei modelli escono Opus 4.8 e Sonnet 5 ed entra Haiku 5.5 |
 | G | ripristino | — |
 
 ## 8. Messa in esercizio
 
-Nessun DDL. Deploy. Giro dell'owner in produzione sulle stesse pagine (nessuna misura DB). Voce in CLAUDE.md § Last Updated (sostituisce la precedente, regola 11); conteggi prima/dopo di A1/A2, audit prima/dopo (A6), contrasto (A3) e pagine viste (A7) nel messaggio del commit. Modelli (D-74), facoltativo e non in sessione: `SELECT aiModel, COUNT(*) FROM User GROUP BY aiModel;` e, per ritirare un giorno l'alias, `UPDATE User SET aiModel = 'claude-opus-5-5' WHERE aiModel = 'claude-opus-4-8';` con il `SELECT` prima e dopo (la migrazione del 2026-11-28 ha già fatto questo `UPDATE` una volta, D-172: tocca solo chi ha riselezionato Opus 4.8 dopo). Ultima spec della serie: il ritiro della cartella `doc/evoluzioni/` segue la regola 6 (storia della serie → `README.md § Documentazione`, sezione da creare al ritiro).
+Nessun DDL, e nessun deploy in sessione. Il passo di produzione che resta: dopo la promozione di fine serie (dell'owner, D-159) una lettura delle stesse pagine in produzione, col suo login (nessuna misura DB); va nella voce di stato di `CLAUDE.md`, perché l'indice va via con questa spec. Voce in CLAUDE.md § Last Updated (sostituisce la precedente, regola 11); conteggi prima/dopo di A1/A2, audit prima/dopo (A6), contrasto (A3) e pagine viste (A7) nel messaggio del commit. Modelli (D-74), facoltativo e non in sessione: `SELECT aiModel, COUNT(*) FROM User GROUP BY aiModel;` e, per ritirare un giorno l'alias, `UPDATE User SET aiModel = 'claude-opus-5-5' WHERE aiModel = 'claude-opus-4-8';` con il `SELECT` prima e dopo (la migrazione del 2026-11-28 ha già fatto questo `UPDATE` una volta, D-172: tocca solo chi ha riselezionato Opus 4.8 dopo). Ultima spec della serie: porta via la cartella `doc/evoluzioni/` intera, nello stesso commit, come dicono la regola 6 e il § 8 dell'indice. Nessuna storia della serie si scrive, né nel README né altrove: sta in `git log -- doc/evoluzioni` (owner, 2026-11-29).
 
 ## 9. Documentazione
 
@@ -106,7 +108,7 @@ Nessun DDL. Deploy. Giro dell'owner in produzione sulle stesse pagine (nessuna m
 - `README.md`: nessuno screenshot presente; `README.md:76` aggiornata con il colore finale del marker «Sold».
 - `Draft Release Temp.md`: «Visual refresh across the app: coherent design on tokens, accessible charts and ruler, print and email aligned, language-aware HTML».
 - Modelli (D-74): `CLAUDE.md` «Tech Stack», riga dei modelli (Opus 5.5 è già il default dal 2026-11-28, D-172: esce «Opus 4.8 stays selectable», entra Haiku 5.5 fra i modelli; saldo dichiarato; il catalogo e chi usa che cosa stanno solo nella guida); `doc/guide/valutazione.md` «Model split» (§ 6.1), «Catalog» e il resto di § 6.2 (stesse righe; in AGENTS.md resta il rimando di una riga, D-22); `README.md` dove nomina i modelli; `Draft Release Temp.md`: «All Claude models moved to the 5.5 series (Opus, Sonnet, Haiku); a saved Opus 4.8 or Sonnet 5 preference carries over automatically» (la voce del 2026-11-28 dice già che Opus 5.5 è il default: questa la completa, non la ripete).
-- Riga `> **Stato**` e indice § 5 aggiornati.
+- La cartella `doc/evoluzioni/` va via intera, indice compreso, coi rimandi riscritti (§ 8; indice § 8).
 
 ## 10. Fuori ambito, dichiarato
 
@@ -115,25 +117,27 @@ Nessun DDL. Deploy. Giro dell'owner in produzione sulle stesse pagine (nessuna m
 - Caching quote → Next Priorities (resta).
 - Il ritiro dell'alias → una migrazione futura (`CLAUDE.md § Not yet present`, scritto da questa spec); il default di schema è già `claude-opus-5-5` dal 2026-11-28 (D-172).
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/08b-redesign-build.md`
 
 > Modello: Claude Fable 5.2, effort `high` (owner, 2026-11-22, D-158). Taglia: XL (token + 10 pagine + a11y + email + documenter + visual). Una sessione, un branch, un commit.
 
-```
-Implementa la spec doc/evoluzioni/08b-redesign-build.md.
+Oltre ai passi del comando, questa spec chiede:
 
-Letture: WORKFLOW.md, AGENTS.md, CLAUDE.md, DESIGN.md, PRODUCT.md, COMMENTS.md,
-DEVELOPMENT_GUIDELINES.md, doc/evoluzioni/00-INDICE.md (D-4, D-21, D-22, D-23, D-51, D-53,
-D-54, D-55, D-56, D-58…, D-72, D-74; T-30; C-22), la skill claude-api (le sezioni di migrazione a
+Prima di tutto: una sessione di pianificazione riscrive questa spec dopo la 09g (indice § 8).
+Se non è ancora successo, fermati e dimmelo.
+
+Leggi la spec INTERA, DESIGN.md, PRODUCT.md e, nell'indice della serie
+doc/evoluzioni/00-INDICE.md, D-4, D-21, D-22, D-23, D-51, D-53,
+D-54, D-55, D-56, D-58…, D-72, D-74; T-30; C-22; poi la skill claude-api (le sezioni di migrazione a
 Opus 5.5, Sonnet 5.5 e Haiku 5.5), doc/evoluzioni/08-audit-<data>.md, il direction contract
-e i comp della 08a, e la spec INTERA. Carica le skill impeccable e dataviz. Branch
-feature/redesign-build da develop; italiano.
+e i comp della 08a. Carica le skill impeccable e dataviz.
 
 Ordine: (1) e2e:visual:update + ci:local (fase A, PRIMA di toccare qualsiasi file); (2) token
 → print.css → migrazione dei consumer → build pagina per pagina con finish-reviewer; (3) a11y
 (righello, grafici, focus, MotionConfig, cookie lingua, emoji → SVG); (4) email-theme + test; (4b) modelli Claude 5.5 (A8, A9) con i loro test;
 (5) audit finale + documenter (DESIGN.md generato) + PRODUCT.md; (6) e2e (phone 390, lang) +
-visual dopo; (7) collaudo § 7 con le due run reali (chiedimi l'OK: costano); (8) docs misurate; (9)
-SESSION_NOTES → destinazioni; OK per il commit "feat: app-wide redesign on tokens with
-accessible charts and ruler" (≤ 72 caratteri; dettaglio nel body).
-```
+visual dopo; (7) collaudo § 7 con le due run reali (chiedimi l'OK: costano); (8) docs misurate.
+
+Titolo del commit: "feat: app-wide redesign on tokens with accessible charts and ruler" (≤ 72 caratteri; dettaglio nel body)

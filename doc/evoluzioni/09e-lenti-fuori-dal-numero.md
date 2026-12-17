@@ -273,7 +273,7 @@ Cifre inventate e tonde.
 
 **Seed dopo la 09e** (`scripts/seed-e2e.ts`): nessun dato nuovo. Cambiano le attese su `e2e_an_panel`: base del verdetto 135 (prezzo d'acquisto) e 180 (intrinseco) al posto di 112,5 e 150; l'intervallo atteso è il minimo e il massimo delle tre colonne `*FairValueBase` del seed risalite a margine 25. Il commento alla riga 126 si riscrive. **Schermate**: cambiano `analyses`, `watchlist`, `analysis-panel` (e `-print`); si rigenerano con `npx playwright test e2e/visual.spec.ts --project=visual-desktop --project=visual-phone -g "analyses|watchlist|analysis-panel" --update-snapshots`, e il diff delle immagini si guarda prima di tenerle.
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 DB isolato, mai la produzione.
 
@@ -281,14 +281,14 @@ DB isolato, mai la produzione.
 |---|---|---|
 | A | baseline verde; schermate rigenerate prima del cambio | verde |
 | B | seed: l'analisi con tre lenti (ORNT) e una senza (FNCT.MI) | lette dal DB |
-| C | script Playwright (headed): il verdetto di ORNT è quello del solo report su ogni superficie; l'intervallo è lo stesso su `/analyses`, watchlist e pagina; nessun «Consensus» né «Consenso» nel testo delle pagine (cercato in EN e IT) | come dichiarato |
+| C | script Playwright: il verdetto di ORNT è quello del solo report su ogni superficie; l'intervallo è lo stesso su `/analyses`, watchlist e pagina; nessun «Consensus» né «Consenso» nel testo delle pagine (cercato in EN e IT) | come dichiarato |
 | D | sotto la UI, col server finto della 09c (un server locale usa-e-getta su `ANTHROPIC_BASE_URL`, nello scratchpad, che risponde con SSE fissi e registra i corpi ricevuti; nessuna chiamata vera): una lente intera. La prima richiesta registrata contiene `FIXED INPUTS`; la terza contiene il blocco dei gate; con un JSON cieco che dichiara anni diversi fra scenari contiene `FAIL horizon_consistent` e non contiene `bear_breaks_price` | come dichiarato |
 | E | la lente sull'analisi di un altro utente → 404, riga invariata | come dichiarato |
 | **Run di confronto** | vedi sotto | vedi sotto |
-| F | giro dell'owner: la card di `/analyses` di RACE.MI col righello senza rombo e l'intervallo; la pagina dell'analisi con l'intervallo accanto al verdetto; il pannello di una lente coi suoi gate; il digest in anteprima (script `tsx` che stampa `renderWatchlistDigestHtml`, il cron non si lancia); phone | — |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390: la card di ORNT su `/analyses` e nella watchlist; la pagina di `e2e_an_panel` col pannello di una lente aperto; la pagina di `e2e_an_legacy`, senza lenti; `/portfolio` in vista «Aggregated»; il digest (uno script `tsx` scrive `renderWatchlistDigestHtml` in un file, il cron non si lancia); la card e la pagina di RACE.MI dalla run di confronto, nuove, col solo «dopo» | su ORNT il righello perde il rombo, il verdetto è quello del solo report e accanto c'è l'intervallo delle lenti; la lente mostra i suoi gate; sul portafoglio si spegne il segnale d'uscita di ORNT (a 150 USD, la base del solo report è 180); nel digest la riga «Consenso» lascia il posto alla riga di testo dell'intervallo; i valori del report e la pagina senza lenti sono identici; RACE.MI legge come ORNT |
 | G | ripristino; il server finto cancellato | — |
 
-**La run di confronto (regola 17).** Su CE.MI e RACE.MI, con `scripts/comparison-run.ts` (09b): `import` del dataset di `<TICKER>-run1.json`, `run <ticker> <datasetId> --lenses` (un'analisi nuova con cinque campioni, poi il pannello), `export <analysisId> <TICKER>-09e-1.json`; poi il comando nuovo `lenses <analysisId>`, che rilancia le tre lenti sulla stessa analisi (la seconda volta sovrascrive le colonne), e `export … <TICKER>-09e-2.json`. Ticker e OK dell'owner prima di ogni analisi e di ogni pannello. Costo stimato: due analisi a 2,0–2,8 $ più quattro pannelli a 2,07–3,14 $ = **12,3–18,2 $** a listino. Le cifre misurate vanno in `misure-09e.md` nella cartella del giro (T-101).
+**La run di confronto (regola 17).** Su CE.MI e RACE.MI, con `scripts/comparison-run.ts` (09b): `import` del dataset di `<TICKER>-run1.json`, `run <ticker> <datasetId> --lenses` (un'analisi nuova con cinque campioni, poi il pannello), `export <analysisId> <TICKER>-09e-1.json`; poi il comando nuovo `lenses <analysisId>`, che rilancia le tre lenti sulla stessa analisi (la seconda volta sovrascrive le colonne), e `export … <TICKER>-09e-2.json`. L'OK dell'owner si chiede una volta, con l'elenco e il costo, prima delle due analisi e dei quattro pannelli: sono chiamate a pagamento, il solo passo suo in questa sessione. Costo stimato: due analisi a 2,0–2,8 $ più quattro pannelli a 2,07–3,14 $ = **12,3–18,2 $** a listino. Le cifre misurate vanno in `misure-09e.md` nella cartella del giro (T-101).
 
 | Cifra | Nel giro | Atteso, dichiarato prima |
 |---|---|---|
@@ -330,54 +330,26 @@ Misure d'inizio: quelle lasciate dalla 09d2; si rimisurano a inizio sessione.
 | L'intervallo delle lenti sulla pagina del titolo; togliere il campo `source` | 07b |
 | Il riallineamento della skill `/deep-value` | D-76 |
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/09e-lenti-fuori-dal-numero.md`
 
 > Modello: Claude Opus 5.5, effort `medium` (contratto condiviso C-32, prompt delle lenti, sei superfici; ogni criterio è chiuso da un test o dalla run di confronto). Taglia: L (circa 22 file di codice e 15 di test toccati). Una sessione, un branch, un commit.
 
-```
-Ciao, in questa sessione vorrei implementare la spec doc/evoluzioni/09e-lenti-fuori-dal-numero.md
+Oltre ai passi del comando, questa spec chiede:
 
-Contesto, prima di toccare qualsiasi file (le regole del repo cambiano il modo di lavorare):
-- Leggi WORKFLOW.md (regole di sessione e di collaudo; l'ultima sezione dice come si
-  applicano in questo repo)
-- Leggi AGENTS.md (pattern, convenzioni, gotcha)
-- CLAUDE.md (l'indice: che cos'è e dove sta ogni cosa, lo stato corrente) è già nel
-  contesto: usalo per trovare la guida giusta
-- Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-98, D-180,
-  D-184, D-186, D-193, D-205, T-92, T-94, T-100, T-101, T-112, T-113, T-114, T-118, T-134,
-  T-135, T-136, C-2, C-12, C-28, C-29, C-30, C-31, C-32 e le regole 1, 8, 9, 16 e 17 di § 7;
-  del documento doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.6; nella cartella
-  del giro, misure-09c.md, misure-09d1.md e misure-09d2.md
-- Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 2.7, § 2.9,
-  § 3), doc/guide/dataset.md (§ 5.1), doc/guide/analisi-salvate.md, doc/guide/monitor.md,
-  doc/guide/advisor.md, doc/guide/portafoglio.md, doc/guide/collaudo.md (§ 6)
-- Tocca la UI (righello, tabella di confronto, liste, card delle lenti): leggi DESIGN.md e
-  PRODUCT.md prima di disegnare
-- Leggi COMMENTS.md e DEVELOPMENT_GUIDELINES.md: il codice che scrivi li segue
+Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-98, D-180,
+D-184, D-186, D-193, D-205, T-92, T-94, T-100, T-101, T-112, T-113, T-114, T-118, T-134,
+T-135, T-136, C-2, C-12, C-28, C-29, C-30, C-31, C-32 e le regole 1, 8, 9, 16 e 17 di § 7;
+del documento doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.6; nella cartella
+del giro, misure-09c.md, misure-09d1.md e misure-09d2.md.
 
-Prima di tutto: lancia `node ~/.claude/processi-collaudo.mjs` (conta gli script di collaudo e i servizi
-che questo repo usa — il server Next — ancora accesi; la seconda riga dell'output
-dice quali servizi ha cercato). Se trova qualcosa non è di
-questa sessione, che è appena iniziata: quelli «di un'altra sessione aperta» non si toccano; quelli
-«di nessuna sessione nota» me li nomini (cosa, da quanto) e li chiudi con `--chiudi --anche-ignote`
-solo dopo il mio sì. Dimmelo in una riga: «processi: nessuno» oppure l'elenco.
+Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 2.7, § 2.9,
+§ 3), doc/guide/dataset.md (§ 5.1), doc/guide/analisi-salvate.md, doc/guide/monitor.md,
+doc/guide/advisor.md, doc/guide/portafoglio.md, doc/guide/collaudo.md (§ 6).
 
-Se il repo ha un lockfile: lancia l'audit del gestore di pacchetti e confrontalo con
-doc/guide/dipendenze.md (regola 8 di WORKFLOW.md). Rispondimi in una riga: invariate dal
-<data>, oppure gli avvisi nuovi; quelli nuovi li registriamo nella guida con una decisione,
-non si aggiorna nulla in questa sessione. Se la guida manca, creala.
-
-Prima della prima modifica: controlla il branch attivo (git branch --show-current) e crea
-il branch di sessione da lì (feature/lenses-beside-the-number da develop). Mai modificare un
-file sul branch di integrazione.
-
-Crea SESSION_NOTES.md per tracciare il lavoro (non tracciato: a fine sessione si riversa
-nei documenti e si cancella).
-
-Ogni dubbio o scelta che spetta a me me la chiedi SUBITO con AskUserQuestion, una scelta
-per domanda, a gruppi di quattro: mai un «da decidere» lasciato nel codice, nei documenti o
-nel riassunto. Se serve un comando che solo io posso lanciare (produzione, un login
-interattivo), dammelo una riga alla volta con l'esito atteso.
+Tocca la UI (righello, tabella di confronto, liste, card delle lenti): leggi DESIGN.md e
+PRODUCT.md prima di disegnare.
 
 Grep di partenza (se uno manca, fermati e dimmelo): readValuation e verdictLabels (09a),
 COST_OF_CAPITAL_BLOCK, declaredLeversJson, formatUpdateFactsForPrompt, parseUpdateFacts,
@@ -395,12 +367,14 @@ opts.isLens, LENS_REPAIRABLE_GATES e formatLensGatesForPrompt; (4) prompt delle 
 golden (3), (4) e (6): il diff lo leggi a mano e me lo riassumi; (5) la rotta delle lenti
 (fatti nella prima richiesta, contract nei JSON salvati, gate nella terza) e il pannello;
 (6) le superfici di § 4.4, il digest, la riga e il prompt dell'Advisor; (7) seed, e2e e
-schermate; (8) collaudo § 7 una fase per messaggio; per la run di confronto mi chiedi
-ticker e OK prima di ogni analisi e di ogni pannello, usi scripts/comparison-run.ts, e gli
-export e le cifre restano nella cartella del giro, mai nel repo; (9) npm run ci:local;
-(10) documenti di § 9 misurati (valutazione.md sotto 400 righe, CLAUDE.md per sezione);
-(11) SESSION_NOTES nelle destinazioni, riassunto del diff e delle cifre contro le attese,
-poi il mio OK per il commit
-"feat: lenses beside the number, with gates on their own figures".
+schermate; (8) collaudo § 7; per la run di confronto mi chiedi
+una volta l'OK per le analisi e i pannelli, col costo, poi usi scripts/comparison-run.ts, e gli
+export e le cifre restano nella cartella del giro, mai nel repo; (9) documenti di § 9
+misurati (valutazione.md sotto 400 righe, CLAUDE.md per sezione); (10) npm run ci:local, per
+ultimo.
+
+Nella pagina del collaudo le cifre contro le attese.
+
+Titolo del commit: "feat: lenses beside the number, with gates on their own figures"
+
 Mai la produzione.
-```
