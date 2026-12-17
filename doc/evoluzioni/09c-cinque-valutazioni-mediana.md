@@ -49,7 +49,7 @@ Già prese: D-179 (cinque, la mediana; costo accettato), T-85 (cinque chiamate d
 - **T-111**: nella run di confronto il verdetto delle due analisi di un ticker si ricalcola su **un solo prezzo**, il `priceAtAnalysis` della prima: due run in ore diverse non confondono la mediana col prezzo.
 - **T-122**: `pickMedianSample(candidates, mosFraction, minValid?)` prende qui il margine; la 09d1, dove i campioni dichiarano il solo intrinseco, toglie `mosFraction`.
 
-Scelte di questa spec, da riportare in § 4 dell'indice al ritiro:
+Scelte di questa spec, da riportare in § 4 dell'indice nello stesso commit:
 
 - **Campione valido** = JSON letto, terna completa, `currency` dichiarata, fine normale del turno (`classifyValuationEnd`). I gate non decidono la validità: un conto che non torna abbassa l'affidabilità (09d2), non scarta il campione. Un campione servito dal modello di riserva resta valido, come oggi la valutazione unica.
 - **Si ordina per base intrinseca** (`base.bridge.intrinsicPerShare`, o la risalita dal `fairValue` se manca): è la cifra su cui si misura il verdetto. I candidati entrano in ordine di indice (1…5): a basi uguali vince l'indice più basso.
@@ -266,7 +266,7 @@ Cifre inventate.
 
 **Il seed e2e dopo questa spec.** `IDS.analysisGrounded` (già con `contract`, `costOfCapital`, `leverBasis` e fatti dalla 09b; base intrinseca 12,9) guadagna `run: { samples: [cinque campioni EV/EBITDA con basi intrinseche 12,1 · 12,5 · 12,9 · 13,3 · 13,7 e le loro terne], failedGates: [] }`. `IDS.analysisPanel` resta senza `run`: è la riga del formato vecchio. Le schermate `analysis-grounded` e `analysis-grounded-print`, desktop e phone, si rigenerano col comando della 09a § 5 (`-g "analysis-grounded"`), guardando la differenza; le altre restano verdi.
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 DB isolato, mai la produzione.
 
@@ -274,16 +274,16 @@ DB isolato, mai la produzione.
 |---|---|---|
 | A | baseline verde; l'analisi del seed senza `run` si legge come prima | verde |
 | B | seed nuovo: la riga col `run` è nel DB | 5 campioni |
-| C | script (headed): la pagina mostra la riga delle cinque valutazioni con le cifre del seed («base intrinseca da 12.10 a 13.70»); con un server finto locale al posto dell'API (`ANTHROPIC_BASE_URL`), il pannello di `/analyze` conta 1…5 e salva la mediana dichiarata | come dichiarato |
+| C | script: la pagina mostra la riga delle cinque valutazioni con le cifre del seed («base intrinseca da 12.10 a 13.70»); con un server finto locale al posto dell'API (`ANTHROPIC_BASE_URL`), il pannello di `/analyze` conta 1…5 e salva la mediana dichiarata | come dichiarato |
 | D | sotto la UI: lo stesso server finto fa scadere due chiamate → la riga è `done` con tre campioni; ne fa scadere tre → la riga è `failed`, riprovabile, e il ritentativo rifà cinque chiamate | come dichiarato, letto dal DB |
 | E | la fase di un'analisi altrui → 404 | come dichiarato |
 | **Run di confronto** | vedi sotto | vedi sotto |
-| F | giro dell'owner: il pannello durante una run reale; la pagina di RACE.MI con la riga delle cinque valutazioni; il report con le sezioni nell'ordine giusto; phone | — |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390: il pannello di `/analyze` durante la valutazione, col server finto (scritto prima del codice, per il «prima»); la pagina di `e2e_an_grounded` con la card dei controlli aperta; quella di `e2e_an_legacy`, senza `run`; la pagina di RACE.MI dalla run di confronto, nuova, col solo «dopo» | il pannello conta «valutazione 3 di 5»; la card guadagna la riga delle cinque valutazioni e il resto della pagina è identico; la terza è identica; su RACE.MI la riga c'è e il report ha le sezioni da 1 a 10 in ordine, senza buchi né doppioni |
 | G | ripristino; server finto, proxy e script usa-e-getta cancellati | — |
 
 **Il server finto** delle fasi C e D risponde in SSE a `/v1/messages`, anche con `?beta=true` (Opus 5.5 e Sonnet 5.5 passano dall'endpoint beta), per tutte e quattro le fasi che `/analyze` attraversa: la nota web col marcatore `<!--notes-->` e il blocco dei fatti, cinque valutazioni con ritardi diversi e basi diverse, le due metà del report col marcatore `<!--report-->`. Per far scadere una chiamata nella fase D il server finto tiene aperta la risposta oltre i 200 s: la costante `VALUATION_DEADLINE_MS` non si tocca, e ognuno dei due casi della fase D dura quindi poco più di tre minuti.
 
-**La run di confronto (regola 17).** Quattro analisi reali: **due su CE.MI e due su RACE.MI**, senza lenti, sul dataset di `giro-2026-11-28/<TICKER>-run1.json` importato nel DB isolato con `scripts/comparison-run.ts import`, lanciate con `run` ed esportate con `export` (09b). Ognuna fa la sua nota web e cinque valutazioni su quella. Ticker e OK dell'owner prima di ogni run. Costo stimato per analisi: 1,06–1,42 $ (la run del giro) più 0,96–1,40 $ (quattro valutazioni in più, senza contare lo sconto della cache) = 2,0–2,8 $; **in tutto 8,1–11,3 $**. Export in `<TICKER>-09c-<n>.json`; le cifre lette in `misure-09c.md` nella cartella del giro (T-101). Lo script di export guadagna in questa spec i campioni (`run.samples`, lo scarto) e, col flag `--price <n>`, il verdetto ricalcolato su quel prezzo (T-111).
+**La run di confronto (regola 17).** Quattro analisi reali: **due su CE.MI e due su RACE.MI**, senza lenti, sul dataset di `giro-2026-11-28/<TICKER>-run1.json` importato nel DB isolato con `scripts/comparison-run.ts import`, lanciate con `run` ed esportate con `export` (09b). Ognuna fa la sua nota web e cinque valutazioni su quella. L'OK dell'owner si chiede una volta, con il costo, prima delle quattro analisi: sono chiamate a pagamento, il solo passo suo in questa sessione. Costo stimato per analisi: 1,06–1,42 $ (la run del giro) più 0,96–1,40 $ (quattro valutazioni in più, senza contare lo sconto della cache) = 2,0–2,8 $; **in tutto 8,1–11,3 $**. Export in `<TICKER>-09c-<n>.json`; le cifre lette in `misure-09c.md` nella cartella del giro (T-101). Lo script di export guadagna in questa spec i campioni (`run.samples`, lo scarto) e, col flag `--price <n>`, il verdetto ricalcolato su quel prezzo (T-111).
 
 | Cifra | Nel giro | Atteso, dichiarato prima |
 |---|---|---|
@@ -300,7 +300,7 @@ Una cifra che non si muove come dichiarato è un rilievo da scrivere, non una ru
 
 ## 8. Messa in esercizio
 
-Nessuna migrazione, nessuna variabile. Ogni analisi nuova su Claude costa 0,96–1,40 $ in più (D-179, accettato). Su Vercel la durata della fase non è misurata: il controllo è la prima analisi in produzione dopo la promozione di fine serie (D-123, D-159), col log della funzione letto dall'owner; se la fase passa i 240 s la leva è la scadenza di § 5.
+Nessuna migrazione, nessuna variabile. Ogni analisi nuova su Claude costa 0,96–1,40 $ in più (D-179, accettato). Su Vercel la durata della fase non è misurata: il controllo è la prima analisi in produzione dopo la promozione di fine serie (D-123, D-159), col log della funzione letto dall'owner; se la fase passa i 240 s la leva è la scadenza di § 5. È un passo di produzione: resta nella riga di § 5 dell'indice.
 
 ## 9. Documentazione
 
@@ -327,52 +327,24 @@ Misure d'inizio: quelle lasciate dalla 09b; si rimisurano a inizio sessione.
 | La durata su Vercel | fine serie (D-123) |
 | Un secondo modello fra i campioni | richiesta alla pianificazione (revisione § 6) |
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/09c-cinque-valutazioni-mediana.md`
 
 > Modello: Claude Opus 5.5, effort `medium` (contratto condiviso C-30, concorrenza e prestazioni dentro una richiesta; ogni criterio è chiuso da un test o dalla run di confronto). Taglia: L. Una sessione, un branch, un commit.
 
-```
-Ciao, in questa sessione vorrei implementare la spec doc/evoluzioni/09c-cinque-valutazioni-mediana.md
+Oltre ai passi del comando, questa spec chiede:
 
-Contesto, prima di toccare qualsiasi file (le regole del repo cambiano il modo di lavorare):
-- Leggi WORKFLOW.md (regole di sessione e di collaudo; l'ultima sezione dice come si
-  applicano in questo repo)
-- Leggi AGENTS.md (pattern, convenzioni, gotcha)
-- CLAUDE.md (l'indice: che cos'è e dove sta ogni cosa, lo stato corrente) è già nel
-  contesto: usalo per trovare la guida giusta
-- Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-137, D-179,
-  D-192, D-203, T-85…T-88, T-101, T-107…T-111, T-118, T-120, T-122, C-29, C-30 e le regole
-  8, 16 e 17 di § 7; del documento doc/evoluzioni/09-revisione-del-modello.md i paragrafi
-  2.1 e 2.8; nella cartella del giro, misure-09b.md (l'esito della run di confronto della 09b)
-- Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1, § 2,
-  § 2.9, § 6) e doc/guide/collaudo.md (§ 6, le run AI reali)
-- Tocca la UI (il conteggio nel pannello, una riga nella card dei controlli): leggi DESIGN.md
-  e PRODUCT.md prima di disegnare
-- Leggi COMMENTS.md e DEVELOPMENT_GUIDELINES.md: il codice che scrivi li segue
+Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-137, D-179,
+D-192, D-203, T-85…T-88, T-101, T-107…T-111, T-118, T-120, T-122, C-29, C-30 e le regole
+8, 16 e 17 di § 7; del documento doc/evoluzioni/09-revisione-del-modello.md i paragrafi
+2.1 e 2.8; nella cartella del giro, misure-09b.md (l'esito della run di confronto della 09b).
 
-Prima di tutto: lancia `node ~/.claude/processi-collaudo.mjs` (conta gli script di collaudo e i servizi
-che questo repo usa — il server Next — ancora accesi; la seconda riga dell'output
-dice quali servizi ha cercato). Se trova qualcosa non è di
-questa sessione, che è appena iniziata: quelli «di un'altra sessione aperta» non si toccano; quelli
-«di nessuna sessione nota» me li nomini (cosa, da quanto) e li chiudi con `--chiudi --anche-ignote`
-solo dopo il mio sì. Dimmelo in una riga: «processi: nessuno» oppure l'elenco.
+Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1, § 2,
+§ 2.9, § 6) e doc/guide/collaudo.md (§ 6, le run AI reali).
 
-Se il repo ha un lockfile: lancia l'audit del gestore di pacchetti e confrontalo con
-doc/guide/dipendenze.md (regola 8 di WORKFLOW.md). Rispondimi in una riga: invariate dal
-<data>, oppure gli avvisi nuovi; quelli nuovi li registriamo nella guida con una decisione,
-non si aggiorna nulla in questa sessione. Se la guida manca, creala.
-
-Prima della prima modifica: controlla il branch attivo (git branch --show-current) e crea
-il branch di sessione da lì (feature/valuation-samples da develop). Mai modificare un file sul
-branch di integrazione.
-
-Crea SESSION_NOTES.md per tracciare il lavoro (non tracciato: a fine sessione si riversa
-nei documenti e si cancella).
-
-Ogni dubbio o scelta che spetta a me me la chiedi SUBITO con AskUserQuestion, una scelta
-per domanda, a gruppi di quattro: mai un «da decidere» lasciato nel codice, nei documenti o
-nel riassunto. Se serve un comando che solo io posso lanciare (produzione, un login
-interattivo), dammelo una riga alla volta con l'esito atteso.
+Tocca la UI (il conteggio nel pannello, una riga nella card dei controlli): leggi DESIGN.md
+e PRODUCT.md prima di disegnare.
 
 Grep di partenza (se uno manca, fermati e dimmelo): parseUpdateFacts, readSavedResult,
 VALUATION_CONTRACT e checkCostOfCapital (09b), runValuationPhase, runStreamWithToolLoop,
@@ -386,11 +358,13 @@ tre opzioni del tool loop e l'export di StreamParams; (4) la fase, col client fi
 finti, e i test esistenti della valutazione riscritti; (5) evento, hook e pannello; (6) le
 tre stringhe del report (sistema, primo messaggio, continuazione), resultJsonForPrompt e il
 golden (8), diff letto a mano; (7) seed, e2e e le schermate della pagina grounded rigenerate;
-(8) collaudo § 7 una fase per messaggio, col server finto locale per C e D; per la run di
-confronto mi chiedi ticker e OK prima di ogni analisi, usi scripts/comparison-run.ts, e
-l'export e le cifre restano nella cartella del giro, mai nel repo; (9) npm run ci:local;
-(10) documenti di § 9 misurati; (11) SESSION_NOTES nelle destinazioni, riassunto del diff e
-dell'esito della run di confronto contro le attese, poi il mio OK per il commit
-"feat: five valuations per run, the median one is kept".
+(8) collaudo § 7, col server finto locale per C e D; per la run di
+confronto mi chiedi una volta l'OK, col costo, poi usi scripts/comparison-run.ts, e
+l'export e le cifre restano nella cartella del giro, mai nel repo; (9) documenti di § 9
+misurati; (10) npm run ci:local, per ultimo.
+
+Nella pagina del collaudo l'esito della run di confronto contro le attese.
+
+Titolo del commit: "feat: five valuations per run, the median one is kept"
+
 Mai la produzione.
-```

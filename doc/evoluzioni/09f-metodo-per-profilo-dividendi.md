@@ -478,7 +478,7 @@ Cifre inventate.
 
 **Seed dopo la 09f** (`scripts/seed-e2e.ts`, T-142): `e2e_ds_fnct` riceve `profile: "regulated"`, `profileSource: "decider"`, `profileReason` di una frase. `GROUNDED_RESULT`: `contract: 3`, `run.profile: "regulated"`, `crossCheck: { method: "DCF", intrinsicPerShare: 12.2, reconciliation: "The DCF sits slightly below the multiple because it assumes no re-rating." }`, e in `dividends` `longTermGrowth: 1.5`, `coverKind: "eps"` e i `cover` 2026 `{ bull: 1.0, base: 0.95, bear: 0.8 }`, 2027 `{ bull: 1.08, base: 1.0, bear: 0.76 }`, 2028 `{ bull: 1.16, base: 1.05, bear: 0.72 }`. Esiti attesi: distribuzione 47 % su 3 (0,40 su 0,80, 0,85, 0,90); `method_by_profile` verde «regulated · payout 47% on 3y · primary EV/EBITDA (rule: EV/EBITDA) · cross-check DCF (rule: DCF)»; `implied_return` «under the payout threshold»; `dividend_payable` verde; `cross_check_basis` come prima della spec. **Schermate**: cambiano `analyze` (l'anteprima) e `analysis-grounded` (e `-print`); si rigenerano con `npx playwright test e2e/visual.spec.ts --project=visual-desktop --project=visual-phone -g "analyze|analysis-grounded" --update-snapshots`, e il diff delle immagini si guarda prima di tenerle.
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 DB isolato, mai la produzione.
 
@@ -486,17 +486,17 @@ DB isolato, mai la produzione.
 |---|---|---|
 | A | baseline verde; schermate rigenerate prima del cambio | verde |
 | B | seed nuovo: il dataset regolato e la sua analisi | letti dal DB |
-| C | script Playwright (headed): anteprima di FNCT.MI col profilo «Regulated» e la frase; cambio a «Bank or insurer» → il DB ha `meta.profile: "financial"`, `profileSource: "user"`, e l'anteprima dice «chosen by you»; la pagina dell'analisi già salvata tiene il badge «Regulated» e i suoi gate (D-197); la card dei dividendi con le coperture e senza la riga del rendimento (sotto soglia); i tre controlli coi dettagli del seed | come dichiarato |
+| C | script Playwright: anteprima di FNCT.MI col profilo «Regulated» e la frase; cambio a «Bank or insurer» → il DB ha `meta.profile: "financial"`, `profileSource: "user"`, e l'anteprima dice «chosen by you»; la pagina dell'analisi già salvata tiene il badge «Regulated» e i suoi gate (D-197); la card dei dividendi con le coperture e senza la riga del rendimento (sotto soglia); i tre controlli coi dettagli del seed | come dichiarato |
 | D | sotto la UI, col server finto della 09c (che a una richiesta senza `stream` risponde con un messaggio JSON col `tool_use`): la parte `statements` chiama prima il decisore (modello `claude-haiku-5-5` nella richiesta registrata) e poi la ricerca; col decisore che risponde un profilo fuori lista il dataset ha `operating` · `default` e l'anteprima la nota ambra | come dichiarato |
 | E | `PATCH` sul dataset di un altro utente → 404, riga invariata; la stessa chiamata sul proprio → 200 | come dichiarato |
 | **Run di confronto** | vedi sotto | vedi sotto |
-| F | giro dell'owner: l'anteprima di ENAV.MI col profilo; la pagina col metodo, il controllo, il badge e la card dei dividendi col rendimento implicito; CE.MI col controllo P/E; phone | — |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390: l'anteprima del dataset di FNCT.MI su `/analyze`; la pagina di `e2e_an_grounded` con le card dei dividendi e dei controlli aperte; quella di `e2e_an_panel`, salvata prima; l'anteprima e la pagina di ENAV.MI e la pagina di CE.MI dalla run di confronto, nuove, col solo «dopo» | l'anteprima mostra il profilo, la sua frase e il modo di correggerlo; la pagina guadagna il badge del profilo, i tre controlli e le coperture, senza la riga del rendimento (sotto soglia); la terza guadagna i tre controlli «non calcolabile» e il resto è identico; ENAV.MI mostra il metodo, il controllo DDM e il rendimento implicito, CE.MI il controllo P/E |
 | G | ripristino; il server finto cancellato | — |
 
-**La run di confronto (regola 17), in due parti**, con `scripts/comparison-run.ts` (09b), che guadagna il comando `profile <ticker> <nome della società>` (chiama `decideProfile` e stampa i tre campi) e l'opzione `--profile <valore>` di `import` (scrive `meta.profile` e `profileSource: "decider"` nel dataset importato). Il decisore è `server-only`: il comando si lancia con `npx tsx --conditions=react-server scripts/comparison-run.ts profile …`, e si prova su un ticker prima degli altri.
+**La run di confronto (regola 17), in due parti**, con `scripts/comparison-run.ts` (09b), che guadagna il comando `profile <ticker> <nome della società>` (chiama `decideProfile` e stampa i tre campi) e l'opzione `--profile <valore>` di `import` (scrive `meta.profile` e `profileSource: "decider"` nel dataset importato). Il decisore importa `server-only`, che qui non è un pacchetto installato: il comando si lancia col tsconfig nello scratchpad che lo mappa su `vitest.server-only-stub.ts` (09b, «Lo script»: `npx tsx --tsconfig <quel file> scripts/comparison-run.ts profile …`), e si prova su un ticker prima degli altri. Prima di tutto l'OK dell'owner, chiesto una volta, con l'elenco e il costo: le cinque chiamate del decisore e le due analisi sono a pagamento, il solo passo suo in questa sessione.
 
 1. **Il decisore sui cinque ticker** (cinque chiamate Haiku, meno di 0,01 $): atteso CE.MI e G.MI `financial`, ENAV.MI `regulated`, RACE.MI `operating`, ZEST.MI `holding`. Un errore su cinque si scrive in `misure-09f.md` e si corregge nel prompt del decisore prima di proseguire.
-2. **Due analisi reali**, ENAV.MI e CE.MI: `import` del dataset di `<TICKER>-run1.json` col profilo del decisore, `run <ticker> <datasetId>` (cinque campioni, senza lenti), `export <analysisId> <TICKER>-09f.json`. Ticker e OK dell'owner prima di ogni run. Costo stimato **4,0–5,6 $** a listino. Le cifre misurate vanno in `misure-09f.md` nella cartella del giro (T-101).
+2. **Due analisi reali**, ENAV.MI e CE.MI: `import` del dataset di `<TICKER>-run1.json` col profilo del decisore, `run <ticker> <datasetId>` (cinque campioni, senza lenti), `export <analysisId> <TICKER>-09f.json`. Costo stimato **4,0–5,6 $** a listino. Le cifre misurate vanno in `misure-09f.md` nella cartella del giro (T-101).
 
 | Cifra | Nel giro | Atteso, dichiarato prima |
 |---|---|---|
@@ -544,55 +544,28 @@ Misure d'inizio: quelle lasciate dalla 09e; si rimisurano a inizio sessione.
 | Un selettore del modello per il decisore | nessuno: `PROFILE_DECIDER_MODEL` è una costante, e lo resta quando la 08b porta Haiku 5.5 nel catalogo |
 | Il riallineamento della skill `/deep-value` | D-76 |
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/09f-metodo-per-profilo-dividendi.md`
 
 > Modello: Claude Opus 5.5, effort `medium` (contratto condiviso C-33, un modello nuovo a tool forzato, prompt e gate; ogni criterio è chiuso da un test o dalla run di confronto). Taglia: L (circa 33 file di codice e 13 di test toccati). Una sessione, un branch, un commit.
 
-```
-Ciao, in questa sessione vorrei implementare la spec doc/evoluzioni/09f-metodo-per-profilo-dividendi.md
+Oltre ai passi del comando, questa spec chiede:
 
-Contesto, prima di toccare qualsiasi file (le regole del repo cambiano il modo di lavorare):
-- Leggi WORKFLOW.md (regole di sessione e di collaudo; l'ultima sezione dice come si
-  applicano in questo repo)
-- Leggi AGENTS.md (pattern, convenzioni, gotcha)
-- CLAUDE.md (l'indice: che cos'è e dove sta ogni cosa, lo stato corrente) è già nel
-  contesto: usalo per trovare la guida giusta
-- Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-120, D-181,
-  D-182, D-190, D-197, D-199, D-206, D-207, D-208, D-209, T-95…T-101, T-115, T-118,
-  T-137…T-145, C-9, C-26, C-29, C-30, C-31, C-32, C-33 e le regole 1, 8, 9, 13, 14, 16 e 17
-  di § 7; del documento doc/evoluzioni/09-revisione-del-modello.md i paragrafi 2.3 e 2.4;
-  nella cartella del giro, misure-09c.md e misure-09e.md
-- Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1, § 2.9,
-  § 6), doc/guide/dataset.md (§ 5, § 5.1, § 5.2, § 5.4) e doc/guide/collaudo.md (§ 6)
-- Tocca la UI (il profilo nell'anteprima, una riga e le coperture nella card dei dividendi,
-  tre controlli, un badge): leggi DESIGN.md e PRODUCT.md prima di disegnare
-- Leggi COMMENTS.md e DEVELOPMENT_GUIDELINES.md: il codice che scrivi li segue
-- Carica la skill claude-api prima di scrivere la chiamata del decisore (tool forzato su
-  Haiku 5.5, opzioni timeout e maxRetries): la forma della richiesta si controlla lì
+Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-120, D-181,
+D-182, D-190, D-197, D-199, D-206, D-207, D-208, D-209, T-95…T-101, T-115, T-118,
+T-137…T-145, C-9, C-26, C-29, C-30, C-31, C-32, C-33 e le regole 1, 8, 9, 13, 14, 16 e 17
+di § 7; del documento doc/evoluzioni/09-revisione-del-modello.md i paragrafi 2.3 e 2.4;
+nella cartella del giro, misure-09c.md e misure-09e.md.
 
-Prima di tutto: lancia `node ~/.claude/processi-collaudo.mjs` (conta gli script di collaudo e i servizi
-che questo repo usa — il server Next — ancora accesi; la seconda riga dell'output
-dice quali servizi ha cercato). Se trova qualcosa non è di
-questa sessione, che è appena iniziata: quelli «di un'altra sessione aperta» non si toccano; quelli
-«di nessuna sessione nota» me li nomini (cosa, da quanto) e li chiudi con `--chiudi --anche-ignote`
-solo dopo il mio sì. Dimmelo in una riga: «processi: nessuno» oppure l'elenco.
+Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1, § 2.9,
+§ 6), doc/guide/dataset.md (§ 5, § 5.1, § 5.2, § 5.4) e doc/guide/collaudo.md (§ 6).
 
-Se il repo ha un lockfile: lancia l'audit del gestore di pacchetti e confrontalo con
-doc/guide/dipendenze.md (regola 8 di WORKFLOW.md). Rispondimi in una riga: invariate dal
-<data>, oppure gli avvisi nuovi; quelli nuovi li registriamo nella guida con una decisione,
-non si aggiorna nulla in questa sessione. Se la guida manca, creala.
+Tocca la UI (il profilo nell'anteprima, una riga e le coperture nella card dei dividendi,
+tre controlli, un badge): leggi DESIGN.md e PRODUCT.md prima di disegnare.
 
-Prima della prima modifica: controlla il branch attivo (git branch --show-current) e crea
-il branch di sessione da lì (feature/method-by-profile da develop). Mai modificare un file sul
-branch di integrazione.
-
-Crea SESSION_NOTES.md per tracciare il lavoro (non tracciato: a fine sessione si riversa
-nei documenti e si cancella).
-
-Ogni dubbio o scelta che spetta a me me la chiedi SUBITO con AskUserQuestion, una scelta
-per domanda, a gruppi di quattro: mai un «da decidere» lasciato nel codice, nei documenti o
-nel riassunto. Se serve un comando che solo io posso lanciare (produzione, un login
-interattivo), dammelo una riga alla volta con l'esito atteso.
+Carica la skill claude-api prima di scrivere la chiamata del decisore (tool forzato su
+Haiku 5.5, opzioni timeout e maxRetries): la forma della richiesta si controlla lì.
 
 Grep di partenza (se uno manca, fermati e dimmelo): costOfCapital, parseUpdateFacts,
 readSavedResult, VALUATION_CONTRACT e scripts/comparison-run.ts (09b), pickMedianSample e
@@ -610,12 +583,14 @@ che lo chiamano, il record della parte e il PATCH; (5) prompt e golden (1), (2),
 caso (9): il diff lo leggi a mano e me lo riassumi; (3)-(7) devono restare identici;
 (6) fase di valutazione e di report (contract 3, run.profile), sanificatore e gate;
 (7) anteprima, card dei dividendi, card dei controlli, badge; (8) seed, e2e e schermate;
-(9) collaudo § 7 una fase per messaggio; la run di confronto: prima il decisore sui cinque
-ticker, poi mi chiedi l'OK per ENAV.MI e per CE.MI; usi scripts/comparison-run.ts, e gli
-export e le cifre restano nella cartella del giro, mai nel repo; (10) npm run ci:local;
-(11) documenti di § 9 misurati (guide sotto 400 righe, CLAUDE.md per sezione);
-(12) SESSION_NOTES nelle destinazioni, riassunto del diff e delle cifre contro le attese,
-poi il mio OK per il commit
-"feat: method by company profile, DDM cross-check, payable dividends".
+(9) collaudo § 7; la run di confronto: mi chiedi una volta l'OK, col costo, per
+le cinque chiamate del decisore e per ENAV.MI e CE.MI; poi il decisore, poi le due analisi;
+usi scripts/comparison-run.ts, e gli
+export e le cifre restano nella cartella del giro, mai nel repo; (10) documenti di § 9
+misurati (guide sotto 400 righe, CLAUDE.md per sezione); (11) npm run ci:local, per ultimo.
+
+Nella pagina del collaudo le cifre contro le attese.
+
+Titolo del commit: "feat: method by company profile, DDM cross-check, payable dividends"
+
 Mai la produzione.
-```

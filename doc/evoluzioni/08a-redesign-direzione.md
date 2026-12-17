@@ -1,6 +1,6 @@
 # 08a — Redesign dell'app: audit, direzione visiva (new-work) e comp approvati
 
-> **Stato**: scritta 2026-10-11 (nata dalla divisione della 08, D-23); riletta in modo adversariale il 2026-10-11: 12 rilievi (la parte «processo e direzione» dei 37 della 08), 5 decisioni (D-21, D-23, D-51, D-52; T-30); le sue risposte saranno D-58…. Pronta per l'implementazione dopo la 07b.
+> **Stato**: scritta 2026-10-11 (nata dalla divisione della 08, D-23); riletta in modo adversariale il 2026-10-11: 12 rilievi (la parte «processo e direzione» dei 37 della 08), 5 decisioni (D-21, D-23, D-51, D-52; T-30); le sue risposte saranno D-58…. Da riscrivere in una sessione di pianificazione dopo la 09g (00-INDICE § 8), poi dopo la 07b.
 > **Branch**: `feature/redesign-direction` da `develop`. **Dipende da**: 07b (tutte le superfici esistono).
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-4, D-21, D-23, D-51, D-52; le risposte dell'owner di questa sessione diventano D-58… nell'indice; nessun contratto nuovo.
 
@@ -28,15 +28,15 @@
 
 - **D-4** (owner): tutta l'app, ultima della serie. **D-51**: redesign completo con new-work: la North Star «The Investor's Ledger» può cambiare, DESIGN.md viene sostituito dal documenter nella 08b. **D-52**: i comp li produce impeccable.
 - **T-30** (adottata, ribaltabile): gli stati AI di `/analyze` (stream, done, `cut` con «Riprova», errore, anteprima della ricerca) non si vedono in e2e (lo stato `cut` sì, dalla riga seminata dalla 05c con `?resume=`): `/analyze` (stato vuoto) e `/register` entrano nel visual (`/analyze` c'è dal 2026-11-09, con la 05b ritirata quel giorno); lo stato «done» si rivede sul dettaglio salvato (stesso `ReportShell`); il pannello live si vede in una run reale documentata (08b).
-- Adottata, ribaltabile: nessuna libreria UI nuova (niente component kit: anti-reference di PRODUCT.md); un cambio di font è una delle domande di A2 (gli e2e bloccano Google Fonts: una scelta tipografica si vede solo nel giro owner, non negli screenshot).
+- Adottata, ribaltabile: nessuna libreria UI nuova (niente component kit: anti-reference di PRODUCT.md); un cambio di font è una delle domande di A2 (gli e2e bloccano Google Fonts: una scelta tipografica si vede nelle foto del prima e del dopo, prese sul server avviato a mano, non negli screenshot della suite).
 - Adottata, ribaltabile: l'audit si ripete a fine build (08b) con lo stesso comando: la prova di A1 è il confronto prima/dopo.
 
 ## 4. La soluzione (processo)
 
-1. **Ambiente**: `npm run seed:e2e` + dev isolato (`WORKFLOW.md § 3`); `npm run ci:local` baseline.
+1. **Ambiente**: il DB col seed e il dev isolato di `WORKFLOW.md § 3`; `npm run ci:local` baseline.
 2. **Audit** (A1): `impeccable audit` su ogni route; rapporto in `doc/evoluzioni/08-audit-<data>.md` (pagina × rilievi, con il comando usato).
 3. **Direzione** (A2, new-work): `concept-seed`; direction contract; comp con impeccable per hub, `/stocks/[ticker]`, `/analyze`; i tre batch di domande; registrazione delle risposte come D-58… nell'indice (§ 3, con «Spec: 08a/08b»).
-4. **Chiusura**: SESSION_NOTES → destinazioni (l'indice, il rapporto di audit, il surface brief); commit unico «docs: redesign audit and approved direction» con i soli documenti; PR su `develop`.
+4. **Chiusura**: SESSION_NOTES → destinazioni (l'indice, il rapporto di audit, il surface brief); commit unico «docs: redesign audit and approved direction» con i soli documenti.
 
 ## 5. Vincoli e trappole
 
@@ -49,7 +49,7 @@
 
 Nessun test di codice: la prova è documentale (A1, A2, A3).
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 | Fase | Che cosa | Esito atteso |
 |---|---|---|
@@ -57,7 +57,7 @@ Nessun test di codice: la prova è documentale (A1, A2, A3).
 | B | audit salvato con conteggi per pagina | file presente |
 | C | concept-seed + direction contract + 3 comp | file in `.impeccable/mocks/` e nel surface brief |
 | D–E | — | — |
-| F | giro owner: lettura del rapporto di audit, dei comp e del direction contract; le tre batch di domande | OK dell'owner prima del commit |
+| F | la pagina (obbligo 5) mette accanto le tre pagine chiave di oggi (hub, `/stocks/ORNT`, `/analyze`), a 1280 e a 390, e i loro comp; sotto, i conteggi dell'audit per pagina e il direction contract in parole semplici. Le tre batch di domande passano prima, con `AskUserQuestion`: la direzione è una decisione dell'owner | nessuna pagina dell'app cambia: la build è della 08b |
 | G | `.e2e/` rimossa | — |
 
 ## 8. Messa in esercizio
@@ -74,23 +74,25 @@ Nessun deploy (solo documenti). Voce in CLAUDE.md § Last Updated (sostituisce l
 
 - Tutta la build → **08b**.
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/08a-redesign-direzione.md`
 
 > Modello: Claude Fable 5.2, effort `high` (owner, 2026-11-22, D-158: la sessione è giudizio, non volume). Taglia: M (audit di 13 route + direzione + 3 comp + 3 batch di domande). Una sessione, un branch, un commit (solo documenti).
 
-```
-Implementa la spec doc/evoluzioni/08a-redesign-direzione.md.
+Oltre ai passi del comando, questa spec chiede:
 
-Letture: WORKFLOW.md, AGENTS.md, CLAUDE.md, DESIGN.md, PRODUCT.md, COMMENTS.md,
-DEVELOPMENT_GUIDELINES.md, doc/evoluzioni/00-INDICE.md (D-4, D-21, D-23, D-51, D-52, D-53;
-regole della serie) e la spec INTERA. Carica le skill impeccable e dataviz. Branch
-feature/redesign-direction da develop; italiano.
+Prima di tutto: una sessione di pianificazione riscrive questa spec dopo la 09g (indice § 8).
+Se non è ancora successo, fermati e dimmelo.
+
+Leggi la spec INTERA, DESIGN.md, PRODUCT.md e, nell'indice della serie
+doc/evoluzioni/00-INDICE.md, D-4, D-21, D-23, D-51, D-52, D-53 e le
+regole della serie. Carica le skill impeccable e dataviz.
 
 Avvia il dev isolato con il seed (WORKFLOW.md § 3), esegui `impeccable audit` su tutte le
 route elencate in A1 e salva il rapporto in doc/evoluzioni/08-audit-<data>.md; poi new-work:
 concept-seed, direction contract nel surface brief, comp per hub, /stocks/[ticker] e /analyze
 prodotti da impeccable; fammi le domande di A2 con AskUserQuestion, un batch per argomento
 (tre batch); registra le risposte come D-58… nell'indice con la data. Nessun file di codice.
-SESSION_NOTES → destinazioni; OK per il commit "docs: redesign audit and approved direction"
-(solo documenti e mock).
-```
+
+Titolo del commit: "docs: redesign audit and approved direction" (solo documenti e mock)

@@ -1,6 +1,6 @@
 # 07b — Pagina titolo `/stocks/[ticker]`: loader, grafici dei fondamentali, storia delle stime, storico prezzo, dataset e dividendi
 
-> **Stato**: scritta 2026-10-11 (nata dalla divisione della 07, D-23); riletta in modo adversariale il 2026-10-11: 22 rilievi (la metà «pagina» dei 42 della 07), 6 decisioni (D-21, D-23, D-24, D-25, D-48, D-49; T-29). Pronta per l'implementazione: la 07a è ritirata il 2026-11-28.
+> **Stato**: scritta 2026-10-11 (nata dalla divisione della 07, D-23); riletta in modo adversariale il 2026-10-11: 22 rilievi (la metà «pagina» dei 42 della 07), 6 decisioni (D-21, D-23, D-24, D-25, D-48, D-49; T-29). Da riscrivere in una sessione di pianificazione dopo la 09g (00-INDICE § 8); la 07a è ritirata il 2026-11-28.
 > **Branch**: `feature/stock-page` da `develop`. **Dipende da**: 01 ritirata il 2026-10-29 (C-3 `loadDividendTotals`/`sumDividendsByTicker`), 02 ritirata il 2026-10-29 (`resultJson`, `ANALYSIS_SUMMARY_SELECT`), 03 ritirata il 2026-10-29 (`sameCurrency`, C-24), 04 ritirata il 2026-10-30 (`latestFinancialDataset`, `readAnalysisExtract`, `DatasetTables`, `SourceChip`), 05a ritirata il 2026-10-30 (dataset web nel seed), 05c ritirata il 2026-11-20 (C-23: `runStatus`/`runStartedAt`/`runError` nelle select, `isDone`, la riga di stato `components/analysis-run-status.tsx`, D-87), 05e ritirata il 2026-11-22 (C-26: la riga di stato legge `runPhase` e `createdAt` e nomina la fase e il piano di Riprova con `retryPlanOf`), 06 ritirata il 2026-11-23 (C-11 in `lib/dividends/projection.ts`, `DividendOutlook`, `DividendChart`, `SourceLegend` in `components/report/`, token `--chart-*` in `app/globals.css`), 07a ritirata il 2026-11-28 (C-12: `TickerSummary` porta anche `price`, `currency` e `currencyMismatch`; C-13: la cache unisce due richieste contemporanee della stessa serie; i link verso `/stocks/`, lo stub history).
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-3, D-17, D-18, D-21, D-23, D-24, D-25, D-48, D-49, D-104; scelte T-17, T-20, T-29; contratti C-12 (`StockPageData`, `loadStockPageData`), C-13, C-16, C-17.
 
@@ -89,7 +89,7 @@ Query in `Promise.all`: `db.analysis.findMany({ where: { userId, ticker, runStat
 | regression | `valuation-section.test.tsx` | righello /analyses identico prima/dopo l'estrazione (fixture ORNT) | — |
 | e2e | `pages.spec.ts` (+5), `visual.spec.ts` (+3) | § 4.3 | — |
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 | Fase | Che cosa | Esito atteso |
 |---|---|---|
@@ -98,13 +98,13 @@ Query in `Promise.all`: `db.analysis.findMany({ where: { userId, ticker, runStat
 | C | script: `/stocks/ORNT` → header con prezzo 150, verdetto, 2 analisi, badge posizione (PMC dal DB), dividendi ricevuti 7,50 €, grafici con legenda fonti (host `ir.ornitorinco.example` e «unverified»), timeline con 2 link; `/stocks/OKPI` → solo watchlist; `/stocks/PNGL.MI` → P&L realizzato; `/stocks/BQKA` → empty | come dichiarato |
 | D | `/stocks/<21 caratteri>` → 404; `/stocks/ORNT` senza sessione → redirect `/login` | come dichiarato |
 | E | `/stocks/BQKA` come A non mostra «Beta Quokka» (coppia: come B la mostra) | come dichiarato |
-| Run reale (D-24) | sull'isolato: stadio 1 + stadio 2 su un ticker scelto dall'owner (≈ 1,5 $) + un lotto inserito da `/portfolio`: `/stocks/<ticker>` con quote live, storico 1y/5y, multipli con marker corrente | come dichiarato |
-| F | giro owner: `/stocks/<reale>` desktop e phone (390 px, nessuno scroll orizzontale), hub con i 3 ticker, link dal portfolio e dalla watchlist | — |
+| Run reale (D-24) | sull'isolato: stadio 1 + stadio 2 su un ticker scelto dall'owner, col suo OK (≈ 1,5 $: è una chiamata a pagamento, il solo passo suo in questa sessione) + un lotto inserito da `/portfolio`: `/stocks/<ticker>` con quote live, storico 1y/5y, multipli con marker corrente | come dichiarato |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390 (a 390 nessuno scroll orizzontale): `/stocks/ORNT`, `/stocks/FNCT.MI`, `/stocks/OKPI`, `/stocks/PNGL.MI`, `/stocks/BQKA` (vuota) e `/stocks/<reale>` dalla run, nuove, col solo «dopo»; `/analyses` col righello di ORNT; l'hub coi 3 ticker, il portafoglio e la watchlist, da cui partono i link | le pagine nuove mostrano ciò che dichiara la fase C; `/analyses`, hub, portafoglio e watchlist sono identiche, e i loro link aprono la pagina (prima, un 404) |
 | G | ripristino | — |
 
 ## 8. Messa in esercizio
 
-Nessun DDL. Deploy insieme alla 07a. Prima visita reale → nessuna misura DB; voce in CLAUDE.md § Last Updated (sostituisce la precedente).
+Nessun DDL, e nessun deploy in sessione: la pubblicazione è la promozione di fine serie, dell'owner (D-159). Prima visita reale → nessuna misura DB; voce in CLAUDE.md § Last Updated (sostituisce la precedente).
 
 ## 9. Documentazione
 
@@ -113,7 +113,7 @@ Nessun DDL. Deploy insieme alla 07a. Prima visita reale → nessuna misura DB; v
 - `AGENTS.md` (saldo zero): «Design System › Shared valuation ruler»: `valuation-section.tsx` è il riferimento (sostituisce la frase «/analyses is the reference implementation»); Recharts: i tre pattern (asse tempo + ReferenceDot; bande p25/p75; sr-only sorella) in tre righe al posto delle tre righe di «ReferenceLine label clipping» (ormai riassunte nella prima). Sulle righe esistenti dell'albero di § Directory Structure (nessuna riga nuova): `stocks/[ticker]` nella riga `app/`, `stock/` nella riga `components/`.
 - `README.md`: la pagina titolo nelle feature; dalla riga «Saved Analyses by Ticker» esce «which arrives with the next release» (scritta dalla 07a: la pagina ora c'è).
 - `Draft Release Temp.md`: «New stock page: everything about a ticker in one place — valuation ruler, consensus, estimate history, fundamentals charts with source chips, dividends, price history, dataset tables».
-- Riga `> **Stato**` e indice § 5 aggiornati.
+- Indice: lo stato in tutti i posti della regola 4; la spec si cancella nello stesso commit.
 
 ## 10. Fuori ambito, dichiarato
 
@@ -121,25 +121,30 @@ Nessun DDL. Deploy insieme alla 07a. Prima visita reale → nessuna misura DB; v
 - Confronto fra titoli (ex Compare) → `CLAUDE.md § Not yet present` (scritto da questa spec).
 - Earnings AI dalla pagina titolo → `CLAUDE.md § Not yet present` (scritto da questa spec).
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/07b-pagina-titolo.md`
 
 > Modello: Claude Opus 5.5, effort `xhigh`. Taglia: L (loader + pagina + 10 componenti + seed/e2e/visual). Una sessione, un branch, un commit.
 
-```
-Implementa la spec doc/evoluzioni/07b-pagina-titolo.md.
+Oltre ai passi del comando, questa spec chiede:
 
-Letture: WORKFLOW.md, AGENTS.md, CLAUDE.md, DESIGN.md, PRODUCT.md, COMMENTS.md,
-DEVELOPMENT_GUIDELINES.md, doc/guide/valutazione.md, doc/evoluzioni/00-INDICE.md (D-3, D-17,
-D-18, D-21, D-23, D-24, D-25, D-48, D-49; T-17, T-20, T-29; C-12, C-13, C-16, C-17) e la spec
-INTERA. Carica la skill dataviz prima dei grafici. Grep di partenza: buildTickerSummary,
+Prima di tutto: una sessione di pianificazione riscrive questa spec dopo la 09g (indice § 8).
+Se non è ancora successo, fermati e dimmelo.
+
+Leggi la spec INTERA, DESIGN.md, PRODUCT.md, doc/guide/valutazione.md e, nell'indice della
+serie doc/evoluzioni/00-INDICE.md, D-3, D-17, D-18, D-21, D-23, D-24, D-25, D-48, D-49; T-17,
+T-20, T-29; C-12, C-13, C-16, C-17. Carica la skill dataviz prima dei grafici.
+
+Grep di partenza: buildTickerSummary,
 getCachedPriceHistory, isNavActive, stub /api/history (07a), loadDividendTotals (01),
 ANALYSIS_SUMMARY_SELECT (02), sameCurrency (03), latestFinancialDataset, readAnalysisExtract,
 DatasetTables, SourceChip (04), DividendOutlook, DividendChart, SourceLegend, --chart-1 (06):
-se mancano, fermati. SESSION_NOTES.md; branch feature/stock-page da develop; italiano.
+se mancano, fermati.
 
 Ordine: (1) baseline + e2e:visual:update; (2) loader + test; (3) valuation-section estratta
 con test di regressione; (4) pagina + componenti + i18n; (5) seed/e2e/visual (3 schermate
 nuove); (6) collaudo § 7 con la run reale (chiedimi ticker e OK); (7)
-guida/CLAUDE.md/AGENTS.md/README misurati; (8) SESSION_NOTES → destinazioni; OK per il commit
-"feat: stock page with valuation summary, fundamentals and price charts" (≤ 72 caratteri).
-```
+guida/CLAUDE.md/AGENTS.md/README misurati.
+
+Titolo del commit: "feat: stock page with valuation summary, fundamentals and price charts" (≤ 72 caratteri)

@@ -336,7 +336,7 @@ Cifre inventate e tonde.
 
 **Seed dopo la 09d1** (`scripts/seed-e2e.ts`): `IDS.analysisGrounded` (FNCT.MI) diventa un'analisi nuova. `resultJson`: ogni scenario con `intrinsic` e `fairValue = intrinsic × 0,80` (base: `intrinsic` 12,9, `fairValue` 10,32); `judgments: { cyclicality: "medium", predictability: "medium", note: "…" }`; `marginOfSafety: { percent: 20, factors: [base 15, scenario_width 5 con la sua ampiezza, gli altri cinque a 0] }`; la terna si sceglie con ampiezza fra 0,5 e 0,8; colonna `mosPercent: 20`, colonne `fairValue*` uguali ai `fairValue` del JSON; `run` della 09c invariato. L'analisi del panel (ORNT) resta nel formato vecchio, margine 25 dell'utente: è la fixture del criterio 7. Le righe della watchlist del seed di FNCT.MI e di ORNT prendono `mosPercent: 0.1` nella colonna, che non è più letta: un lettore rimasto sulla colonna mostrerebbe 10 al posto di 20 e di 25, e l'e2e della watchlist lo asserisce. **Schermate**: cambiano `analysis-grounded` (e `-print`), la watchlist e `/analyze`; si rigenerano con `npx playwright test e2e/visual.spec.ts --project=visual-desktop --project=visual-phone -g "analysis-grounded|watchlist|analyze" --update-snapshots`, e il diff delle immagini si guarda prima di tenerle.
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 DB isolato, mai la produzione.
 
@@ -344,17 +344,17 @@ DB isolato, mai la produzione.
 |---|---|---|
 | A | baseline verde; schermate rigenerate prima del cambio | verde |
 | B | seed nuovo: l'analisi nuova (FNCT.MI) e la vecchia (ORNT) sullo stesso utente | lette dal DB: `mosPercent` 20 e 25 |
-| C | script Playwright (headed): `/analyze` non ha lo slider e mostra la riga d'aiuto; la watchlist non ha il campo del margine e mostra «MoS −20%» su FNCT.MI e «MoS −25%» su ORNT (il margine delle analisi, non lo 0,1 della colonna); la pagina dell'analisi nuova mostra «Buy Target (−20% MoS)» coi valori del seed | come dichiarato |
+| C | script Playwright: `/analyze` non ha lo slider e mostra la riga d'aiuto; la watchlist non ha il campo del margine e mostra «MoS −20%» su FNCT.MI e «MoS −25%» su ORNT (il margine delle analisi, non lo 0,1 della colonna); la pagina dell'analisi nuova mostra «Buy Target (−20% MoS)» coi valori del seed | come dichiarato |
 | D | sotto la UI: le tre rotte ignorano `mosPercent` (riga letta dal DB dopo la chiamata); col server finto della 09c una run intera scrive `mosPercent` calcolato, `marginOfSafety` e le colonne `fairValue*` uguali a `intrinsic × (1 − m / 100)`; una lente sul server finto scrive colonne col margine dell'analisi | come dichiarato |
 | E | la watchlist di un altro utente non si modifica (404, riga invariata) | come dichiarato |
 | **Run di confronto** | vedi sotto | vedi sotto |
-| F | giro dell'owner: `/analyze` senza slider; la watchlist senza margine; la sezione 10 del report di ZEST.MI che nomina i fattori; il digest in anteprima (script `tsx` che stampa `renderWatchlistDigestHtml`, il cron non si lancia); phone | — |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390: `/analyze`; la watchlist; la pagina dell'analisi nuova del seed (FNCT.MI) e quella della vecchia (ORNT); il digest (uno script `tsx` scrive `renderWatchlistDigestHtml` in un file, il cron non si lancia); la pagina di ZEST.MI dalla run di confronto, nuova, col solo «dopo» | `/analyze` perde lo slider e guadagna la riga d'aiuto; la watchlist perde il campo del margine e il prezzo d'acquisto è quello dell'analisi, nel digest lo stesso; la pagina di FNCT.MI mostra «Buy Target (−20% MoS)» coi valori del seed nuovo; quella di ORNT è identica, margine 25 compreso; la sezione 10 del report di ZEST.MI nomina i fattori |
 | G | ripristino | — |
 
 **La run di confronto (regola 17), in due parti.** Le cifre misurate vanno in `misure-09d1.md` nella cartella del giro (T-101), mai nel repo.
 
 1. **Senza richieste nuove** (T-127). `scripts/comparison-run.ts` guadagna il comando `margin <cartella>`: legge ogni `<TICKER>-run<N>.json` della cartella, raggruppa per ticker e, per ogni run, stampa in JSON il margine e i fattori di `computeMarginOfSafety` con: `intrinsic` = `derived.result.<scenario>.bridge.intrinsicPerShare`; `crossCheckIntrinsic` = `derived.result.crossCheck.intrinsicPerShare`; `samples` = le terne intrinseche delle cinque run del ticker; `marketCap` = `derived.price × derived.result.base.bridge.shares × UNIT_SCALE[derived.result.units]`; `judgments: null`. Stampa anche il verdetto di `getVerdict(prezzo, base × (1 − m / 100), base)` a margine 25 e al margine nuovo. Nessun database, nessuna rete, nessuna cifra nel file. L'esito deve essere uguale, run per run, a `revisione2.json.mosDeciso[ticker].mos` (CE.MI 20–25, G.MI 20–25, ENAV.MI 15–20, RACE.MI 25–30, ZEST.MI 30) e a `verdettiCambiati: 0` su 25. Una differenza è un errore di implementazione della regola, non una misura nuova: si corregge il codice.
-2. **Una run reale su ZEST.MI** con `scripts/comparison-run.ts`: `import` del dataset di `ZEST.MI-run1.json`, `run ZEST.MI <datasetId>` (cinque campioni, senza lenti), `export <analysisId> ZEST.MI-09d1.json`. Ticker e OK dell'owner prima della run; costo stimato **2,0–2,8 $** a listino.
+2. **Una run reale su ZEST.MI** con `scripts/comparison-run.ts`: `import` del dataset di `ZEST.MI-run1.json`, `run ZEST.MI <datasetId>` (cinque campioni, senza lenti), `export <analysisId> ZEST.MI-09d1.json`. L'OK dell'owner prima della run: è una chiamata a pagamento, il solo passo suo in questa sessione; costo stimato **2,0–2,8 $** a listino.
 
 | Cifra | Nel giro (margine 25 %) | Atteso, dichiarato prima |
 |---|---|---|
@@ -365,7 +365,7 @@ DB isolato, mai la produzione.
 
 ## 8. Messa in esercizio
 
-Nessuna migrazione. Le analisi salvate tengono il loro margine. Le righe della watchlist perdono l'effetto del loro margine dal primo deploy: l'owner lo sa (D-178). La prima analisi nuova è il controllo: `SELECT mosPercent, json_extract(resultJson, '$.marginOfSafety.percent') FROM Analysis ORDER BY createdAt DESC LIMIT 1;` rende due numeri uguali, fra 15 e 40.
+Nessuna migrazione. Le analisi salvate tengono il loro margine. Le righe della watchlist perdono l'effetto del loro margine dal primo deploy: l'owner lo sa (D-178). Il passo di produzione che resta, nella riga di § 5 dell'indice fino alla fine della serie: alla prima analisi nuova `SELECT mosPercent, json_extract(resultJson, '$.marginOfSafety.percent') FROM Analysis ORDER BY createdAt DESC LIMIT 1;` rende due numeri uguali, fra 15 e 40.
 
 ## 9. Documentazione
 
@@ -389,54 +389,26 @@ Misure d'inizio: quelle lasciate dalla 09c; si rimisurano a inizio sessione.
 | Verificare in codice i due giudizi (caduta picco–minimo dal dataset) | nessuno: restano dichiarati e contati a maggioranza; la run di confronto misura quanto concordano |
 | Le probabilità nel margine | nessuno: non entrano in nessuna decisione (revisione, R-11) |
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/09d1-margine-calcolato.md`
 
 > Modello: Claude Opus 5.5, effort `medium` (attraversa prompt, sanificatore, fase, store e lenti; il contratto e i numeri della regola sono decisi, ogni criterio è chiuso da un test o dalla run di confronto). Taglia: L (circa 30 file di codice e 25 di test toccati, 3 file nuovi, 2 cancellati). Una sessione, un branch, un commit.
 
-```
-Ciao, in questa sessione vorrei implementare la spec doc/evoluzioni/09d1-margine-calcolato.md
+Oltre ai passi del comando, questa spec chiede:
 
-Contesto, prima di toccare qualsiasi file (le regole del repo cambiano il modo di lavorare):
-- Leggi WORKFLOW.md (regole di sessione e di collaudo; l'ultima sezione dice come si
-  applicano in questo repo)
-- Leggi AGENTS.md (pattern, convenzioni, gotcha)
-- CLAUDE.md (l'indice: che cos'è e dove sta ogni cosa, lo stato corrente) è già nel
-  contesto: usalo per trovare la guida giusta
-- Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-177, D-178,
-  D-185, D-189, D-192, T-89, T-90, T-91, T-93, T-101, T-118, T-120…T-128, C-12, C-26, C-28,
-  C-30, C-31 e le regole 1, 8, 9, 13, 16 e 17 di § 7; del documento
-  doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.5; nella cartella del giro,
-  misure-09c.md (l'esito della run di confronto della 09c)
-- Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1.2,
-  § 2.4, § 2.6, § 3, § 4), doc/guide/monitor.md, doc/guide/advisor.md, doc/guide/shell.md,
-  doc/guide/collaudo.md (§ 6)
-- Tocca la UI (lo slider e un campo tolti, una riga d'aiuto): leggi DESIGN.md e PRODUCT.md
-  prima di disegnare
-- Leggi COMMENTS.md e DEVELOPMENT_GUIDELINES.md: il codice che scrivi li segue
+Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-177, D-178,
+D-185, D-189, D-192, T-89, T-90, T-91, T-93, T-101, T-118, T-120…T-128, C-12, C-26, C-28,
+C-30, C-31 e le regole 1, 8, 9, 13, 16 e 17 di § 7; del documento
+doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.5; nella cartella del giro,
+misure-09c.md (l'esito della run di confronto della 09c).
 
-Prima di tutto: lancia `node ~/.claude/processi-collaudo.mjs` (conta gli script di collaudo e i servizi
-che questo repo usa — il server Next — ancora accesi; la seconda riga dell'output
-dice quali servizi ha cercato). Se trova qualcosa non è di
-questa sessione, che è appena iniziata: quelli «di un'altra sessione aperta» non si toccano; quelli
-«di nessuna sessione nota» me li nomini (cosa, da quanto) e li chiudi con `--chiudi --anche-ignote`
-solo dopo il mio sì. Dimmelo in una riga: «processi: nessuno» oppure l'elenco.
+Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 1.2,
+§ 2.4, § 2.6, § 3, § 4), doc/guide/monitor.md, doc/guide/advisor.md, doc/guide/shell.md,
+doc/guide/collaudo.md (§ 6).
 
-Se il repo ha un lockfile: lancia l'audit del gestore di pacchetti e confrontalo con
-doc/guide/dipendenze.md (regola 8 di WORKFLOW.md). Rispondimi in una riga: invariate dal
-<data>, oppure gli avvisi nuovi; quelli nuovi li registriamo nella guida con una decisione,
-non si aggiorna nulla in questa sessione. Se la guida manca, creala.
-
-Prima della prima modifica: controlla il branch attivo (git branch --show-current) e crea
-il branch di sessione da lì (feature/computed-margin da develop). Mai modificare un file sul
-branch di integrazione.
-
-Crea SESSION_NOTES.md per tracciare il lavoro (non tracciato: a fine sessione si riversa
-nei documenti e si cancella).
-
-Ogni dubbio o scelta che spetta a me me la chiedi SUBITO con AskUserQuestion, una scelta
-per domanda, a gruppi di quattro: mai un «da decidere» lasciato nel codice, nei documenti o
-nel riassunto. Se serve un comando che solo io posso lanciare (produzione, un login
-interattivo), dammelo una riga alla volta con l'esito atteso.
+Tocca la UI (lo slider e un campo tolti, una riga d'aiuto): leggi DESIGN.md e PRODUCT.md
+prima di disegnare.
 
 Grep di partenza (se uno manca, fermati e dimmelo): readValuation e grossUpTriple (09a),
 readSavedResult, VALUATION_CONTRACT e scripts/comparison-run.ts (09b), pickMedianSample,
@@ -452,11 +424,13 @@ contratto e golden (1)-(6) e (8): il diff lo leggi a mano e me lo riassumi; (5) 
 valuation, la partenza della run, lo store; (6) le lenti: rotta, blind-commitment, card;
 (7) le rotte della watchlist e i tipi; (8) readValuation, latest-analysis, il digest, il
 riepilogo per ticker e la rotta dell'Advisor; (9) le pagine di § 4.8; (10) seed, e2e e
-schermate; (11) collaudo § 7 una fase per messaggio; la run di confronto: prima il comando
+schermate; (11) collaudo § 7; la run di confronto: prima il comando
 margin sulle 25 run, poi mi chiedi l'OK per la run su ZEST.MI; le cifre vanno in
-misure-09d1.md nella cartella del giro, mai nel repo; (12) npm run ci:local; (13) documenti
-di § 9 misurati (valutazione.md sotto 400 righe, CLAUDE.md per sezione); (14) SESSION_NOTES
-nelle destinazioni, riassunto del diff e delle cifre contro le attese, poi il mio OK per il
-commit "feat: margin of safety computed by code, no user margin".
+misure-09d1.md nella cartella del giro, mai nel repo; (12) documenti di § 9 misurati
+(valutazione.md sotto 400 righe, CLAUDE.md per sezione); (13) npm run ci:local, per ultimo.
+
+Nella pagina del collaudo le cifre contro le attese.
+
+Titolo del commit: "feat: margin of safety computed by code, no user margin"
+
 Mai la produzione.
-```

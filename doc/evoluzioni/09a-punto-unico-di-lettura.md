@@ -50,7 +50,7 @@ Già prese: D-169 (il segnale usa il cono dell'analisi attorno alla base del ver
 - **T-104**: `readValuation` vuole la terna intera ovunque: una riga con la sola base non ha base del verdetto. Nessun chiamante di oggi la incontra (passano tutti da `latestAnalysisWithValues`, che già vuole la terna); C-2 si aggiorna.
 - **T-105**: il collaudo dei tre titoli di fantasia gira in una finestra Playwright con le quote servite da `page.route`; il digest si legge da uno script che stampa `renderWatchlistDigestHtml`.
 
-Scelte di questa spec, da riportare in § 4 dell'indice al ritiro:
+Scelte di questa spec, da riportare in § 4 dell'indice nello stesso commit:
 
 - Il verdetto sulla pagina dell'analisi salvata riguarda **quell'analisi**, non l'ultima del titolo: `readValuation(a, quote)`.
 - `mosSource` vale `"user"` per ogni analisi fino alla 09d1.
@@ -225,7 +225,7 @@ Nessun prompt AI, nessuno schema JSON, nessuna DDL, nessuna chiave i18n nuova.
 - **Margine della watchlist**: è una frazione (gotcha #33); `mosPercent` del risultato è in percento.
 - **Card header**: il badge sulla pagina dell'analisi non va dentro un toggle (gotcha #24).
 - **Idratazione**: il prezzo della pagina si risolve nel client dopo il montaggio, quindi il badge non esiste nell'HTML del server; la distanza usa `toFixed(1)`, come le liste, non `Intl`.
-- **Screenshot**: cambiano `analysis-grounded`, `analysis-panel` e le loro due varianti `-print`, su desktop e phone (otto immagini). Si rigenerano con `npx playwright test e2e/visual.spec.ts --project=visual-desktop --project=visual-phone -g "analysis-(grounded|panel)" --update-snapshots`, guardando ogni differenza a occhio prima di accettarla; ogni altra schermata resta verde senza rigenerare (`npm run e2e:visual:update` le rigenererebbe tutte: non si usa).
+- **Screenshot**: cambiano `analysis-grounded`, `analysis-panel` e le loro due varianti `-print`, su desktop e phone (otto immagini). Si rigenerano con `npx playwright test e2e/visual.spec.ts --project=visual-desktop --project=visual-phone -g "analysis-(grounded|panel)" --update-snapshots`, guardando ogni differenza a occhio prima di accettarla; le altre restano verdi con `npm run e2e:visual`. Le immagini non stanno nel repo e valgono un giorno: prima della prima modifica si generano tutte con `npm run e2e:visual:update` (fase A), dopo non si usa più, perché rifarebbe anche quelle che devono restare uguali.
 
 ## 6. Test
 
@@ -279,7 +279,7 @@ grep -rn "isUnfinishedRun" lib components app                                   
 grep -rn "valutazione.md § 5\|valutazione.md\` § 5" --include=*.md --include=*.ts --include=*.tsx . --exclude-dir=node_modules --exclude-dir=.next | grep -v "doc/evoluzioni/"   # atteso: vuoto (T-102)
 ```
 
-## 7. Collaudo guidato
+## 7. Collaudo (WORKFLOW.md § 2)
 
 Sul DB isolato (`WORKFLOW.md § 3`), mai la produzione. Nessuna run AI: la regola 17 dell'indice (run di confronto) vale dalla 09b. Seed usa-e-getta sull'utente A del seed e2e, con tre titoli di fantasia e parole civetta nei nomi:
 
@@ -288,19 +288,19 @@ Sul DB isolato (`WORKFLOW.md § 3`), mai la produzione. Nessuna run AI: la regol
 - `ECHD.L` «Echidna Cobalto»: analisi in GBP, margine 20, prezzo d'acquisto base 4,00 (ribassista 3,00, rialzista 4,80); quote 400 GBp.
 - L'analisi di un altro utente per la fase E è quella dell'utente B già nel seed e2e.
 
-**Le quote** (T-105): sul DB isolato le quote sono live e i tre ticker non esistono (`doc/guide/collaudo.md`). La UI si guarda in una finestra Playwright headed con lo `storageState` dell'utente A e `page.route("**/api/quote/*")` che risponde 80,00 EUR a `QKKA`, 95,00 EUR a `PNGL`, 400 GBp a `ECHD.L`. Il digest prende la quote dal server, dove `page.route` non arriva, e senza chiave Resend non scrive l'HTML in nessun log: il cron **non si lancia**; uno script `tsx` legge le righe del seed, costruisce i `DigestItem` con `digestPriceRead` e le stesse tre quote e stampa `renderWatchlistDigestHtml({ runDate, items })`.
+**Le quote** (T-105): sul DB isolato le quote sono live e i tre ticker non esistono (`doc/guide/collaudo.md`). La UI si prova in una finestra Playwright entrata come utente A dal modulo di accesso (WORKFLOW.md § 3, «Getting in»; le sessioni salvate dalla suite qui non valgono), con `page.route("**/api/quote/*")` che risponde 80,00 EUR a `QKKA`, 95,00 EUR a `PNGL`, 400 GBp a `ECHD.L`; nelle catture le stesse risposte stanno nel `prepara` del piano (`doc/guide/collaudo.md` § 5). Il digest prende la quote dal server, dove `page.route` non arriva, e senza chiave Resend non scrive l'HTML in nessun log: il cron **non si lancia**; uno script `tsx` legge le righe del seed, costruisce i `DigestItem` con `digestPriceRead` e le stesse tre quote e stampa `renderWatchlistDigestHtml({ runDate, items })`.
 
 | Fase | Che cosa | Esito atteso |
 |---|---|---|
-| A | baseline: `npm run test`, `npm run typecheck`, tabella di caratterizzazione verde sul codice di oggi | verde |
+| A | baseline: `npm run test`, `npm run typecheck`, tabella di caratterizzazione verde sul codice di oggi, `npm run e2e:visual:update` | verde |
 | B | seed; il refactor è attivo: lo script chiama `/api/analyses` e controlla sul DB che le righe del seed ci siano | 3 analisi nuove, 3 lenti su `PNGL`, 1 riga in watchlist, 1 lotto |
 | C | finestra Playwright: `QKKA` → «BUY 0%» su `/analyses`, e resta con «sotto il valore» acceso; `PNGL` → «WATCH +15%» su `/analyses` e watchlist, «WATCH» sull'hub, «WATCH» e «15.2% above buy target (consensus)» su `/analyses/[id]` (in italiano «15.2% sopra il buy target (consenso)»); `ECHD.L` → nessun verdetto e la nota di valuta; `/portfolio` → «Buy Target EUR 75.00 · FV EUR 100.00» nell'elenco delle analisi di `PNGL` | come dichiarato; le parole «Zaffiro», «Ambra», «Cobalto» non compaiono fuori dal loro titolo |
 | D | sotto la UI: lo script del digest → la riga di `PNGL` dice «15.2% sopra il buy target (consenso)» e la riga «Analisi» mostra la terna del solo report (70,00 / 100,00 / 125,00); `POST /api/ai/advisor` non si chiama (nessuna run AI): lo stesso script stampa `formatTickerSummaryForPrompt` per `PNGL` e la confronta con la riga che il codice di `0590986` rende sugli stessi dati (salvata alla fase A) | identiche al carattere |
 | E | senza sessione `/analyses/[id]` → redirect a `/login`; l'analisi dell'utente B → 404 | come dichiarato |
-| F | giro dell'owner nella finestra Playwright, al più cinque cose: la pagina di `PNGL` col badge; la stessa lettura su `/analyses` e watchlist; il filtro con `QKKA`; `ECHD.L`; la pagina su phone (390 px, nessuno scroll orizzontale) | — |
+| F | **prima e dopo** (obbligo 5), a 1280 e a 390, con questo seed e queste quote; il «prima» sul codice di partenza, prima della prima modifica: la pagina di `PNGL` e la sua stampa; `/analyses` col filtro «sotto il valore» acceso, per `QKKA`; l'elenco delle analisi di `PNGL` su `/portfolio`; `/analyses` senza filtro, watchlist e hub; `ECHD.L` | cambiano le prime tre: compare il badge col verdetto e la distanza (in grigio nella stampa), `QKKA` resta nell'elenco filtrato, la valuta sta accanto alle cifre; le altre identiche, la nota di valuta di `ECHD.L` compresa; a 390 px nessuno scroll orizzontale |
 | G | ripristino: seed rimosso, script cancellati, `node ~/.claude/processi-collaudo.mjs` → nessuno | — |
 
-Poi `npm run ci:local`.
+Poi i documenti di § 9 e, per ultimo, `npm run ci:local`.
 
 ## 8. Messa in esercizio
 
@@ -331,52 +331,24 @@ Misure d'inizio (2026-11-29): `valutazione.md` 356 righe, `AGENTS.md` 487 righe,
 | Le colonne «vs price» del report | nessuno: restano (D-200) |
 | La pagina del titolo | 07b, che nasce su `readLatestValuation` |
 
-## 11. Prompt per implementarla
+## 11. Come si implementa
+
+`/implementa doc/evoluzioni/09a-punto-unico-di-lettura.md`
 
 > Modello: Claude Fable 5.2, effort `medium` (refactor che attraversa sei aree; il contratto è già scritto e ogni criterio è chiuso da un test). Taglia: M. Una sessione, un branch, un commit.
 
-```
-Ciao, in questa sessione vorrei implementare la spec doc/evoluzioni/09a-punto-unico-di-lettura.md
+Oltre ai passi del comando, questa spec chiede:
 
-Contesto, prima di toccare qualsiasi file (le regole del repo cambiano il modo di lavorare):
-- Leggi WORKFLOW.md (regole di sessione e di collaudo; l'ultima sezione dice come si
-  applicano in questo repo)
-- Leggi AGENTS.md (pattern, convenzioni, gotcha)
-- CLAUDE.md (l'indice: che cos'è e dove sta ogni cosa, lo stato corrente) è già nel
-  contesto: usalo per trovare la guida giusta
-- Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-169, D-183,
-  D-186, D-188, D-191, D-200, D-201, T-80, T-81, T-102, T-103, T-104, T-105, C-2, C-12, C-24,
-  C-28 e le regole di § 7
-- Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 2.4, § 2.7,
-  § 2.10 e § 5, che questa sessione sposta), doc/guide/analisi-salvate.md, doc/guide/monitor.md,
-  doc/guide/portafoglio.md, doc/guide/advisor.md, doc/guide/collaudo.md
-- Tocca la UI (un badge sulla pagina dell'analisi): leggi DESIGN.md e PRODUCT.md prima di
-  disegnare
-- Leggi COMMENTS.md e DEVELOPMENT_GUIDELINES.md: il codice che scrivi li segue
+Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-169, D-183,
+D-186, D-188, D-191, D-200, D-201, T-80, T-81, T-102, T-103, T-104, T-105, C-2, C-12, C-24,
+C-28 e le regole di § 7.
 
-Prima di tutto: lancia `node ~/.claude/processi-collaudo.mjs` (conta gli script di collaudo e i servizi
-che questo repo usa — il server Next — ancora accesi; la seconda riga dell'output
-dice quali servizi ha cercato). Se trova qualcosa non è di
-questa sessione, che è appena iniziata: quelli «di un'altra sessione aperta» non si toccano; quelli
-«di nessuna sessione nota» me li nomini (cosa, da quanto) e li chiudi con `--chiudi --anche-ignote`
-solo dopo il mio sì. Dimmelo in una riga: «processi: nessuno» oppure l'elenco.
+Leggi PRIMA di scrivere codice le guide del dominio: doc/guide/valutazione.md (§ 2.4, § 2.7,
+§ 2.10 e § 5, che questa sessione sposta), doc/guide/analisi-salvate.md, doc/guide/monitor.md,
+doc/guide/portafoglio.md, doc/guide/advisor.md, doc/guide/collaudo.md.
 
-Se il repo ha un lockfile: lancia l'audit del gestore di pacchetti e confrontalo con
-doc/guide/dipendenze.md (regola 8 di WORKFLOW.md). Rispondimi in una riga: invariate dal
-<data>, oppure gli avvisi nuovi; quelli nuovi li registriamo nella guida con una decisione,
-non si aggiorna nulla in questa sessione. Se la guida manca, creala.
-
-Prima della prima modifica: controlla il branch attivo (git branch --show-current) e crea
-il branch di sessione da lì (refactor/valuation-read da develop). Mai modificare un file sul
-branch di integrazione.
-
-Crea SESSION_NOTES.md per tracciare il lavoro (non tracciato: a fine sessione si riversa
-nei documenti e si cancella).
-
-Ogni dubbio o scelta che spetta a me me la chiedi SUBITO con AskUserQuestion, una scelta
-per domanda, a gruppi di quattro: mai un «da decidere» lasciato nel codice, nei documenti o
-nel riassunto. Se serve un comando che solo io posso lanciare (produzione, un login
-interattivo), dammelo una riga alla volta con l'esito atteso.
+Tocca la UI (un badge sulla pagina dell'analisi): leggi DESIGN.md e PRODUCT.md prima di
+disegnare.
 
 Grep di partenza (se uno manca, fermati e dimmelo): verdictBasis, watchlistBuyTarget,
 digestPriceRead, getExitSignal, buildTickerSummary, comparablePrice, isDone, consensusTriple,
@@ -386,10 +358,10 @@ Ordine: (1) baseline e tabella di caratterizzazione sulle funzioni di oggi (§ 6
 la riga dell'Advisor di oggi salvata per la fase D; (2) lib/report/valuation-read.ts coi suoi
 test e le mutazioni dichiarate, una alla volta, ripristinando dopo ognuna; (3) le deleghe di
 § 4.2; (4) le superfici di § 4.3, una per volta, coi test di § 6.2; (5) e2e § 6.3 e le otto
-schermate rigenerate col comando di § 5; (6) i grep di § 6.4; (7) collaudo § 7, una fase per
-messaggio con l'esito atteso detto prima, il mio giro prima di smontare; (8) npm run ci:local;
-(9) documenti di § 9 misurati, con lo spostamento di § 5 della guida in doc/guide/dataset.md;
-(10) SESSION_NOTES nelle destinazioni, poi il riassunto del diff e il mio OK per il commit
-"refactor: one reading point for verdict, buy price and distance".
+schermate rigenerate col comando di § 5; (6) i grep di § 6.4; (7) collaudo § 7; (8) documenti di
+§ 9 misurati, con lo spostamento di § 5 della guida in doc/guide/dataset.md; (9) npm run
+ci:local, per ultimo.
+
+Titolo del commit: "refactor: one reading point for verdict, buy price and distance"
+
 Nessuna run AI in questa sessione. Mai la produzione.
-```
