@@ -22,7 +22,12 @@
    change of documents alone, summarise the diff), then ask. Branches and edits need no approval.
    **That one OK closes the session** (2026-12-17): commit, push, pull request, merge into the
    integration branch, session branch deleted, as far as section 3 goes. «Ok, solo commit» stops
-   at the commit. Production is never part of it.
+   at the commit. Production is not part of it: it starts only on a yes of the owner that names it
+   (2026-12-23), also given beforehand or by naming the production branch. The session then does it,
+   following section 3: it waits for the deploy, looks at the live site and records it in the
+   documents with a docs-only commit of its own, as is a fix asked or found after the OK: rule 3
+   holds up to the OK. Only the steps that need a secret of the owner, or that the machine's
+   permissions reserve to the owner, stay the owner's.
 
 2. **One branch per session.** Before starting implementation work, create a new branch from the
    branch that is active at the start of the session, or from the integration branch (section 3) if that
@@ -40,7 +45,8 @@
 5. **Questions and proposals are asked interactively** (2026-09-11). A decision that is the owner's —
    which layers to build, on which surfaces, a wording — goes through the agent's interactive
    question tool, in groups of four, one topic at a time, multi-select where the options are not
-   exclusive, the recommended option first; never a numbered list of questions in prose.
+   exclusive, the recommended option first; never a numbered list of questions in prose. Each option
+   says what it entails: a step left to the owner, a cost, what will be seen.
 
 6. **Figures in tests are invented and round, never the owner's** (2026-10-12). A unit-test
    fixture, an E2E decoy or a seed carries amounts like 2500, 1120, 50: the owner's real data never
@@ -82,7 +88,7 @@
    remote means a session was not closed.
 
 10. **The commit's «Model: … · effort …» line is never asked** (2026-11-18, 2026-12-17). A session
-    that implements a spec writes the model and effort the spec names; without a spec it writes its
+    that implements a spec writes its own model and the effort the spec names; without a spec it writes its
     own model, and the effort only if it knows it. The owner says so if they changed either.
 
 ---
@@ -111,10 +117,11 @@ section by hand.
 4. **Automate every check.** Drive a real browser with a test identity, and verify against the
    database or the HTTP response, never the look of the page alone. See a new check fail once before
    you trust it. A guard takes the pair: one's own resource accepted, someone else's refused, same
-   shape. **Only these steps are the owner's**: production · a real login (OAuth, MFA, a protected
-   preview) · a real phone or device · a call to a paid model or service · paper · hardware or
-   secrets. A spec names the step and its reason. A text that asks more of the owner is out of date:
-   this list wins, and the session corrects it in the files it edits anyway.
+   shape. **Only these steps are the owner's**: the yes to production, and those of its steps that
+   need a secret of the owner · a real login (OAuth, MFA, a protected preview) · a real phone or
+   device · a call to a paid model or service · paper · hardware or secrets. A spec names the step
+   and its reason. A text that asks more of the owner is out of date: this list wins, and the
+   session corrects it in the files it edits anyway.
 
 5. **Show the before and the after in one artifact, then ask for the OK.** Before the first
    edit, capture on the starting code every screen that will change. At the end, capture them again
@@ -269,14 +276,14 @@ Started with `run_in_background`, checked with a `curl` on `http://localhost:320
 ### Obligation 4: automate it here
 
 - **Not covered by the suite**: the AI paths (`/api/ai/*`, the earnings lookup, the analyst panel's Run button), the cron routes and the email digest, the `/analyze` search, the add/close-position and watchlist add/edit modals, sending an advisor chat, the IT language toggle, PDF export. A change in one of these needs a purpose-written spec or a script of yours.
-- **The owner's steps here, and no others**: the yes for each paid AI run · production (`develop` → `main`, a Turso migration, Vercel's logs) · the login of the `turso` CLI · a real phone, for the installed PWA.
+- **The owner's steps here, and no others**: the yes for each paid AI run · the yes to production, a Turso migration, Vercel's logs · the login of the `turso` CLI · a real phone, for the installed PWA.
 - **Paid runs** (the owner's rule, 2026-10-29): Anthropic cost is not a constraint, so run every real check the collaudo needs; DeepSeek credit is low, so ask before any DeepSeek run. The ticker or paste, unless the spec fixes it, and the OK for the runs come from the owner, asked once with the list and the estimated cost. The costs go in the commit message; measured ones: the guide, § 6.
 - **Around a real run** (§ 6 there): a throwaway proxy on `ANTHROPIC_BASE_URL` shows what the model got; a driver waits for the phase's end event, not for the button, and calls a long route with `node:http`, not `fetch` (300 s, 2026-11-22); its rows are exported to the scratchpad before any gate, because `npm run e2e` and `ci:local` recreate `.e2e/e2e.db` (2026-11-20).
 
 ### Where things are recorded
 
 - **Branches**: `main` is the default, `develop` the integration branch. A session branch is `feature/`, `fix/`, `refactor/` or `chore/` + a short slug, from the branch that is active at the start (normally `develop`); one Conventional Commit (`DEVELOPMENT_GUIDELINES.md`), then a PR **into `develop`, never into `main`**.
-- **The owner's «ok» goes as far as `develop`** (2026-12-17): commit, push, PR, merge commit, session branch deleted. That merge publishes nothing: Vercel's production is `main`. `develop` → `main` is the owner's, once, at the end of the series (D-159 in `doc/evoluzioni/00-INDICE.md`). A Turso migration is production too: a step of its own in the page (command, order, read-back; AGENTS.md § Prisma 7 + Turso), done only on a yes given for it, otherwise it waits in the index.
+- **The owner's «ok» goes as far as `develop`** (2026-12-17): commit, push, PR, merge commit, session branch deleted. That merge publishes nothing: Vercel's production is `main`. `develop` → `main` is production: the session does it on a yes that names it (2026-12-23), once, at the end of the series (D-159 in `doc/evoluzioni/00-INDICE.md`). A Turso migration is production too: a step of its own in the page (command, order, read-back; AGENTS.md § Prisma 7 + Turso), done only on a yes given for it, otherwise it waits in the index.
 - **The session that implements a spec deletes it**, in the same commit (2026-12-17); how, in this series: 00-INDICE § 8. **The last spec takes the whole folder.**
 - **`SESSION_NOTES.md`** (git-ignored, rule 9) also names the actions after the merge and the user impact, or "no perceptible user impact". Beyond rule 9: an error that cost more than 30 minutes → `AGENTS.md`; user or setup documentation → `README.md` / `SETUP.md`; a user-facing change → `Draft Release Temp.md`.
 - **`Draft Release Temp.md`**: GitHub Release format; an entry on the same page is brought to its final state, not added twice; in its sections: `## ✨ New Features` · `## 🐛 Bug Fixes` · `## 🔧 Improvements` · `## 🔒 Security` · `## 📚 Documentation`.
