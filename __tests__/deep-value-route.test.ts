@@ -253,6 +253,19 @@ describe("POST /api/ai/deep-value — each phase's call", () => {
     expect(store.finishValuationPhase).toHaveBeenCalledTimes(1);
   });
 
+  it("valuation: the facts of the notes reach the prompt as fixed inputs, not as a block", async () => {
+    const block = '```json\n{ "riskFree": { "value": 3.45, "asOf": "2026-11-02", "source": "https://example.com/btp" } }\n```';
+    store.claimRunPhase.mockResolvedValue(claimed("valuation", { updateNotesMd: `## Results\n- Revenue 1000.\n\n${block}` }));
+    streams([VALUATION_TEXT]);
+    await events(await POST(post({ analysisId: "an1", phase: "valuation" })));
+    const content = sent().messages[0].content;
+    expect(content).toContain("Risk-free rate: 3.45%");
+    // The dataset's extract is a json block of its own, after the notes.
+    expect(content.split("--- END WEB UPDATE ---")[0]).not.toContain("```json");
+    expect(content).not.toContain('"riskFree"');
+    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(2);
+  });
+
   it.each(["report1", "report2"] as const)("%s: the row's model, no tools, 16000 tokens, one round, the prompt cache", async (phase) => {
     store.claimRunPhase.mockResolvedValue(claimed(phase));
     streams(["<!--report-->## 6. Y"]);

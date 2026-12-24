@@ -25,6 +25,48 @@ describe("WebUpdateCard", () => {
     expect(screen.getByRole("link", { name: "source" })).toHaveAttribute("href", "https://example.com/q3");
   });
 
+  it("lists the four facts of the closing block with value, date and the source's host, and says which was not found", () => {
+    const block = {
+      riskFree: { value: 3.45, asOf: "2026-11-02", source: "https://www.example.com/btp?x=1" },
+      beta: { value: 1.2, kind: "sector", asOf: "2026-11-01", source: "ftp://files.example.com/beta" },
+      netDebt: { value: -1250.5, perimeter: "leases included", asOf: "2026-06-30", source: "https://ir.example.com/h1" },
+      sharesOutstanding: null,
+    };
+    const { container } = render(
+      <WebUpdateCard notesMd={`${NOTES}\n\n\`\`\`json\n${JSON.stringify(block)}\n\`\`\``} datasetMeta={{ reportingCurrency: "EUR", units: "millions" }} />
+    );
+    const facts = screen.getByTestId("web-update-facts");
+    const row = (label: string) => screen.getByText(label).parentElement!.textContent;
+    expect(row(translations.en.webUpdateFactRiskFree)).toContain("3.45%2026-11-02 · example.com");
+    expect(screen.getByRole("link", { name: "example.com" })).toHaveAttribute("href", "https://www.example.com/btp?x=1");
+    // A sector's beta says so; a source that is not an http(s) address is text, not a link.
+    expect(row(translations.en.webUpdateFactBetaSector)).toContain("1.2");
+    expect(screen.queryByRole("link", { name: /ftp|files/ })).not.toBeInTheDocument();
+    expect(row(translations.en.webUpdateFactNetDebt)).toContain("-1,250.5 EUR (millions)");
+    expect(row(translations.en.webUpdateFactNetDebt)).toContain("leases included");
+    expect(row(translations.en.webUpdateFactShares)).toContain(translations.en.webUpdateFactNotFound);
+    expect(facts.closest("details")).not.toBeNull();
+    expect(container.textContent).not.toContain("riskFree");
+  });
+
+  it("never shows a facts block a cut run left open, and keeps the digits of a small figure", () => {
+    const { container, unmount } = render(<WebUpdateCard notesMd={`${NOTES}\n\n\`\`\`json\n{ "riskFree": { "value": 3.4`} />);
+    expect(container.textContent).toContain("Results after the dataset");
+    expect(container.textContent).not.toContain("riskFree");
+    unmount();
+
+    const block = { beta: null, sharesOutstanding: { value: 0.0453, asOf: "2026-06-30", source: null } };
+    render(<WebUpdateCard notesMd={`${NOTES}\n\n\`\`\`json\n${JSON.stringify(block)}\n\`\`\``} datasetMeta={{ reportingCurrency: "EUR", units: "billions" }} />);
+    expect(screen.getByText("0.0453 (billions)")).toBeInTheDocument();
+    // A beta nobody found is neither the company's nor the sector's.
+    expect(screen.getByText(translations.en.webUpdateFactBeta).parentElement!.textContent).toBe(`Beta${translations.en.webUpdateFactNotFound}`);
+  });
+
+  it("shows no facts under notes without the block", () => {
+    render(<WebUpdateCard notesMd={NOTES} />);
+    expect(screen.queryByTestId("web-update-facts")).not.toBeInTheDocument();
+  });
+
   it("opens a closed card for printing and closes it again afterwards", () => {
     // A closed <details> prints only its summary (the owner's print preview, 2026-11-22).
     render(<WebUpdateCard notesMd={NOTES} />);

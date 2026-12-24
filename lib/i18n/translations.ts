@@ -210,6 +210,12 @@ export type Translations = {
   runRunningPhase: string;
   runCutAtPhase: string;
   webUpdateTitle: string;
+  webUpdateFactRiskFree: string;
+  webUpdateFactBeta: string;
+  webUpdateFactBetaSector: string;
+  webUpdateFactNetDebt: string;
+  webUpdateFactShares: string;
+  webUpdateFactNotFound: string;
   analysisCut: string;
   analysisRetry: string;
   analysisRelaunch: string;
@@ -622,6 +628,10 @@ export type Translations = {
   groundingGateSensitivityCenter: string;
   groundingGateDividendCoverage: string;
   groundingGateUnitsMatch: string;
+  groundingGateCostOfCapital: string;
+  groundingGateFixedInputs: string;
+  groundingGateLeverBasis: string;
+  groundingGateDcfRecompute: string;
   groundingGateSectionsPresent: string;
   valuationChecksTitle: string;
   valuationChecksGatesSubtitle: string;
@@ -920,6 +930,12 @@ const en: Translations = {
   runRunningPhase: "Running: {phase}",
   runCutAtPhase: "Interrupted during: {phase}",
   webUpdateTitle: "Web update",
+  webUpdateFactRiskFree: "Risk-free rate",
+  webUpdateFactBeta: "Beta",
+  webUpdateFactBetaSector: "Beta (sector)",
+  webUpdateFactNetDebt: "Latest net debt",
+  webUpdateFactShares: "Shares outstanding",
+  webUpdateFactNotFound: "not found",
   analysisCut: "Analysis interrupted",
   analysisRetry: "Retry",
   analysisRelaunch: "Run again",
@@ -1332,6 +1348,10 @@ const en: Translations = {
   groundingGateSensitivityCenter: "Sensitivity grid centre = base",
   groundingGateDividendCoverage: "Dividend covered by FCF",
   groundingGateUnitsMatch: "Declared units match the dataset",
+  groundingGateCostOfCapital: "Cost of capital adds up",
+  groundingGateFixedInputs: "Inputs match the web update",
+  groundingGateLeverBasis: "Multiple traced to its origin",
+  groundingGateDcfRecompute: "DCF redone from its flows",
   groundingGateSectionsPresent: "All 10 report sections present",
   valuationChecksTitle: "Deterministic checks",
   valuationChecksGatesSubtitle: "Gates",
@@ -1628,6 +1648,12 @@ const it: Translations = {
   runRunningPhase: "In corso: {phase}",
   runCutAtPhase: "Interrotta durante: {phase}",
   webUpdateTitle: "Aggiornamento dal web",
+  webUpdateFactRiskFree: "Tasso privo di rischio",
+  webUpdateFactBeta: "Beta",
+  webUpdateFactBetaSector: "Beta (settore)",
+  webUpdateFactNetDebt: "Ultimo debito netto",
+  webUpdateFactShares: "Azioni in circolazione",
+  webUpdateFactNotFound: "non trovato",
   analysisCut: "Analisi interrotta",
   analysisRetry: "Riprova",
   analysisRelaunch: "Rilancia",
@@ -2041,6 +2067,10 @@ const it: Translations = {
   groundingGateSensitivityCenter: "Centro della griglia di sensibilità = base",
   groundingGateDividendCoverage: "Dividendo coperto dal FCF",
   groundingGateUnitsMatch: "Unità dichiarate coerenti col dataset",
+  groundingGateCostOfCapital: "Costo del capitale: il conto torna",
+  groundingGateFixedInputs: "Dati fissati dall'aggiornamento web rispettati",
+  groundingGateLeverBasis: "Origine del multiplo verificata",
+  groundingGateDcfRecompute: "DCF rifatto dai suoi flussi",
   groundingGateSectionsPresent: "Tutte le 10 sezioni del report presenti",
   valuationChecksTitle: "Verifiche deterministiche",
   valuationChecksGatesSubtitle: "Gate",

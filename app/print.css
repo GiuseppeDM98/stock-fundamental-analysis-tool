@@ -3,34 +3,44 @@
  *
  * The app is a single dark theme end-to-end; printing it as-is wastes ink and
  * is hard to read. Scoped to `.print-report` (the wrapper in
- * components/report/report-shell.tsx) so only the report itself is affected —
+ * components/report/report-shell.tsx, the analyst panel, whose critiques are reports too,
+ * and whatever else holds a report), except the text of a <ReportBody> and the web update's box, matched wherever they
+ * are: only the report itself is affected —
  * app chrome (NavBar, action buttons, streaming indicator, etc.) is hidden via
  * the `print:hidden` Tailwind utility applied directly in JSX, not here.
  *
  * Per product decision, upside/downside (emerald/red) and the violet accent
  * colors are KEPT in print output (most users will "Save as PDF" and view on
  * screen, not print on paper) — only the slate dark-theme surfaces/text are
- * inverted to print-safe light values. Components that render inside
+ * inverted to print-safe light values (the report's violet is only darkened). Components that render inside
  * `.print-report` already carry `print:` variants for their own accent
  * colors (see components/report/*.tsx); this file only needs to override the
  * neutral slate palette, since that's shared across many elements via plain
  * utility classes rather than component-level print: variants.
  */
 @media print {
-  /* A chart's grid and axes are drawn for the dark card; on paper they must read on white. */
-  :root {
+  .print-report {
+    background: #ffffff;
+    color: #0f172a; /* slate-900 */
+    /* The tokens drawn for the dark cards, in shades that read on white. Here and not on :root:
+       what is outside this class still prints on the page's dark background. The chart series
+       are aliases resolved on :root, so they are repeated. */
+    --muted: #64748b; /* slate-500 */
+    --success: #047857; /* emerald-700 */
+    --warning: #b45309; /* amber-700 */
+    --danger: #b91c1c; /* red-700 */
+    --chart-1: var(--muted);
+    --chart-2: var(--success);
+    --chart-4: var(--danger);
     --chart-grid: #cbd5e1; /* slate-300 */
     --chart-axis: #475569; /* slate-600 */
   }
 
-  .print-report {
-    background: #ffffff;
-    color: #0f172a; /* slate-900 */
-  }
-
   .print-report .card,
   .print-report .bg-slate-800\/50,
-  .print-report .bg-slate-900\/50 {
+  .print-report .bg-slate-900\/40,
+  .print-report .bg-slate-900\/50,
+  .print-report .bg-slate-950\/40 {
     background: #ffffff !important;
     border-color: #cbd5e1 !important; /* slate-300 */
     box-shadow: none !important;
@@ -46,6 +56,34 @@
   .print-report .text-slate-400,
   .print-report .text-slate-500 {
     color: #64748b !important; /* slate-500 */
+  }
+
+  /* The report's own text: the `report` typography variant is drawn for the dark theme, and
+     this file is not in a cascade layer, so setting the variables here wins over both
+     prose-report and prose-invert (which reads the -invert- names). Until 2026-12-24 only the
+     body text was darkened, and a PDF with its backgrounds printed had near-white headings on
+     white. The accent stays violet, in a shade that reads on paper. Not scoped to
+     .print-report: whoever renders a <ReportBody> on a dark surface wraps it in that class, or
+     this text is dark on dark. */
+  .prose-report {
+    --tw-prose-body: #0f172a; /* slate-900 */
+    --tw-prose-invert-body: #0f172a;
+    --tw-prose-headings: #0f172a;
+    --tw-prose-invert-headings: #0f172a;
+    --tw-prose-code: #0f172a;
+    --tw-prose-invert-code: #0f172a;
+    --tw-prose-quotes: #334155; /* slate-700 */
+    --tw-prose-invert-quotes: #334155;
+    --tw-prose-counters: #475569; /* slate-600 */
+    --tw-prose-invert-counters: #475569;
+    --tw-prose-bold: #6d28d9; /* violet-700 */
+    --tw-prose-invert-bold: #6d28d9;
+    --tw-prose-links: #6d28d9;
+    --tw-prose-invert-links: #6d28d9;
+    --tw-prose-pre-code: #0f172a;
+    --tw-prose-invert-pre-code: #0f172a;
+    --tw-prose-pre-bg: #f1f5f9; /* slate-100 */
+    --tw-prose-invert-pre-bg: #f1f5f9;
   }
 
   .print-report .border-slate-700\/60,
@@ -75,7 +113,7 @@
   .print-report h2,
   .print-report h3,
   .print-report h4,
-  .print-report p:has(+ table),
+  .print-report p:has(+ .report-table),
   .print-report p:has(+ ul),
   .print-report p:has(+ ol) {
     break-after: avoid;

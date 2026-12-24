@@ -14,6 +14,9 @@ import {
   CRITIQUE_START_MARKER,
   lastJsonFence,
   withResultFence,
+  readSavedResult,
+  sanitizeDcf,
+  sanitizeLeverBasis,
   NOTES_START_MARKER,
 } from "@/lib/report/parse-deep-value-json";
 
@@ -303,6 +306,52 @@ describe("sensitivity and dividends — drop, never repair", () => {
     expect(sanitizeDividends({ ...valid, path: [{ ...PATH[0], bear: -1 }, PATH[1], PATH[2]] })).toBeUndefined();
     expect(sanitizeDividends({ ...valid, path: [{ ...PATH[0], year: 2026.5 }, PATH[1], PATH[2]] })).toBeUndefined();
     expect(sanitizeDividends({ ...valid, policy: 3 })).toBeUndefined();
+  });
+});
+
+describe("the declared levers — kept whole or dropped, never repaired", () => {
+  const scenario = { flows: [100, 110, 121, 133, 146], discountRate: 10, terminalGrowth: 2, enterpriseValue: 1500 };
+  const dcf = { flowKind: "FCFF", perimeter: "after tax", firstYear: 2026, bull: scenario, base: scenario, bear: scenario };
+  const costOfCapital = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 0.9, extraPremium: 0, costOfEquity: 8.45, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 8.45 };
+  const leverBasis = { kind: "history", anchorValue: 7.8, roe: null, growth: null, note: "at the median" };
+  const triple = { method: "DCF", sector: "S", currency: "EUR", bull: { fairValue: 12 }, base: { fairValue: 10 }, bear: { fairValue: 8 } };
+  const parse = (extra: object) => parseDeepValueJson("```json\n" + JSON.stringify({ ...triple, ...extra }) + "\n```");
+
+  it("keeps the three declarations of a well-formed block", () => {
+    expect(parse({ costOfCapital, leverBasis, dcf })).toMatchObject({ costOfCapital, leverBasis, dcf });
+  });
+
+  it("drops a DCF with four or eleven flows, an unknown kind of flow, a missing value or a non-integer year, whole", () => {
+    const at = (flows: unknown) => sanitizeDcf({ ...dcf, bear: { ...scenario, flows } });
+    expect(at([1, 2, 3, 4])).toBeUndefined();
+    expect(at(Array(11).fill(1))).toBeUndefined();
+    expect(at([1, 2, 3, 4, "5"])).toBeUndefined();
+    expect(sanitizeDcf({ ...dcf, flowKind: "FCF" })).toBeUndefined();
+    expect(sanitizeDcf({ ...dcf, firstYear: 2026.5 })).toBeUndefined();
+    expect(sanitizeDcf({ ...dcf, base: { ...scenario, enterpriseValue: null } })).toBeUndefined();
+    // The run does not fail for it: the triple is still there.
+    expect(hasFullTriple(parse({ dcf: { ...dcf, flowKind: "FCF" } }))).toBe(true);
+  });
+
+  it("drops a lever of an unknown kind, and reads a missing note as empty", () => {
+    expect(sanitizeLeverBasis({ ...leverBasis, kind: "median" })).toBeUndefined();
+    expect(sanitizeLeverBasis({ kind: "judgment" })).toEqual({ kind: "judgment", anchorValue: null, roe: null, growth: null, note: "" });
+  });
+
+  it("leaves a rate written as a fraction as it is, and nulls an impossible piece", () => {
+    const kept = parse({ costOfCapital: { ...costOfCapital, wacc: 0.085, beta: 7, costOfEquity: 850 } })?.costOfCapital;
+    expect(kept?.wacc).toBe(0.085);
+    expect(kept?.beta).toBeNull();
+    expect(kept?.costOfEquity).toBeNull();
+    expect(kept?.riskFree).toBe(3.5);
+  });
+
+  it("never keeps a contract the model wrote, and reads the server's back from the column", () => {
+    expect(parse({ contract: 9 })).not.toHaveProperty("contract");
+    expect(readSavedResult(JSON.stringify({ ...triple, contract: 2 }))?.contract).toBe(2);
+    for (const contract of ["2", 0, 1.5, null]) expect(readSavedResult(JSON.stringify({ ...triple, contract }))).not.toHaveProperty("contract");
+    expect(readSavedResult(JSON.stringify(triple))).not.toHaveProperty("contract");
+    for (const column of [null, undefined, "", "not json", "[]"]) expect(readSavedResult(column)).toBeNull();
   });
 });
 

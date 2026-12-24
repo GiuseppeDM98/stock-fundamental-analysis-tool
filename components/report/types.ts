@@ -93,6 +93,48 @@ export type DividendPath = {
 /** The scale of every monetary figure inside the bridges (shares on the same scale). */
 export type ValuationUnits = "billions" | "millions" | "thousands" | "units";
 
+/** The cost of capital, piece by piece, as the model used it. Every rate, `taxRate` and
+ *  `debtWeight` are in PERCENTAGE POINTS; `beta` is a pure number. For an equity method
+ *  debtWeight is 0, costOfDebt and taxRate are null and wacc equals costOfEquity. The
+ *  cost_of_capital gate redoes the sum; fixed_inputs compares the inputs with the facts of
+ *  the web update. */
+export type CostOfCapital = {
+  riskFree: number | null;
+  equityRiskPremium: number | null;
+  beta: number | null;
+  extraPremium: number | null;
+  costOfEquity: number | null;
+  costOfDebt: number | null;
+  taxRate: number | null;
+  debtWeight: number | null;
+  wacc: number | null;
+};
+
+/** Where the multiple of the base case comes from. "history": `anchorValue` is a statistic of
+ *  the company's own history as the prompt prints it; "formula": the justified P/B, from
+ *  `roe` and `growth` in percentage points. The lever_basis gate can redo those two only. */
+export type LeverBasis = {
+  kind: "history" | "peers" | "formula" | "judgment";
+  anchorValue: number | null;
+  roe: number | null;
+  growth: number | null;
+  note: string;
+};
+
+export type DcfScenario = { flows: number[]; discountRate: number; terminalGrowth: number; enterpriseValue: number };
+
+/** The flows of a DCF that is the PRIMARY method, in the unit of `units`: discounted at the end
+ *  of each year, with a Gordon terminal value on the last one (the prompt's convention, which
+ *  recomputeDcf follows). On FCFE `enterpriseValue` is the equity value. */
+export type DcfDeclaration = {
+  flowKind: "FCFF" | "FCFE";
+  perimeter: string;
+  firstYear: number;
+  bull: DcfScenario;
+  base: DcfScenario;
+  bear: DcfScenario;
+};
+
 export type DeepValueResult = {
   method: string;
   sector: string;
@@ -107,6 +149,14 @@ export type DeepValueResult = {
   /** null = the model declared a non-payer; undefined = not declared (older reports, the
    *  analyst lenses, or a malformed block). */
   dividends?: DividendPath | null;
+  /** The declared levers (2026-12-24): asked of the valuation only, never of a lens. */
+  costOfCapital?: CostOfCapital;
+  leverBasis?: LeverBasis;
+  dcf?: DcfDeclaration;
+  /** The contract the valuation was written under (VALUATION_CONTRACT). Written by the server
+   *  when the valuation ends and read back only by readSavedResult: the sanitizer never keeps
+   *  it from a model's text. Absent on a result saved before it, and on a lens. */
+  contract?: number;
 };
 
 /** Analyst-lens-only fields, layered on top of DeepValueResult — the shape one lens's JSON

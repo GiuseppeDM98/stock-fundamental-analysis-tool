@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: December 24, 2026 — **One reading point for a saved valuation** (`lib/report/valuation-read.ts`: `readValuation`, `readLatestValuation`): `/analyses`, the saved analysis page, the watchlist, the digest, the portfolio, the hub and the Advisor read the verdict, the buy price it is measured on and the distance from it and from nowhere else (valutazione.md § 2.7). What a user sees change: the saved analysis page shows its verdict and its distance from the buy price; «Under FV» keeps a stock priced exactly at its buy price; the portfolio's list of analyses names the currency; a ticker Yahoo has no price for gives no quote, so no verdict and no −100% holding (doc/guide/yahoo.md). `valutazione.md` § 5 moved to `doc/guide/dataset.md`. Dependencies updated the same day: `npm audit` from 19 advisories to 3, all `effect` under the Prisma CLI, waiting for Prisma 8 (doc/guide/dipendenze.md). Open: what the 09x contracts break in 07b, 08a, 08b is listed in the index § 3.22; Vercel and DeepSeek durations are not measured. Next: spec 09b.
+**Last Updated**: December 24, 2026 — **The levers of a valuation are declared, and the code redoes them**: the Deep Value's JSON carries the cost of capital piece by piece, where the multiple comes from and, for a DCF, every scenario's flows; four new checks recompute them (21 in all, dataset.md § 5.1), the equity risk premium is a constant (5.5) and the risk-free rate and beta come from the web update, which now closes with four dated facts shown under its notes (valutazione.md § 1.2, § 6.1). Analyses saved before read as they did, the new checks «saved before this check». Same day: a printed report reads dark on white, headings, critiques and checks card included, and on a phone a wide report table scrolls in its own box. Two real comparison runs moved as declared but for one check (no beta was found for one stock, so it reads unavailable: doc/evoluzioni/00-INDICE.md § 5, row 18; `scripts/comparison-run.ts`). Open: at the first new analysis in production, the notes carry the facts and the page twenty checks; Vercel and DeepSeek durations are not measured. Next: spec 09c.
 
 ---
 
@@ -54,7 +54,7 @@ One line each: the page, the question it answers, where its detail lives (`doc/g
 | **Deep Value Analysis** (AI-autonomous) | What is the stock worth (bull/base/bear), by which method, and at what price is it a buy? | valutazione.md § 1, § 2, § 4 |
 | **Analyst panel** (Skeptic, Optimist, Quality) | Does the valuation hold against three independent, blind-first second opinions? | valutazione.md § 3 |
 | **Dividend outlook** (`/analyses/[id]`) | What has it paid, what will it pay per scenario, is it covered by FCF, what does it yield on the price and on my cost? | dataset.md § 5.4 |
-| **Deterministic checks** (17 gates) | Does the model's own arithmetic hold, recomputed in code? | dataset.md § 5.1 |
+| **Deterministic checks** (21 gates) | Does the model's own arithmetic hold, recomputed in code? | dataset.md § 5.1 |
 | **Staged runs** | What happens to a run that takes minutes, or is cut at 300 s? | valutazione.md § 2.9 |
 | **Saved analyses** (`/analyses`, `/analyses/[id]`) | What did I conclude on each ticker, how did the estimate move, is the price in the buy zone? | analisi-salvate.md; valutazione.md § 2.4, § 2.7 |
 | **Portfolio Tracker** (`/portfolio`) | What do I hold, what is it worth, has a holding reached fair value? | portafoglio.md |
@@ -134,7 +134,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 - No serialization of DeepSeek's parallel web searches under the Search API's 5 requests per second: a 429 reaches the model as a tool_result and no log prints it; serialize once one is seen (spec 01, deferred again at spec 05a's retirement, 2026-10-30).
 - No incremental refresh of a web dataset (only the latest fiscal year): a new research run redoes every year (spec 05a, 2026-10-30).
 - No prompt caching of the dataset across the Deep Value's web update, valuation and report, nor across the report and its three lenses: their system prompts differ, so the dataset would first have to lead a shared prefix; only report2 reads report1's cache (spec 05b, 2026-11-09; spec 05e, 2026-11-22).
-- The web update's notes do not reach the lenses: each lens searches for itself in its blind phase; reopened only by a measure (spec 05e, 2026-11-22).
+- The web update's notes do not reach the lenses (only the base report's checks, which quote its rate and beta, in the second phase): each lens searches for itself in its blind phase; reopened only by a measure (spec 05e, 2026-11-22).
 - No resume of a web research after its tab was closed: its `ResearchRun` is dropped after 24 hours, and a new research starts from the statements (spec 05f, 2026-11-22).
 - No Borsa Italiana dividend history (ex-dates, payment dates) by ISIN: the dividend card reads the dataset's DPS and the model's path; only the cron reads «paid today» (spec 06, 2026-11-23).
 - No dividend card on the live Deep Value panel of /analyze: only on the saved detail page (spec 06, 2026-11-23).
@@ -147,7 +147,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09b, 09c, 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29; 09a merged on 2026-12-24: 09b is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09c, 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29; 09a and 09b merged on 2026-12-24: 09c is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
 

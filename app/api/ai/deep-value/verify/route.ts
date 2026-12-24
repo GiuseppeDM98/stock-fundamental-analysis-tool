@@ -50,6 +50,7 @@ import {
   hasFullTriple,
   parseBlindJson,
   parseDeepValueJson,
+  readSavedResult,
   sanitizeDeepValueResult,
   stripJsonBlock,
   stripTrailingOpenJsonFence,
@@ -57,6 +58,7 @@ import {
   type ParsedAnalystResult,
 } from "@/lib/report/parse-deep-value-json";
 import { pickBlindCommitment, buildBlindAssistantTurn, buildCritiqueAssistantTurn } from "@/lib/ai/blind-commitment";
+import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { checkValuationBridges } from "@/lib/grounding/postcheck";
 import { createSseChannel, sseResponse } from "@/lib/ai/sse";
 import { readLensRow, saveLensBlind, saveLensCritique, saveLensResult, type LensRow } from "@/lib/analyses-store";
@@ -106,12 +108,7 @@ function buildBaseGatesText(
   liveCurrency: string
 ): string | undefined {
   // The result column first, the report's last fence for rows saved before it existed.
-  let baseResult: ParsedAnalystResult | null;
-  try {
-    baseResult = analysis.resultJson ? sanitizeDeepValueResult(JSON.parse(analysis.resultJson)) : parseDeepValueJson(analysis.reportMd);
-  } catch {
-    baseResult = null;
-  }
+  const baseResult: ParsedAnalystResult | null = analysis.resultJson ? readSavedResult(analysis.resultJson) : parseDeepValueJson(analysis.reportMd);
   const gatePrice = livePrice ?? analysis.priceAtAnalysis ?? null;
   // A price keeps its own currency, even an empty one (then the price gates read
   // "currency mismatch"): borrowing the report's would compare pence with pounds. The
@@ -119,7 +116,7 @@ function buildBaseGatesText(
   // 2026-10-29); a row saved before that has none, so it is compared with nothing.
   const gateCurrency = livePrice != null ? liveCurrency : analysis.priceCurrency ?? "";
   if (gatePrice == null || !hasFullTriple(baseResult)) return undefined;
-  const postCheck = checkValuationBridges(baseResult, analysis.mosPercent, gatePrice, gateCurrency, extract);
+  const postCheck = checkValuationBridges(baseResult, analysis.mosPercent, gatePrice, gateCurrency, extract, parseUpdateFacts(analysis.updateNotesMd));
   if (!postCheck) return undefined;
   const gatesText = formatGatesForPrompt(postCheck.gates);
   if (livePrice != null) return gatesText;

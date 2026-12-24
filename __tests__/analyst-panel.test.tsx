@@ -64,6 +64,13 @@ const skepticRow = (overrides: Record<string, unknown> = {}) => ({
 
 const bodyOf = (fetchMock: ReturnType<typeof vi.fn>, call: number) => JSON.parse((fetchMock.mock.calls[call][1] as RequestInit).body as string);
 
+/** The levers are asked of the valuation alone: no lens card lists their gates. */
+function expectNoDeclaredLeverGate() {
+  for (const key of ["groundingGateCostOfCapital", "groundingGateFixedInputs", "groundingGateLeverBasis", "groundingGateDcfRecompute"] as const) {
+    expect(screen.queryByText(en[key], { exact: false })).not.toBeInTheDocument();
+  }
+}
+
 const retryPhase = (phase: number) => en.lensRetryPhase.replace("{phase}", String(phase));
 const finalDone = () => sseOk([{ type: "stage", stage: "final" }, { type: "done" }]);
 
@@ -348,6 +355,7 @@ describe("AnalystPanel after a reload reads the FINAL JSON from *ResultJson", ()
     // Lenses declare no sensitivity grid nor dividend path: the blind gates leave both out.
     expect(screen.queryByText(en.groundingGateSensitivityCenter, { exact: false })).not.toBeInTheDocument();
     expect(screen.queryByText(en.groundingGateDividendCoverage, { exact: false })).not.toBeInTheDocument();
+    expectNoDeclaredLeverGate();
   });
 
   it("treats a stored blind commitment without a full triple as absent: no blind card, no crash", () => {
@@ -386,6 +394,7 @@ describe("AnalystPanel after a reload reads the FINAL JSON from *ResultJson", ()
     // name: the card never prints a code, so a code would be absent anyway).
     expect(screen.queryByText(en.groundingGateSensitivityCenter, { exact: false })).not.toBeInTheDocument();
     expect(screen.queryByText(en.groundingGateDividendCoverage, { exact: false })).not.toBeInTheDocument();
+    expectNoDeclaredLeverGate();
     expect(screen.getByText(en.valuationChecksPriceAtAnalysis)).toBeInTheDocument();
   });
 

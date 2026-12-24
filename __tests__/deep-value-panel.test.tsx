@@ -105,6 +105,23 @@ describe("DeepValuePanel — a run in four requests written by the server", () =
     expect(phaseItem("valuation")).toHaveAttribute("data-state", "running");
   });
 
+  it("never shows the facts block while it is still being written", async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        const text = 'Q3 results.\n\n```json\n{\n  "riskFree": { "value": 3.4';
+        for (const event of [stage("update"), { type: "text", text }]) c.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+      },
+    });
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, body, headers: new Headers(), json: async () => ({}) });
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+
+    const notes = await screen.findByTestId("report");
+    expect(notes.textContent).toContain("Q3 results.");
+    expect(notes.textContent).not.toContain("riskFree");
+  });
+
   it("chains the four phases and shows the saved row's report and a link to it, and no Save", async () => {
     mockWholeRun(fetchMock);
     render(panel());
@@ -117,6 +134,32 @@ describe("DeepValuePanel — a run in four requests written by the server", () =
     expect(screen.queryByText(/^Save/)).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(fetchMock.mock.calls[4][0]).toBe("/api/analyses/an1");
+  });
+
+  it("checks the finished run against the facts of its own notes", async () => {
+    const scenario = (fairValue: number) => ({ fairValue });
+    const costOfCapital = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9 };
+    const notes = 'Notes.\n\n```json\n{ "riskFree": { "value": 3.5 }, "beta": { "value": 1.4, "kind": "company" } }\n```';
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", notes))
+      .mockResolvedValueOnce(phaseOk("valuation"))
+      .mockResolvedValueOnce(phaseOk("report1", "# Part one"))
+      .mockResolvedValueOnce(phaseOk("report2", "# Part two"))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          200,
+          row({
+            runStatus: "done", runPhase: null, runStartedAt: null, reportMd: "# Report", updateNotesMd: notes, priceAtAnalysis: 10, priceCurrency: "USD",
+            resultJson: JSON.stringify({ method: "P/B", sector: "S", currency: "USD", bull: scenario(12), base: scenario(10), bear: scenario(8), assumptions: { wacc: 9 }, costOfCapital, contract: 2 }),
+          })
+        )
+      );
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+
+    const inputs = await screen.findByText(new RegExp(en.groundingGateFixedInputs));
+    // Without the notes it would read «no facts block in the web update» on every live run.
+    expect(inputs.closest("p")!.textContent).toContain("beta 1.00 vs 1.40");
   });
 
   it("sends the user's default effort once it arrives, with no floor lifting it", async () => {

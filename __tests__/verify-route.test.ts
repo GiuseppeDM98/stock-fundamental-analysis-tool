@@ -548,6 +548,22 @@ describe("POST /api/ai/deep-value/verify — effort, row and gates", () => {
     expect(prompt).not.toContain("NOT the current price");
   });
 
+  it("judges the base report's declared levers with the facts of the row's own notes", async () => {
+    const costOfCapital = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9 };
+    analysisFindFirst.mockResolvedValue(
+      analysisRow({
+        resultJson: JSON.stringify({ ...JSON.parse(BASE_RESULT_JSON), assumptions: { wacc: 9 }, costOfCapital, contract: 2 }),
+        updateNotesMd: 'Notes.\n\n```json\n{ "riskFree": { "value": 3.5 }, "beta": { "value": 1.4, "kind": "company" } }\n```',
+      })
+    );
+    reconcileTurn(["<!--critique-->Critique"]);
+    await events(await POST(reconcilePhase()));
+    const prompt = userPromptOf(0);
+    expect(analysisFindFirst.mock.calls[0][0].select).toMatchObject({ updateNotesMd: true });
+    expect(prompt).toContain("✓ cost_of_capital: Ke 3.50 + 1.00 × 5.50 + 0.00 = 9.00 (declared 9.00)");
+    expect(prompt).toContain("✗ fixed_inputs: premium 5.50 vs 5.50 (fixed) · risk-free 3.50 vs 3.50 · beta 1.00 vs 1.40");
+  });
+
   it("when the quote fails, checks the gates against the price at analysis in its own currency and says it is NOT the current price", async () => {
     vi.mocked(getQuote).mockRejectedValueOnce(new Error("429 Too Many Requests"));
     reconcileTurn(["<!--critique-->Critique"]);

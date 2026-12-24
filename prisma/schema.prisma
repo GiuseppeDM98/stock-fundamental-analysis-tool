@@ -103,7 +103,8 @@ model Analysis {
   // lib/analyses-select.ts) and NOT part of SavedAnalysis (see types/analysis.ts) — both
   // exclusions are deliberate, not oversights.
   groundingJson    String?
-  // Result persistence (2026-10): the sanitized final JSON block, so no surface has to
+  // Result persistence (2026-10): the sanitized final JSON block (and what the
+  // server adds to it: read it with readSavedResult), so no surface has to
   // re-parse reportMd, plus the run's own metadata as RESOLVED by the server (which model
   // produced the number — the client only asked).
   resultJson       String?
@@ -127,7 +128,8 @@ model Analysis {
   // The phase a staged Deep Value run has to run next ("update" | "valuation" | "report1" |
   // "report2"); null once done, and on rows written before the run had phases.
   runPhase         String?
-  // The web update's notes (Markdown, a source per fact), shown with the report.
+  // The web update's notes (Markdown, a source per fact, closed by a json block of four facts:
+  // lib/report/update-facts.ts), shown with the report.
   updateNotesMd    String?
   // Why the valuation chose its method and levers: what the report phase explains.
   valuationMemo    String?

@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
-import { parseDeepValueJson } from "@/lib/report/parse-deep-value-json";
+import { parseDeepValueJson, stripJsonBlock } from "@/lib/report/parse-deep-value-json";
+import { parseUpdateFacts } from "@/lib/report/update-facts";
 import type { AiRunEvent } from "@/types/ai-run";
 import type { DeepValuePhase } from "@/types/ai-run";
 import type { StoredDataset } from "@/types/dataset";
@@ -140,7 +141,61 @@ describe("runUpdatePhase", () => {
   });
 });
 
+describe("the facts block of the web update", () => {
+  const BLOCK = '```json\n{ "riskFree": { "value": 3.45, "asOf": "2026-11-02", "source": "https://example.com/btp" }, "beta": null }\n```';
+
+  it("is still read when the server appends its notes after it", async () => {
+    runStreamMock.mockImplementation(async (_c: unknown, _p: unknown, onText: (t: string) => void) => {
+      onText(`<!--notes-->## Results\n\n${BLOCK}`);
+      return { stopReason: "tool_use", hitIterationCap: true, servedBy: "claude-sonnet-5", text: "", messages: [] };
+    });
+    await runUpdatePhase(ctx("update"), channel().ch);
+    const notes = store.finishUpdatePhase.mock.calls[0][1] as string;
+    expect(notes).toContain("Partial update");
+    expect(notes.trimEnd().endsWith("```")).toBe(false);
+    expect(parseUpdateFacts(notes)?.riskFree?.value).toBe(3.45);
+  });
+
+  it("closes a block the round cap cut before appending its own line", async () => {
+    streams(['<!--notes-->## Results\n\n```json\n{ "riskFree": '], "tool_use", true);
+    await runUpdatePhase(ctx("update"), channel().ch);
+    const notes = store.finishUpdatePhase.mock.calls[0][1] as string;
+    expect(stripJsonBlock(notes)).toContain("Partial update");
+    expect(stripJsonBlock(notes)).not.toContain("riskFree");
+
+    // The same on a turn that ended by itself, before the line that names another model.
+    runStreamMock.mockImplementation(async (_c: unknown, _p: unknown, onText: (t: string) => void) => {
+      onText("<!--notes-->## Results\n\n```json");
+      return { stopReason: "end_turn", hitIterationCap: false, servedBy: "claude-sonnet-5", text: "", messages: [] };
+    });
+    await runUpdatePhase(ctx("update"), channel().ch);
+    const served = stripJsonBlock(store.finishUpdatePhase.mock.calls[1][1] as string);
+    expect(served).toContain("declined this request");
+    expect(served).not.toContain("```");
+  });
+
+  it("asks the update for figures on the dataset's own scale and currency", async () => {
+    streams(["<!--notes-->x"]);
+    await runUpdatePhase(ctx("update"), channel().ch);
+    expect((runStreamMock.mock.calls[0][1] as { system: string }).system).toContain("in millions of EUR>");
+  });
+
+  it("does not reach either half of the report as a block", async () => {
+    streams(["<!--report-->## 1. X"]);
+    await runReportPart(ctx("report1", { updateNotesMd: `## Results\n- Revenue 1000.\n\n${BLOCK}` }), channel().ch);
+    const content = (runStreamMock.mock.calls[0][1] as SentParams).messages[0].content;
+    expect(content).toContain("- Revenue 1000.");
+    expect(content).not.toContain('"riskFree"');
+  });
+});
+
 describe("runValuationPhase", () => {
+  it("stamps the contract on the result, whatever the model wrote", async () => {
+    streams(["```json\n" + JSON.stringify({ ...FULL_JSON, contract: 9 }) + "\n```"]);
+    await runValuationPhase(ctx("valuation"), channel().ch);
+    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(2);
+  });
+
   it("streams nothing and saves the memo without its fence", async () => {
     streams(["Rationale of the method.\n\n```json\n" + JSON.stringify(FULL_JSON) + "\n```"]);
     const { sent, ch } = channel();

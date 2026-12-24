@@ -1,0 +1,278 @@
+/**
+ * A comparison run: one real Deep Value run on a dataset exported from an earlier one, so that
+ * only the code (and the model's own variance) differs between the two.
+ *
+ *   npx tsx scripts/comparison-run.ts import <export.json>                    → the dataset's id
+ *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> [--lenses]     → the analysis's id
+ *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> --resume <analysisId> [--lenses]
+ *   npx tsx scripts/comparison-run.ts export <analysisId> <out.json>
+ *
+ * It only ever touches the isolated `file:` database (e2e/support/env.ts) and the server
+ * started by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` calls
+ * PAID models: it starts only with the owner's yes. The export goes outside the repository;
+ * this file holds no figure and no ticker.
+ *
+ * `run` leaves the durations of its requests in `.e2e/comparison-<analysisId>.json`, which
+ * `export` reads back. The tokens and searches of each request are in the server's log
+ * (`[tool-loop] round N usage`), one request at a time because this driver never sends two.
+ */
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { PrismaLibSql } from "@prisma/adapter-libsql";
+import { PrismaClient } from "../generated/prisma/client";
+import { E2E_BASE_URL, E2E_DB_URL, E2E_DIR, assertIsolatedDatabaseUrl } from "../e2e/support/env";
+import { E2E_PASSWORD, USER_A } from "../e2e/support/fixtures";
+import { parseStoredDataset } from "../lib/datasets/parse";
+import { buildDividendProjection } from "../lib/dividends/projection";
+import { checkReportStructure, checkValuationBridges } from "../lib/grounding/postcheck";
+import { consensusIntrinsicBase, consensusTriple } from "../lib/report/consensus";
+import { lensNextPhase } from "../lib/report/lens-progress";
+import { hasFullTriple, readSavedResult, stripJsonBlock } from "../lib/report/parse-deep-value-json";
+import { parseUpdateFacts } from "../lib/report/update-facts";
+import { readValuation } from "../lib/report/valuation-read";
+import { parseSseEvent } from "../lib/sse-reader";
+import { DEEP_VALUE_PHASES, LENS_PHASES, isDeepValuePhase, nextDeepValuePhase, type AiRunEvent, type DeepValuePhase } from "../types/ai-run";
+import { ANALYST_ANGLES, type SavedAnalysis } from "../types/analysis";
+
+type RequestRecord = { what: string; startedAt: string; wallMs: number; httpStatus: number; terminal: "done" | "error" | "cut" | "refused"; error?: string };
+
+function openDatabase(url: string, where: string): PrismaClient {
+  assertIsolatedDatabaseUrl(url, where);
+  return new PrismaClient({ adapter: new PrismaLibSql({ url }) });
+}
+
+const telemetryPath = (analysisId: string) => path.join(E2E_DIR, `comparison-${analysisId}.json`);
+
+/** Plants the `dataset` of an export as a row of fixture user A, dated now so that it is
+ *  neither stale nor confused with the original. @returns its id. */
+export async function importDataset(file: string, url: string = E2E_DB_URL): Promise<string> {
+  const db = openDatabase(url, "comparison-run import");
+  try {
+    const { dataset } = JSON.parse(fs.readFileSync(file, "utf8")) as { dataset?: Record<string, string | null> };
+    if (!dataset?.dataJson || !dataset.ticker || !dataset.origin) throw new Error(`${file}: no dataset to import`);
+    const createdAt = new Date();
+    const row = await db.financialDataset.create({
+      data: {
+        userId: USER_A.id,
+        ticker: dataset.ticker,
+        origin: dataset.origin,
+        currency: dataset.currency ?? null,
+        units: dataset.units ?? null,
+        coverageLabel: dataset.coverageLabel ?? null,
+        dataJson: dataset.dataJson,
+        blocksJson: dataset.blocksJson ?? null,
+        warningsJson: dataset.warningsJson ?? "[]",
+        researchJson: dataset.researchJson ?? null,
+        createdAt,
+      },
+    });
+    // A row the app could not read would surface only as «dataset not found», after the login.
+    if (!parseStoredDataset(row)) throw new Error(`${file}: the dataset does not validate against today's schema`);
+    return row.id;
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+type HttpResult = { status: number; headers: http.IncomingHttpHeaders; body: string };
+
+/** One request with node:http: Node's fetch gives up after 300 s without response headers,
+ *  and a phase may be longer than that when a model is slow. A connection lost half-way
+ *  resolves with what had arrived (the stage event names the paid run); one that never
+ *  answered rejects. */
+function request(method: string, route: string, headers: Record<string, string>, body?: string): Promise<HttpResult> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(`${E2E_BASE_URL}${route}`, { method, headers: { ...headers, ...(body ? { "Content-Length": String(Buffer.byteLength(body)) } : {}) } }, (res) => {
+      const chunks: Buffer[] = [];
+      const settle = () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") });
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", settle);
+      res.on("error", settle);
+    });
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+/** Signs in as user A over HTTP. The sessions the suite saves are signed with its own secret,
+ *  which a server started by hand refuses. @returns the cookie header. */
+async function signIn(): Promise<string> {
+  const jar = new Map<string, string>();
+  const keep = (res: HttpResult) => {
+    for (const cookie of res.headers["set-cookie"] ?? []) {
+      const [pair] = cookie.split(";");
+      jar.set(pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1));
+    }
+  };
+  const header = () => [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+  const csrf = await request("GET", "/api/auth/csrf", {});
+  keep(csrf);
+  const form = new URLSearchParams({ csrfToken: (JSON.parse(csrf.body) as { csrfToken: string }).csrfToken, email: USER_A.email, password: E2E_PASSWORD, json: "true" });
+  keep(await request("POST", "/api/auth/callback/credentials", { Cookie: header(), "Content-Type": "application/x-www-form-urlencoded" }, form.toString()));
+  const session = JSON.parse((await request("GET", "/api/auth/session", { Cookie: header() })).body) as { user?: { id?: string } } | null;
+  // The id proves the server reads the isolated database: fixture user A exists nowhere else.
+  if (session?.user?.id !== USER_A.id) throw new Error("sign-in as fixture user A failed: is the isolated server on this database?");
+  return header();
+}
+
+type PhaseEnd = { record: RequestRecord; events: AiRunEvent[] };
+
+/** One staged request, read to its terminal event. */
+async function runPhase(cookie: string, route: string, what: string, body: Record<string, unknown>): Promise<PhaseEnd> {
+  const startedAt = new Date();
+  // A server gone before it answered is a record too («refused», status 0): the run it
+  // belongs to can be resumed.
+  const lost = (error: Error): HttpResult => ({ status: 0, headers: {}, body: error.message });
+  const res = await request("POST", route, { Cookie: cookie, "Content-Type": "application/json" }, JSON.stringify(body)).catch(lost);
+  const wallMs = Date.now() - startedAt.getTime();
+  const base = { what, startedAt: startedAt.toISOString(), wallMs, httpStatus: res.status };
+  if (res.status !== 200) return { record: { ...base, terminal: "refused", error: res.body.slice(0, 300) }, events: [] };
+  // The tail after the last blank line is the half-written event of a cut stream.
+  const events = res.body
+    .split("\n\n")
+    .slice(0, -1)
+    .map((raw) => parseSseEvent<AiRunEvent>(raw))
+    .filter((event): event is AiRunEvent => event != null);
+  const last = events.at(-1);
+  const terminal = last?.type === "done" || last?.type === "error" ? last.type : "cut";
+  return { record: { ...base, terminal, ...(last?.type === "error" ? { error: last.error } : {}) }, events };
+}
+
+/** The analysis as the server left it: whether its report is finished, and the phase each
+ *  lens stands at, so that nothing already paid for is asked again (within
+ *  the hour of the run: later the server starts an unfinished report over, with a new quote). */
+async function readRow(analysisId: string): Promise<SavedAnalysis> {
+  const db = openDatabase(E2E_DB_URL, "comparison-run run");
+  try {
+    const row = await db.analysis.findUnique({ where: { id: analysisId } });
+    if (!row) throw new Error(`analysis ${analysisId} not found`);
+    return row as unknown as SavedAnalysis;
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+/** The whole chain of a run, one request at a time; stops at the first phase that is not done,
+ *  naming the command that resumes it. @returns the analysis's id. */
+export async function runComparison(ticker: string, datasetId: string, { lenses = false, resume }: { lenses?: boolean; resume?: string } = {}): Promise<string> {
+  assertIsolatedDatabaseUrl(E2E_DB_URL, "comparison-run run");
+  const cookie = await signIn();
+  let analysisId = resume ?? null;
+  const records: RequestRecord[] = resume && fs.existsSync(telemetryPath(resume)) ? (JSON.parse(fs.readFileSync(telemetryPath(resume), "utf8")) as RequestRecord[]) : [];
+  const note = ({ record }: PhaseEnd) => {
+    records.push(record);
+    if (analysisId) fs.writeFileSync(telemetryPath(analysisId), JSON.stringify(records, null, 2));
+    console.log(`${record.what}: ${record.terminal} in ${Math.round(record.wallMs / 1000)} s${record.error ? ` — ${record.error}` : ""}`);
+    if (record.terminal !== "done") throw new Error(`stopped at ${record.what}${analysisId ? `; resume with --resume ${analysisId}${lenses ? " --lenses" : ""}` : ""}`);
+  };
+
+  let phase: DeepValuePhase | null = resume ? null : DEEP_VALUE_PHASES[0];
+  let body: Record<string, unknown> = resume ? { analysisId: resume } : { ticker, datasetId, language: "Italiano", mosPercent: 25 };
+  let reportDone = resume != null && (await readRow(resume)).runStatus === "done";
+  while (!reportDone) {
+    const end = await runPhase(cookie, "/api/ai/deep-value", phase ?? "resume", body);
+    const opened = end.events[0]?.type === "stage" ? end.events[0] : null;
+    analysisId ??= opened?.analysisId ?? null;
+    // A resume runs the phase the row stands at: the stage event names it.
+    if (opened && isDeepValuePhase(opened.stage)) phase = opened.stage;
+    end.record.what = phase ?? end.record.what;
+    note(end);
+    phase = phase && nextDeepValuePhase(phase);
+    body = { analysisId, phase };
+    reportDone = phase === null;
+  }
+
+  if (lenses) {
+    const row = await readRow(analysisId!);
+    for (const angle of ANALYST_ANGLES) {
+      const from = lensNextPhase(row, angle);
+      for (const lensPhase of from ? LENS_PHASES.slice(LENS_PHASES.indexOf(from)) : []) {
+        note(await runPhase(cookie, "/api/ai/deep-value/verify", `${angle} ${lensPhase}`, { ticker, analysisId, angle, language: "Italiano", phase: lensPhase }));
+      }
+    }
+  }
+  return analysisId!;
+}
+
+/** Writes an analysis with its dataset, the durations of its requests and what the app reads
+ *  from it (`derived`: gates, verdict, scenarios, recomputed with the app's own functions, at
+ *  the price the run was valued at). The keys are those of the earlier exports. */
+export async function exportAnalysis(analysisId: string, outFile: string, url: string = E2E_DB_URL): Promise<void> {
+  const db = openDatabase(url, "comparison-run export");
+  try {
+    const analysis = await db.analysis.findUnique({ where: { id: analysisId } });
+    if (!analysis) throw new Error(`analysis ${analysisId} not found`);
+    const dataset = analysis.datasetId ? await db.financialDataset.findUnique({ where: { id: analysis.datasetId } }) : null;
+    const stored = dataset ? parseStoredDataset(dataset) : null;
+    const result = readSavedResult(analysis.resultJson);
+    const price = analysis.priceAtAnalysis;
+    const currency = analysis.priceCurrency ?? "";
+    const saved = { ...analysis, createdAt: analysis.createdAt.toISOString(), runStartedAt: analysis.runStartedAt?.toISOString() ?? null } as unknown as SavedAnalysis;
+    const read = readValuation(saved, price == null ? null : { price, currency });
+    const extract = stored?.dataset ?? null;
+    const postCheck =
+      hasFullTriple(result) && price != null ? checkValuationBridges(result, analysis.mosPercent, price, currency, extract, parseUpdateFacts(analysis.updateNotesMd)) : null;
+    const derived = {
+      mosPercent: analysis.mosPercent,
+      price,
+      priceCurrency: analysis.priceCurrency,
+      verdict: read?.verdict ?? null,
+      storedBuyTargets: { bull: analysis.fairValueBull, base: analysis.fairValueBase, bear: analysis.fairValueBear },
+      storedIntrinsic: read?.intrinsic ?? null,
+      result,
+      gates: postCheck ? [...postCheck.gates, checkReportStructure(stripJsonBlock(analysis.reportMd))] : [],
+      scenarios: postCheck?.scenarios ?? [],
+      expectedValue: postCheck?.expectedValue ?? null,
+      marketImplied: postCheck?.marketImplied ?? null,
+      priceAnchoringFlag: postCheck?.priceAnchoringFlag ?? false,
+      crossCheckBridge: postCheck?.crossCheckBridge ?? null,
+      basis: postCheck?.basis ?? null,
+      updateFacts: parseUpdateFacts(analysis.updateNotesMd),
+      dividends: hasFullTriple(result) && extract ? buildDividendProjection(result, extract.financials, price) : null,
+      consensusBuyTarget: consensusTriple(saved),
+      consensusIntrinsicBase: consensusIntrinsicBase(saved),
+      datasetWarnings: stored?.warnings ?? [],
+      datasetResearch: stored?.research ?? null,
+      datasetParsed: stored != null,
+    };
+    const requests = fs.existsSync(telemetryPath(analysisId)) ? (JSON.parse(fs.readFileSync(telemetryPath(analysisId), "utf8")) as RequestRecord[]) : [];
+    const file = {
+      exportedAt: new Date().toISOString(),
+      note: `Comparison run on dataset ${analysis.datasetId}, isolated database, fixture user A, MoS ${analysis.mosPercent}, ${analysis.reportLanguage}. Run status: ${analysis.runStatus}.`,
+      ticker: analysis.ticker,
+      run: 1,
+      analysis,
+      dataset,
+      telemetry: { requests, outcome: analysis.runStatus },
+      derived,
+    };
+    fs.writeFileSync(outFile, JSON.stringify(file, null, 2));
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | export <analysisId> <out.json>";
+
+async function main(argv: string[]): Promise<void> {
+  const lenses = argv.includes("--lenses");
+  const resumeAt = argv.indexOf("--resume");
+  const resume = resumeAt === -1 ? undefined : argv[resumeAt + 1];
+  const [command, first, second] = argv.filter((arg, i) => !arg.startsWith("--") && !(resumeAt !== -1 && i === resumeAt + 1));
+  if (command === "import" && first) return console.log(await importDataset(first));
+  if (command === "run" && first && second && (resumeAt === -1 || resume)) return console.log(await runComparison(first, second, { lenses, resume }));
+  if (command === "export" && first && second) {
+    await exportAnalysis(first, second);
+    return console.log(`written ${second}`);
+  }
+  throw new Error(USAGE);
+}
+
+// CLI entry point: tsx runs this file as CommonJS, so this tells a direct run from an import.
+if (require.main === module) {
+  main(process.argv.slice(2)).catch((err) => {
+    console.error("[comparison-run]", err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

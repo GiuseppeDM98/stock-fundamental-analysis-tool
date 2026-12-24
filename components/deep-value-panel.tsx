@@ -25,7 +25,7 @@ import {
   stripJsonBlock,
   stripTrailingOpenJsonFence,
   hasFullTriple,
-  sanitizeDeepValueResult,
+  readSavedResult,
   type ParsedAnalystResult,
 } from "@/lib/report/parse-deep-value-json";
 import { toWatchlistMosFraction } from "@/lib/watchlist-mos";
@@ -60,14 +60,7 @@ type Props = {
 
 /** The valuation a finished row holds: its result column, else its report's last fence. */
 function resultOfRow(row: SavedAnalysis): ParsedAnalystResult | null {
-  if (row.resultJson) {
-    try {
-      return sanitizeDeepValueResult(JSON.parse(row.resultJson));
-    } catch {
-      // Fall through to the report.
-    }
-  }
-  return parseDeepValueJson(row.reportMd);
+  return readSavedResult(row.resultJson) ?? parseDeepValueJson(row.reportMd);
 }
 
 // The mark of each phase state in the list; the running one shows its seconds instead.
@@ -396,11 +389,12 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
       )}
 
       {/* The web update's notes, once that phase has written them. */}
-      {notes && (view !== "running" || runningPhase !== "update") && <WebUpdateCard notesMd={notes} />}
+      {notes && (view !== "running" || runningPhase !== "update") && <WebUpdateCard notesMd={notes} datasetMeta={runInputs?.dataset?.extract.meta} />}
       {notes && view === "running" && runningPhase === "update" && (
-        <div className="rounded-xl border border-slate-700/60 bg-slate-900/50 p-5">
+        <div className="print-report rounded-xl border border-slate-700/60 bg-slate-900/50 p-5">
           <span className="mb-2 inline-block h-3 w-1.5 animate-pulse bg-violet-400" />
-          <ReportBody markdown={stripJsonBlock(notes)} />
+          {/* The notes end with a json block of facts, still open until the last chunk. */}
+          <ReportBody markdown={stripTrailingOpenJsonFence(stripJsonBlock(notes))} />
         </div>
       )}
 
@@ -449,6 +443,7 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
           currency={runCurrency ?? ""}
           priceSource="analysis"
           reportMd={stripJsonBlock(report)}
+          updateNotesMd={notes}
         />
       )}
 
@@ -461,7 +456,7 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
 
       {/* Raw report — shown while generating (and when stopped), before the shell takes over. */}
       {report && !(view === "done" && hasFullTriple(result)) && (
-        <div className="rounded-xl border border-slate-700/60 bg-slate-900/50 p-5">
+        <div className="print-report rounded-xl border border-slate-700/60 bg-slate-900/50 p-5">
           {isStreaming && <span className="mb-2 inline-block h-3 w-1.5 animate-pulse bg-violet-400" />}
           <ReportBody markdown={markdownContent} />
         </div>

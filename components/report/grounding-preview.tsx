@@ -13,7 +13,8 @@ import type { FiscalYearMultiples, GroundingMeta } from "@/types/grounding";
 import { BasisReconciliationLine } from "@/components/report/basis-reconciliation-line";
 import { DatasetTables } from "@/components/report/dataset-tables";
 
-const UNIT_KEY: Record<NonNullable<GroundingMeta["units"]>, keyof Translations> = {
+/** The dataset's scale in words, shared with the web update's facts. */
+export const UNIT_KEY: Record<NonNullable<GroundingMeta["units"]>, keyof Translations> = {
   billions: "groundingUnitBillions",
   millions: "groundingUnitMillions",
   thousands: "groundingUnitThousands",

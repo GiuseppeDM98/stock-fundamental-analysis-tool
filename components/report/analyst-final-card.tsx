@@ -25,7 +25,7 @@ export default function AnalystFinalCard({ final, gates, revisions, priceSource 
 
   return (
     <div className="mt-3 rounded-lg border border-slate-700/60 bg-slate-950/40 p-3 print:break-inside-avoid">
-      <h5 className="text-xs font-semibold text-violet-300">{t("analystFinalCardTitle")}</h5>
+      <h5 className="text-xs font-semibold text-violet-300 print:text-violet-700">{t("analystFinalCardTitle")}</h5>
 
       {killPrice != null && (
         <p className="mt-2 text-[11px] text-slate-400">

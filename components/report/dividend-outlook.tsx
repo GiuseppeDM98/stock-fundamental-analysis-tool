@@ -103,7 +103,7 @@ export function DividendOutlook({ result, extract, price, position }: Props) {
 
   return (
     <section
-      className="space-y-4 rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 print:break-inside-avoid print:border-slate-300 print:bg-white"
+      className="print-report space-y-4 rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 print:break-inside-avoid print:border-slate-300 print:bg-white"
       data-testid="dividend-outlook"
     >
       <div>

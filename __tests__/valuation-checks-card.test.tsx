@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement } from "react";
 import { render, screen } from "@testing-library/react";
 
-import { ValuationChecksCard } from "@/components/report/valuation-checks-card";
+import { GATE_LABEL_KEY, ValuationChecksCard } from "@/components/report/valuation-checks-card";
 import { translations } from "@/lib/i18n/translations";
 import type { DeepValueResult, Scenario } from "@/components/report/types";
 import type { GroundedFinancials } from "@/types/grounding";
@@ -11,6 +11,12 @@ import { makeExtract, makeFinancialsRow, makeMeta, makeMultiplesRow } from "./gr
 // Lets one test force the post-check to throw, standing in for any unforeseen shape of
 // unvalidated model output, without depending on which inputs the real gates guard.
 const postcheckControl = vi.hoisted(() => ({ shouldThrow: false }));
+// The setup file mocks the language as English; one test reads the card in Italian.
+const languageControl = vi.hoisted(() => ({ language: "en" as "en" | "it" }));
+vi.mock("@/context/language-context", async () => {
+  const { translations: all } = await import("@/lib/i18n/translations");
+  return { useLanguage: () => ({ language: languageControl.language, t: (key: keyof typeof all.en) => all[languageControl.language][key], locale: "en-US" }) };
+});
 vi.mock("@/lib/grounding/postcheck", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/grounding/postcheck")>();
   return {
@@ -65,6 +71,7 @@ function renderCard(
     extract?: GroundedFinancials | null;
     priceSource?: "live" | "analysis";
     reportMd?: string;
+    updateNotesMd?: string;
   } = {}
 ) {
   return render(
@@ -76,6 +83,7 @@ function renderCard(
       currency: overrides.currency ?? "EUR",
       priceSource: overrides.priceSource ?? "live",
       reportMd: overrides.reportMd,
+      updateNotesMd: overrides.updateNotesMd,
     })
   );
 }
@@ -86,6 +94,7 @@ const PRICE_AT_3_5X = (3.5 * DRIVER - NET_DEBT - MINORITIES) / SHARES;
 describe("ValuationChecksCard", () => {
   beforeEach(() => {
     postcheckControl.shouldThrow = false;
+    languageControl.language = "en";
   });
 
   it("shows the market-implied percentile and the explicit base-vs-market gap", () => {
@@ -199,6 +208,41 @@ describe("ValuationChecksCard", () => {
 
     expect(screen.getByText("No dataset: basis, market-implied and net-debt gates unavailable")).toBeInTheDocument();
     expect(screen.queryByText("Basis reconciliation")).not.toBeInTheDocument();
+  });
+
+  it("draws a failed cost of capital in red and a failed fixed input in amber, from the notes' facts", () => {
+    const costOfCapital = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 8, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 8 };
+    renderCard({
+      result: { ...RESULT, contract: 2, costOfCapital },
+      updateNotesMd: '```json\n{ "beta": { "value": 1.4, "kind": "company" } }\n```',
+    });
+    const cost = screen.getByText(new RegExp(`✗ ${translations.en.groundingGateCostOfCapital}`));
+    expect(cost).toHaveClass("text-danger");
+    const inputs = screen.getByText(new RegExp(`✗ ${translations.en.groundingGateFixedInputs}`));
+    expect(inputs).toHaveClass("text-warning");
+    expect(inputs.closest("p")!.textContent).toContain("beta 1.00 vs 1.40");
+    expect(screen.getByText(new RegExp(`✗ ${translations.en.groundingGateLeverBasis}`))).toHaveClass("text-danger");
+    expect(screen.getByText(new RegExp(`— ${translations.en.groundingGateDcfRecompute}`))).toHaveClass("text-muted");
+  });
+
+  it("draws a DCF with no declared flows in red", () => {
+    renderCard({ result: { ...RESULT, method: "DCF", contract: 2 } });
+    expect(screen.getByText(new RegExp(`✗ ${translations.en.groundingGateDcfRecompute}`))).toHaveClass("text-danger");
+  });
+
+  it("names the four declared levers in Italian", () => {
+    languageControl.language = "it";
+    renderCard();
+    for (const name of ["Costo del capitale: il conto torna", "Dati fissati dall'aggiornamento web rispettati", "Origine del multiplo verificata", "DCF rifatto dai suoi flussi"]) {
+      expect(screen.getByText(name, { exact: false })).toBeInTheDocument();
+    }
+  });
+
+  it("shows twenty gates on a report", () => {
+    const { container } = renderCard({ reportMd: "## 1. Summary" });
+    const rows = [...container.querySelectorAll("p")].filter((p) => /^[✓✗—] /.test(p.textContent ?? "") && p.className.startsWith("text-sm"));
+    const names = Object.values(GATE_LABEL_KEY).map((key) => translations.en[key]);
+    expect(rows.filter((p) => names.some((name) => p.textContent!.includes(name)))).toHaveLength(20);
   });
 
   it("names the price the gates were checked against", () => {

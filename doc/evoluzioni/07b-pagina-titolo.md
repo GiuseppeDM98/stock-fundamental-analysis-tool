@@ -37,10 +37,10 @@
 export type StockPageData = {
   ticker: string;
   companyName: string;
-  analyses: SavedAnalysis[];                       // newest first, ANALYSIS_SUMMARY_SELECT (its ten text blobs come back undefined)
+  analyses: SavedAnalysis[];                       // newest first, ANALYSIS_SUMMARY_SELECT (its eleven text blobs come back undefined)
   latestDataset: { id: string; dataset: FinancialDataset; createdAt: string; ebitdaDerivedYears: number[] } | null;   // blocks/warnings stripped; ebitdaDerivedYears from the stored ebitda_derived warning (D-104)
   analysisExtract: GroundedFinancials | null;      // readAnalysisExtract(latest analysis with values)
-  latestAnalysisResult: DeepValueResult | null;    // resultJson sanitized (try/catch) or parseDeepValueJson(reportMd) of the latest analysis with values, then hasFullTriple
+  latestAnalysisResult: DeepValueResult | null;    // readSavedResult(resultJson) (keeps the server's `contract`, never throws) or parseDeepValueJson(reportMd) of the latest analysis with values, then hasFullTriple
   positions: Position[];                           // open AND closed lots
   watchlistItem: { mosPercent: number } | null;
   earnings: TickerSummaryInput["earnings"];

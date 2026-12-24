@@ -12,7 +12,7 @@ import type { SavedAnalysis } from "@/types/analysis";
 import {
   hasFullTriple,
   parseDeepValueJson,
-  sanitizeDeepValueResult,
+  readSavedResult,
   stripJsonBlock,
   type ParsedAnalystResult,
 } from "@/lib/report/parse-deep-value-json";
@@ -86,12 +86,7 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
   // The valuation summary (badges + cards + recap): the sanitized result column when the
   // save stored one, else the report's own JSON block (its last fence, which is also the
   // only one of a report saved before the column existed) — one parser for every surface.
-  let result: ParsedAnalystResult | null = null;
-  try {
-    result = analysis.resultJson ? sanitizeDeepValueResult(JSON.parse(analysis.resultJson)) : parseDeepValueJson(analysis.reportMd);
-  } catch {
-    result = null;
-  }
+  const result: ParsedAnalystResult | null = analysis.resultJson ? readSavedResult(analysis.resultJson) : parseDeepValueJson(analysis.reportMd);
   const valuationMeta = hasFullTriple(result) ? result : null;
   // The analysis's dataset (or, saved before the dataset table, its groundingJson); null for
   // an analysis saved without one and for a stored extract that no longer validates. The

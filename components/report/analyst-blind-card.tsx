@@ -72,7 +72,7 @@ export default function AnalystBlindCard({
 
   return (
     <div className="mt-3 rounded-lg border border-slate-700/60 bg-slate-950/40 p-3">
-      <h5 className="text-xs font-semibold text-violet-300">{t("analystBlindCardTitle")}</h5>
+      <h5 className="text-xs font-semibold text-violet-300 print:text-violet-700">{t("analystBlindCardTitle")}</h5>
       <p className="mt-1 text-[11px] text-slate-500">{t("analystBlindCardHint")}</p>
 
       <table className="rtable mt-2 w-full text-xs">
@@ -105,7 +105,7 @@ export default function AnalystBlindCard({
                 </td>
                 <td
                   data-label={t("analystBlindDrift")}
-                  className={`py-1 text-right tabular-nums ${driftIsWide ? "text-amber-300" : "text-slate-500"}`}
+                  className={`py-1 text-right tabular-nums ${driftIsWide ? "text-amber-300 print:text-amber-700" : "text-slate-500"}`}
                 >
                   {drift != null ? `${drift >= 0 ? "+" : ""}${(drift * 100).toFixed(1)}%` : "—"}
                 </td>
@@ -153,7 +153,7 @@ export function RevisionList({ revisions }: { revisions: Revision[] }) {
     <div className="mt-2 space-y-1">
       <p className="text-[11px] font-medium text-slate-400">{t("analystBlindRevisions")}</p>
       {revisions.length === 0 ? (
-        <p className="text-[11px] text-emerald-400/80">{t("analystBlindNoRevisions")}</p>
+        <p className="text-[11px] text-emerald-400/80 print:text-emerald-700">{t("analystBlindNoRevisions")}</p>
       ) : (
         revisions.map((r, i) => (
           <p key={i} className="text-[11px] text-slate-400">
@@ -167,7 +167,7 @@ export function RevisionList({ revisions }: { revisions: Revision[] }) {
 
 export function GateLine({ gate, prefix }: { gate: Gate; prefix?: string }) {
   const { t } = useLanguage();
-  const tone = gate.status === "fail" ? "text-red-300" : gate.status === "pass" ? "text-slate-400" : "text-slate-600";
+  const tone = gate.status === "fail" ? "text-red-300 print:text-red-700" : gate.status === "pass" ? "text-slate-400" : "text-slate-600";
   const mark = gate.status === "pass" ? "✓" : gate.status === "fail" ? "✗" : "—";
   return (
     <p className={`text-[11px] ${tone}`}>

@@ -60,7 +60,8 @@ export type SavedAnalysis = {
   qualityBlindJson?: string | null;
   // The base report's final JSON block, sanitized by the server when the run ends
   // (JSON.stringify'd ParsedAnalystResult). Null for reports saved before 2026-10 or
-  // whose block lacked a full bull/base/bear triple: those parse reportMd instead.
+  // whose block lacked a full bull/base/bear triple: those parse reportMd instead. It also
+  // carries what the server itself writes (`contract`): read it with readSavedResult.
   resultJson?: string | null;
   // The run's metadata. currency/sector come from the model's block (validated and
   // trimmed by the server); aiModel/aiEffort/aiThinking are the settings the SERVER
@@ -89,7 +90,8 @@ export type SavedAnalysis = {
   runError?: string | null;
   // The phase a staged Deep Value run has to run next; null once done and on older rows.
   runPhase?: DeepValuePhase | null;
-  // The web update's notes, shown above the report. valuationMemo (the valuation's
+  // The web update's notes, shown above the report; since 2026-12-24 they close with a json
+  // block of facts (lib/report/update-facts.ts). valuationMemo (the valuation's
   // rationale, read only by the report phase) is deliberately not a field here.
   updateNotesMd?: string | null;
   // The currency of the quote priceAtAnalysis came from; null on rows saved before it.

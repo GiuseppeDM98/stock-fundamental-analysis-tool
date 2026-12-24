@@ -15,6 +15,7 @@ import { getAiClient, buildThinkingParam, buildEffortConfig, buildWebSearchTools
 import { runStreamWithToolLoop, buildPromptCacheParam } from "@/lib/ai/tool-loop";
 import { createStreamGate } from "@/lib/ai/stream-gate";
 import { fallbackNote } from "@/lib/ai/fallback";
+import { VALUATION_CONTRACT } from "@/lib/ai/valuation-constants";
 import { classifyRunEnd, classifyValuationEnd } from "@/lib/ai/run-outcome";
 import { runErrorMessage } from "@/lib/ai/error-status";
 import { updatePhaseSettings } from "@/lib/ai/ai-preferences";
@@ -35,6 +36,7 @@ import {
   hasFullTriple,
   parseDeepValueJson,
   stripJsonBlock,
+  stripTrailingOpenJsonFence,
   withResultFence,
 } from "@/lib/report/parse-deep-value-json";
 import {
@@ -45,6 +47,7 @@ import {
   VALUATION_MEMO_MAX_CHARS,
   type ClaimedPhase,
 } from "@/lib/analyses-store";
+import { parseUpdateFacts, stripUpdateFacts } from "@/lib/report/update-facts";
 import { AnalysisRunGone } from "@/lib/analysis-run-errors";
 import { callSiteDefaultEffort, capEffort, type AiEffort, type AiSettings } from "@/types/ai-settings";
 import type { DeepValuePhase } from "@/types/ai-run";
@@ -147,9 +150,10 @@ export async function runUpdatePhase(ctx: PhaseContext, ch: Channel): Promise<st
     getAiClient(settings.model),
     {
       ...modelBase(settings),
-      // Notes under 600 words plus the reasoning between searches: a ceiling, not a target.
+      // Notes under 600 words, the facts block and the reasoning between searches: a ceiling,
+      // not a target.
       max_tokens: 16000,
-      system: buildUpdateSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate }),
+      system: buildUpdateSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate, units: meta.units, reportingCurrency: meta.reportingCurrency }),
       // On DeepSeek the search is the client's tool and has no cap of its own: the rounds bind.
       tools: buildWebSearchTools(settings.model, { maxUses: UPDATE_MAX_SEARCHES }),
       messages: [
@@ -180,6 +184,8 @@ export async function runUpdatePhase(ctx: PhaseContext, ch: Channel): Promise<st
   // Notes cut by the round cap are still notes: the valuation reads what they hold, and the
   // line tells it (and the reader) that they may be incomplete.
   const italian = isItalian(ctx.language);
+  // A facts block left open is closed first, or the lines below would sit inside it.
+  if (stripTrailingOpenJsonFence(out.text()) !== out.text()) out.append("\n\n```");
   if (turn.hitIterationCap) {
     out.append(
       italian
@@ -203,7 +209,7 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
     getAiClient(settings.model),
     {
       ...modelBase(settings),
-      // A rationale under 400 words and a JSON of about 3k tokens, plus the reasoning.
+      // A rationale under 400 words and a JSON of about 3.5k tokens, plus the reasoning.
       max_tokens: 32000,
       system: buildValuationSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate, mosPercent: claimed.mosPercent, grounding: ctx.grounding }),
       messages: [
@@ -217,6 +223,7 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
             mosPercent: claimed.mosPercent,
             grounding: ctx.grounding,
             updateNotes: claimed.updateNotesMd,
+            facts: parseUpdateFacts(claimed.updateNotesMd),
           }),
         },
       ],
@@ -239,7 +246,9 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
   // numbers are the contract); a long one is cut, since both report requests carry it.
   const memo = stripJsonBlock(turn.text).trim();
   if (memo.length > VALUATION_MEMO_MAX_CHARS) console.warn("[deep-value] memo truncated", memo.length);
-  if ((await finishValuationPhase(claimed, { result, memo })) === 0) return sendGone(ctx, ch);
+  // The one place the contract is stamped: from here on a missing declaration is a failed
+  // check, not an analysis saved before the checks existed.
+  if ((await finishValuationPhase(claimed, { result: { ...result, contract: VALUATION_CONTRACT }, memo })) === 0) return sendGone(ctx, ch);
   ch.send({ type: "done", analysisId: claimed.id });
   return turn.stopReason ?? "unknown";
 }
@@ -262,7 +271,9 @@ export async function runReportPart(ctx: PhaseContext, ch: Channel): Promise<str
     currentDate: ctx.currentDate,
     mosPercent: claimed.mosPercent,
     grounding: ctx.grounding,
-    updateNotes: claimed.updateNotesMd ?? "",
+    // Without the facts block: the rate and the beta are in the fixed valuation, and the prose
+    // of the notes keeps every fact with its date and source.
+    updateNotes: stripUpdateFacts(claimed.updateNotesMd ?? ""),
     resultJson: claimed.resultJson,
     memo: claimed.valuationMemo ?? "",
   });
