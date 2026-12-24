@@ -320,6 +320,19 @@ describe("POST /api/ai/deep-value — a Retry and the quote", () => {
     expect(store.setRunPrice).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), 10, "EUR");
   });
 
+  it("a restart on a ticker with no quote fails the run and answers 400 with the quote's own message", async () => {
+    store.claimRunPhase.mockResolvedValue(claimed("update", { restarted: true, priceAtAnalysis: null, priceCurrency: null, updateNotesMd: null, resultJson: null }));
+    getQuoteMock.mockRejectedValueOnce(new Error("No price available on Yahoo Finance for this ticker."));
+    const res = await POST(post({ analysisId: "an1" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "No price available on Yahoo Finance for this ticker." });
+    // The row is closed, never left running, and no price is written on it.
+    // The row keeps the generic sentence, not Yahoo's.
+    expect(store.failAnalysisRun).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), "The run stopped because of an error. Retry.");
+    expect(store.setRunPrice).not.toHaveBeenCalled();
+    expect(runStreamMock).not.toHaveBeenCalled();
+  });
+
   it("a resume from update on a row without a price takes a quote", async () => {
     store.claimRunPhase.mockResolvedValue(claimed("update", { priceAtAnalysis: null, priceCurrency: null, updateNotesMd: null }));
     streams(["<!--notes-->x"]);

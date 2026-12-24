@@ -16,11 +16,10 @@ import { ANALYST_ANGLES, type SavedAnalysis, type AnalystAngle } from "@/types/a
 import type { Position } from "@/types/portfolio";
 import { useLanguage } from "@/context/language-context";
 import { ValuationRuler, ComparisonTable } from "@/components/report/valuation-ruler";
-import { getVerdict, VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
-import { getSignalStrength } from "@/lib/report/signal";
+import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
 import { presentAnalysts, consensusTriple } from "@/lib/report/consensus";
-import { latestAnalysisWithValues, verdictBasis, comparablePrice, currencyMismatch } from "@/lib/report/latest-analysis";
+import { readLatestValuation } from "@/lib/report/valuation-read";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { computeEvolutionChain, type Evolution, type SourceDelta } from "@/lib/report/evolution";
 import { EarningsBadge } from "@/components/earnings-badge";
@@ -301,7 +300,7 @@ function TickerGroup({
   analyses: SavedAnalysis[];
   currentPrice?: number;
   // The live quote's currency: the verdict weighs the price only against an analysis in
-  // the same currency (comparablePrice).
+  // the same currency (readValuation).
   quoteCurrency?: string;
   earnings?: EarningsEstimate;
   refreshingEarnings: boolean;
@@ -323,12 +322,12 @@ function TickerGroup({
 
   // The newest save drives the header, the link, the history, the earnings nudge and the
   // sorts; the valuation (ruler, verdict, marks, table, weak signal, percentage) comes from
-  // the newest save WITH fair values — the same rule as the watchlist, the digest and the
-  // portfolio exit signal (lib/report/latest-analysis.ts).
+  // one read of the newest save WITH fair values against the quote — the same read as the
+  // watchlist, the digest and the portfolio exit signal (lib/report/valuation-read.ts).
   const latest = analyses[0];
   const older = analyses.slice(1);
-  const valued = latestAnalysisWithValues(analyses);
-  const basis = valued && verdictBasis(valued);
+  const read = readLatestValuation(analyses, { price: currentPrice, currency: quoteCurrency });
+  const valued = read?.analysis ?? null;
   const mos = (valued?.mosPercent ?? 0) / 100;
 
   // Nudge to re-run when a fresh quarter has likely been reported since the latest save.
@@ -349,48 +348,34 @@ function TickerGroup({
   const presentAn = valued ? presentAnalysts(valued) : [];
   const consensusT = valued ? consensusTriple(valued) : null;
   const hasSnapshot = latest.priceAtAnalysis != null && currentPrice != null;
-  // The price the verdict, the ruler dot and the weak-signal flag weigh against the values:
-  // null when the quote is in another currency than the analysis, and then a note says so.
-  const verdictPrice = valued ? comparablePrice(currentPrice, quoteCurrency, valued) : null;
-  const isCurrencyMismatch = valued != null && currencyMismatch(currentPrice, quoteCurrency, valued);
+  // The price the ruler dot sits on: null when the quote is in another currency than the
+  // analysis (the read then carries no verdict either), and then a note says so.
+  const isCurrencyMismatch = read?.currencyMismatch ?? false;
+  const verdictPrice = read && !isCurrencyMismatch ? read.price : null;
 
-  // Stored fairValues are MoS-adjusted buy targets; intrinsic = target / (1 - mos).
+  // Stored fair values are MoS-adjusted buy targets: the marks gross them up for the ruler.
   const grossUp = (v: number) => grossUpToIntrinsic(v, mos);
 
   // Verdict/zones prefer the consensus (base analysis + every analyst lens that ran) over
-  // the base analysis alone — verdictBasis decides, with the base as fallback.
+  // the base analysis alone — the read decides, with the base as fallback.
   // Everything below is only meaningful when some save carries fair values.
-  const ruler =
-    valued && basis
-      ? {
-          buyTargetBase: basis.buyTargetBase,
-          intrinsicBase: basis.intrinsicBase,
-          min: grossUp(valued.fairValueBear!),
-          max: grossUp(valued.fairValueBull!),
-        }
-      : null;
+  const ruler = read
+    ? {
+        buyTargetBase: read.buyTarget.base,
+        intrinsicBase: read.intrinsic.base,
+        min: read.intrinsic.bear,
+        max: read.intrinsic.bull,
+      }
+    : null;
 
-  const verdict =
-    ruler && verdictPrice != null
-      ? getVerdict(verdictPrice, ruler.buyTargetBase, ruler.intrinsicBase)
-      : null;
+  const verdict = read?.verdict ?? null;
   // Distance of the price from the buy target (the actionable reference).
-  const buyTargetPct =
-    ruler && verdictPrice != null
-      ? ((verdictPrice - ruler.buyTargetBase) / ruler.buyTargetBase) * 100
-      : null;
+  const buyTargetPct = read?.distanceToBuyPct ?? null;
 
   // Is the verdict actually meaningful, or is the base fair value ~on the price inside a
   // huge bull↔bear cone (assumption variance > signal)? When "low", we say so instead of
   // dressing a null result as a confident buy/watch/over. Deterministic, no AI.
-  const weakSignal =
-    ruler && verdictPrice != null
-      ? getSignalStrength(verdictPrice, {
-          bear: ruler.min,
-          base: ruler.intrinsicBase,
-          bull: ruler.max,
-        }) === "low"
-      : false;
+  const weakSignal = read?.signal === "low";
 
   const verdictLabel = (v: Verdict) =>
     v === "buy" ? t("verdictBuy") : v === "watch" ? t("verdictWatch") : t("verdictOver");
@@ -462,10 +447,12 @@ function TickerGroup({
                 <span className="text-slate-600">{t("priceNa")}</span>
               )}
               {isCurrencyMismatch && <span className="text-[10px] text-slate-500">{t("verdictCurrencyMismatch")}</span>}
-              {verdict && buyTargetPct != null && (
+              {/* No distance on a buy target that is not positive: the verdict alone. */}
+              {verdict && (
                 <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_BADGE[verdict]}`}>
-                  {verdictLabel(verdict)} {buyTargetPct > 0 ? "+" : ""}
-                  {buyTargetPct.toFixed(0)}%
+                  {buyTargetPct != null
+                    ? `${verdictLabel(verdict)} ${buyTargetPct > 0 ? "+" : ""}${buyTargetPct.toFixed(0)}%`
+                    : verdictLabel(verdict)}
                 </span>
               )}
               {weakSignal && (
@@ -532,9 +519,10 @@ function TickerGroup({
           {ruler && valued ? (
             <>
               {/* Verdict line */}
-              {verdict && buyTargetPct != null && (
+              {verdict && (
                 <p className="mb-3 text-xs">
                   <span className={`font-semibold ${VERDICT_TEXT[verdict]}`}>{verdictLabel(verdict)}</span>
+                  {buyTargetPct != null && (
                   <span className="text-slate-400">
                     {" · "}
                     {Math.abs(buyTargetPct).toFixed(0)}%{" "}
@@ -546,6 +534,7 @@ function TickerGroup({
                         ? t("belowBuyTargetPhrase")
                         : t("aboveBuyTargetPhrase")}
                   </span>
+                  )}
                 </p>
               )}
 
@@ -816,14 +805,12 @@ export default function AnalysesList() {
       const matchesCompany = group[0].companyName.toLowerCase().includes(q);
       if (q && !matchesTicker && !matchesCompany) continue;
 
-      // Filter by Under FV: the price is under the buy target of the same basis the card's
-      // verdict uses (newest save with fair values; consensus once a lens ran), and in the
-      // same currency as that analysis.
+      // Filter by Under FV: the tickers whose card reads BUY, by the same read as the card
+      // (newest save with fair values; consensus once a lens ran; a quote in the analysis's
+      // currency). A price exactly on the buy target is a buy, and stays.
       if (underFvOnly) {
-        const latest = latestAnalysisWithValues(group);
-        const basis = latest && verdictBasis(latest);
-        const price = latest ? comparablePrice(currentPrices[ticker], quoteCurrencies[ticker], latest) : null;
-        if (!basis || price == null || price >= basis.buyTargetBase) continue;
+        const read = readLatestValuation(group, { price: currentPrices[ticker], currency: quoteCurrencies[ticker] });
+        if (read?.verdict !== "buy") continue;
       }
 
       filtered.push([ticker, group]);

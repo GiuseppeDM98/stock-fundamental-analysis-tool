@@ -46,8 +46,8 @@ export interface DigestItem {
   // Watchlist item MoS (fraction) and the resulting base buy target
   mosPercent: number;
   adjustedBase: number;
-  // (adjustedBase - currentPrice) / currentPrice — null when the price is unknown or in
-  // another currency than the analysis
+  // (currentPrice − adjustedBase) / adjustedBase, a fraction: negative under the buy target.
+  // Null when the price is unknown, on a buy target that is not positive, or in another currency than the analysis
   upside: number | null;
   status: "under" | "over" | "unknown";
   // ISO timestamp of the analysis the values come from
@@ -159,7 +159,7 @@ function priceVsTargetCell(item: DigestItem): string {
     return `<span style="color:${C.muted};">quotazione in ${escapeHtml(item.priceCurrency ?? "?")}, analisi in ${escapeHtml(item.currency)}: nessun confronto</span>`;
   }
   if (item.currentPrice === null || item.upside === null) return `<span style="color:${C.muted};">—</span>`;
-  const dist = ((item.currentPrice - item.adjustedBase) / item.adjustedBase) * 100;
+  const dist = item.upside * 100;
   const below = dist <= 0;
   const color = below ? C.emerald : C.amber;
   const word = below ? "sotto" : "sopra";

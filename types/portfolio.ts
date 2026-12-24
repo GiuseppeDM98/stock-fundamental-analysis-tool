@@ -72,6 +72,10 @@ export type SnapshotEntry = {
   fxRate: number | null;
   valueEur: number | null;
   costEur: number | null;
+  /** The day had no quote for the ticker: currentPrice is the last snapshot's. */
+  priceCarried?: boolean;
+  /** The day had no FX rate for the currency: fxRate is the last snapshot's. */
+  fxCarried?: boolean;
   dividendPaidEur?: number; // gross dividend received on this day for this position, in EUR
 };
 

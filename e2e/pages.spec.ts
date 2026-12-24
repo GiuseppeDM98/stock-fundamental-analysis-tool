@@ -413,13 +413,63 @@ test("when the live quote fails, the saved page reads the price at analysis ever
   await page.goto(`/analyses/${IDS.analysisPanel}`);
   await expect(page.getByText("checks against the price at analysis (live quote unavailable) · 142.00 USD")).toBeVisible();
   await expect(page.getByText("— bear 130.00 · price 142.00", { exact: true })).toBeVisible();
-  await expect(page.getByText("Price at analysis", { exact: true })).toBeVisible();
+  // On the recap's price row and beside the verdict: 135 < 142 ≤ 180 on the report alone,
+  // 112.50 < 142 ≤ 150 on the consensus the verdict reads.
+  await expect(page.getByText("Price at analysis", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("26.2% above buy target (consensus)")).toBeVisible();
   await expect(page.getByText("Current Price", { exact: true })).toHaveCount(0);
   // The banner keeps the shares and the cost, with no P&L made up from an old price.
   const banner = page.getByText("Open position:").locator("..");
   await expect(banner).toContainText("20 shares @");
   await expect(banner).not.toContainText("%");
   await expect(banner).not.toContainText("Loading P&L");
+});
+
+test("the panel ticker reads the same verdict, on the consensus, on every surface that shows one", async ({ page }) => {
+  await fixClock(page);
+  // 120 sits between the two bases: above the consensus buy target (112.50, worth 150), so
+  // WATCH, and under the report's own (135), where a surface reading the report alone would
+  // say BUY. At the suite's 150 both read WATCH and the test would tell nothing apart.
+  // A page route wins over the context's quote stub.
+  await page.route(`**/api/quote/${TICKERS.panel}`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        ticker: TICKERS.panel,
+        shortName: TICKERS.panel,
+        currency: "USD",
+        exchange: "E2E",
+        region: "US",
+        regularMarketPrice: 120,
+        regularMarketChange: 0,
+        regularMarketChangePercent: 0,
+        marketCap: null,
+        sharesOutstanding: null,
+        fetchedAt: "2026-01-01T00:00:00.000Z",
+      },
+    })
+  );
+  const verdictWord = /^(BUY|WATCH|OVER FV)/;
+
+  await page.goto("/analyses");
+  const analysesCard = page.locator(".card").filter({ hasText: DECOY.panelCompany });
+  // (120 − 112.50) / 112.50 = +6.7%, printed without decimals on the lists.
+  await expect(analysesCard.getByText(verdictWord)).toHaveText("WATCH +7%");
+
+  await page.goto("/watchlist");
+  const watchlistCard = page.locator(".card").filter({ hasText: DECOY.panelCompany });
+  await expect(watchlistCard.getByText(verdictWord)).toHaveText("WATCH +7%");
+
+  await page.goto("/");
+  const strip = page.locator(".card").filter({ hasText: "Recent analyses" });
+  await expect(strip.locator(stockHref(TICKERS.panel)).getByText(verdictWord)).toHaveText("WATCH");
+
+  await page.goto(`/analyses/${IDS.analysisPanel}`);
+  const report = page.locator(".print-report").first();
+  await expect(report.getByText(verdictWord)).toHaveText("WATCH");
+  await expect(report.getByText("6.7% above buy target (consensus)")).toBeVisible();
+  // A live quote: nothing says the verdict is read on the price at analysis.
+  await expect(report.getByText("Price at analysis", { exact: true })).toHaveCount(0);
 });
 
 test("analysis with all three lenses shows every stored critique", async ({ page }) => {

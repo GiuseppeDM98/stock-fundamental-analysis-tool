@@ -23,3 +23,12 @@ export function grossUpToIntrinsic(buyTarget: number, mosFraction: number): numb
  * can share it without importing types from a "use client" component.
  */
 export type Triple = { bear: number; base: number; bull: number };
+
+/** A buy-target triple grossed up to the intrinsic scale, leg by leg. */
+export function grossUpTriple(t: Triple, mosFraction: number): Triple {
+  return {
+    bear: grossUpToIntrinsic(t.bear, mosFraction),
+    base: grossUpToIntrinsic(t.base, mosFraction),
+    bull: grossUpToIntrinsic(t.bull, mosFraction),
+  };
+}

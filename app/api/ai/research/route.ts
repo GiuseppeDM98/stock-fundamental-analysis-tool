@@ -48,7 +48,7 @@ import { RESEARCH_PARTS, type ResearchMeta, type ResearchPart, type ResearchResp
 
 // Hobby's ceiling, as on the other AI routes (SETUP.md's maxDuration table): it binds one
 // part, and each part's cap of tool calls keeps it under 240 s on Claude
-// (doc/guide/valutazione.md § 5.3).
+// (doc/guide/dataset.md § 5.3).
 export const maxDuration = 300;
 
 const startSchema = z

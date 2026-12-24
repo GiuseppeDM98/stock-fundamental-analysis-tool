@@ -177,8 +177,36 @@ describe("digestPriceRead", () => {
   // MoS 0 and an item MoS of 0.25: buy target 80 × 0.75 = 60.
   it("reads under or over the item's buy target on a comparable quote", () => {
     const a = makeAnalysis({ ...VALUED, currency: "EUR" });
-    expect(digestPriceRead(50, "EUR", a, 0.25)).toEqual({ upside: 0.2, status: "under", currencyMismatch: false });
+    const under = digestPriceRead(50, "EUR", a, 0.25);
+    expect(under).toMatchObject({ status: "under", currencyMismatch: false });
+    // (50 − 60) / 60: negative under the buy target.
+    expect(under.upside).toBeCloseTo(-0.1667, 4);
     expect(digestPriceRead(75, "EUR", a, 0.25)).toMatchObject({ status: "over", currencyMismatch: false });
+    expect(digestPriceRead(60, "EUR", a, 0.25)).toMatchObject({ upside: 0, status: "under" });
+  });
+
+  it("measures the distance on the buy target, positive above it", () => {
+    // Report base 75 with lenses at 60 / 90 / 105, margin 25: consensus buy target 82.50.
+    const a = makeAnalysis({
+      currency: "EUR",
+      mosPercent: 25,
+      fairValueBear: 52.5,
+      fairValueBase: 75,
+      fairValueBull: 93.75,
+      reviewFairValueBear: 45,
+      reviewFairValueBase: 60,
+      reviewFairValueBull: 75,
+      optimistFairValueBear: 67.5,
+      optimistFairValueBase: 90,
+      optimistFairValueBull: 112.5,
+      qualityFairValueBear: 78.75,
+      qualityFairValueBase: 105,
+      qualityFairValueBull: 131.25,
+    });
+    const read = digestPriceRead(95, "EUR", a, 0.25);
+    expect(read.status).toBe("over");
+    // (95 − 82.50) / 82.50; on the price it would be 0.1316.
+    expect(read.upside).toBeCloseTo(0.1515, 4);
   });
 
   it("reads unknown on a quote in another currency, and flags it", () => {
@@ -187,5 +215,17 @@ describe("digestPriceRead", () => {
       status: "unknown",
       currencyMismatch: true,
     });
+  });
+});
+
+describe("a row with a base and no bear", () => {
+  // Every reader wants the full triple: a lone base is not a valuation to weigh a price on.
+  const lone = makeAnalysis({ fairValueBase: 80, fairValueBull: 100, currency: "EUR" });
+
+  it("has no verdict basis, no watchlist buy target and an unknown digest read", () => {
+    expect(verdictBasis(lone)).toBeNull();
+    expect(watchlistBuyTarget(lone, 0.25)).toBeNull();
+    expect(digestPriceRead(50, "EUR", lone, 0.25)).toEqual({ upside: null, status: "unknown", currencyMismatch: false });
+    expect(getExitSignal(500, "EUR", [lone])).toEqual({ triggered: false, fairValueBase: null, currencyMismatch: false });
   });
 });

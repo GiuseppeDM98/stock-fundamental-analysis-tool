@@ -21,12 +21,12 @@
     "@libsql/client": "^0.17.0",
     "@prisma/adapter-libsql": "^7.4.2",
     "@prisma/client": "^7.4.2",
-    "@vitest/coverage-v8": "^4.1.11",
+    "@vitest/coverage-v8": "^4.1.12",
     "bcryptjs": "^3.0.3",
     "framer-motion": "^11.18.2",
     "next": "^15.5.29",
     "next-auth": "^5.0.0-beta.30",
-    "node-html-parser": "^7.1.0",
+    "node-html-parser": "^9.0.22",
     "prisma": "^7.4.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -47,11 +47,11 @@
     "@types/node": "^22.10.7",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
-    "jsdom": "^25.0.1",
+    "jsdom": "^31.3.0",
     "tailwindcss": "^4.3.3",
     "tsx": "4.23.15",
     "typescript": "^5.7.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "overrides": {
     "next": {
@@ -60,7 +60,7 @@
     "@prisma/config": {
       "deepmerge-ts": "^8.0.2"
     },
-    "mysql2": "^3.24.5",
-    "postcss-selector-parser": "^7.1.6"
+    "mysql2": "^3.27.0",
+    "postcss-selector-parser": "^7.1.8"
   }
 }

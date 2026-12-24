@@ -1,7 +1,7 @@
 # 09b — Le leve dichiarate: costo del capitale, origine del multiplo e flussi del DCF nel JSON; il codice rifà il conto
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.1, § 2.2, proposta 2); riletta in modo adversariale il 2026-11-29: 35 rilievi, 8 decisioni (D-190, D-194, D-202, T-99, T-100, T-106, T-119, T-120).
-> **Branch**: `feature/declared-levers` da `develop`. **Dipende da**: 09a (ordine della serie; `doc/guide/dataset.md`, che la 09a crea). **La leggono**: 09c (il JSON dei campioni, lo script delle run di confronto), 09d2 (i gate di conto nell'affidabilità), 09e (le lenti dichiarano `costOfCapital`, `LENS_UNDECLARED_GATES`), 09f (`costOfCapital.costOfEquity` nel rendimento implicito, `contract`), 09g (P/B giustificato, la soglia sulle azioni).
+> **Branch**: `feature/declared-levers` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (ordine della serie; `doc/guide/dataset.md`, che la 09a ha creato). **La leggono**: 09c (il JSON dei campioni, lo script delle run di confronto), 09d2 (i gate di conto nell'affidabilità), 09e (le lenti dichiarano `costOfCapital`, `LENS_UNDECLARED_GATES`), 09f (`costOfCapital.costOfEquity` nel rendimento implicito, `contract`), 09g (P/B giustificato, la soglia sulle azioni).
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-176, D-188, D-190, D-194, D-202; scelte T-82, T-83, T-84, T-99, T-100, T-101, T-106, T-119, T-120; contratto C-29; regole § 7: 8 (golden), 16 (i 240 s), 17 (run di confronto).
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `revisione.json`, `letture.json`)
@@ -583,7 +583,7 @@ Nessuna migrazione, nessuna variabile. Le analisi salvate restano leggibili (cri
 
 ## 9. Documentazione
 
-Misure d'inizio: quelle lasciate dalla 09a (`valutazione.md` ≈ 270 righe, `dataset.md` ≈ 98, `AGENTS.md` 488); si rimisurano a inizio sessione.
+Misure d'inizio: quelle lasciate dalla 09a il 2026-12-24 (`valutazione.md` 272 righe, `dataset.md` 98, `AGENTS.md` 488, `CLAUDE.md` 14.831 caratteri); si rimisurano a inizio sessione.
 
 - `doc/guide/dataset.md § 5.1` (i gate): il catalogo 17 → 21, una riga per gate nuovo, la frase «What a DCF should declare as its driver is an open question of the contract» riscritta (ora è chiusa: il driver è la somma dichiarata); saldo ≤ +6.
 - `doc/guide/valutazione.md`: § 1.2 (il JSON campo per campo: tre righe nuove nella tabella e `contract`), § 2.9 (le durate misurate), § 6 (la costante del premio, i fatti della nota, `readSavedResult`); saldo ≤ +8.

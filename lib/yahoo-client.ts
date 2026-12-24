@@ -120,6 +120,10 @@ function normalizeYahooError(error: unknown): Error {
   return new Error("Unknown Yahoo Finance error.");
 }
 
+/** What getQuote throws for a ticker Yahoo knows but gives no price for. Worded so that
+ *  normalizeYahooError lets it through as it is. */
+export const NO_PRICE_MESSAGE = "No price available on Yahoo Finance for this ticker.";
+
 /**
  * Fetch real-time quote data for a ticker.
  *
@@ -127,9 +131,13 @@ function normalizeYahooError(error: unknown): Error {
  * Automatically retries on transient failures and normalizes field names
  * for consistent app usage.
  *
+ * A quote without a positive price (Yahoo's field is optional) is no quote: it throws,
+ * so every reader takes its own "no quote" path and none weighs a 0 as a price (a holding
+ * at −100%, a stock at a 100% discount).
+ *
  * @param ticker - Stock ticker symbol (e.g., "AAPL", "ASML.AS")
- * @returns Quote data with normalized fields
- * @throws User-friendly error if ticker not found or rate limit hit
+ * @returns Quote data with normalized fields; `regularMarketPrice` is always positive
+ * @throws User-friendly error if ticker not found, without a price, or rate limit hit
  */
 export async function getQuote(ticker: string): Promise<QuoteResponse> {
   try {
@@ -137,6 +145,11 @@ export async function getQuote(ticker: string): Promise<QuoteResponse> {
 
     if (!quote) {
       throw new Error("Ticker not found or unavailable on Yahoo Finance.");
+    }
+
+    const price = Number(quote.regularMarketPrice);
+    if (!Number.isFinite(price) || price <= 0) {
+      throw new Error(NO_PRICE_MESSAGE);
     }
 
     const exchange = String(quote.fullExchangeName || quote.exchange || "UNKNOWN");
@@ -147,7 +160,7 @@ export async function getQuote(ticker: string): Promise<QuoteResponse> {
       currency: String(quote.currency || "USD"),
       exchange,
       region: detectRegion(exchange),
-      regularMarketPrice: Number(quote.regularMarketPrice || 0),
+      regularMarketPrice: price,
       regularMarketChange: Number(quote.regularMarketChange ?? 0),
       regularMarketChangePercent: Number(quote.regularMarketChangePercent ?? 0),
       marketCap: Number.isFinite(quote.marketCap as number) ? Number(quote.marketCap) : null,

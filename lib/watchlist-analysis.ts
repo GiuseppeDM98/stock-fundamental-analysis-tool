@@ -3,7 +3,7 @@ import "server-only";
 import { db } from "@/lib/db";
 import { ANALYSIS_SUMMARY_SELECT } from "@/lib/analyses-select";
 import { sendWatchlistDigest, type DigestItem } from "@/lib/email";
-import { grossUpToIntrinsic, type Triple } from "@/lib/report/valuation";
+import { grossUpTriple, type Triple } from "@/lib/report/valuation";
 import { presentAnalysts, meanTriple } from "@/lib/report/consensus";
 import { latestAnalysisWithValues, watchlistBuyTarget, digestPriceRead } from "@/lib/report/latest-analysis";
 import type { SavedAnalysis } from "@/types/analysis";
@@ -96,27 +96,22 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
     const analysis = valued as unknown as AnalysisRow;
 
     // Stored fair values (analysis + analysts) are MoS-adjusted buy targets discounted by the
-    // analysis's own MoS — gross them back up to the intrinsic fair value. The digest then
-    // re-applies the *watchlist item's* own MoS to the base to get the buy target.
+    // analysis's own MoS — gross them back up to the intrinsic fair value. This is the
+    // REPORT's own triple (the email's "Analisi" row), not the base the verdict is measured
+    // on. The digest then re-applies the *watchlist item's* own MoS to that base to get the
+    // buy target (watchlistBuyTarget below).
     const aMos = (analysis.mosPercent ?? 0) / 100;
-    const gross = (v: number | null): number | null => (v == null ? null : grossUpToIntrinsic(v, aMos));
-    const intrinsicBear = gross(analysis.fairValueBear);
-    const intrinsicBase = gross(analysis.fairValueBase);
-    const intrinsicBull = gross(analysis.fairValueBull);
-    // The digest needs a complete bear/base/bull set; skip incomplete analyses.
-    if (intrinsicBear == null || intrinsicBase == null || intrinsicBull == null) continue;
-    const intrinsic: Triple = { bear: intrinsicBear, base: intrinsicBase, bull: intrinsicBull };
+    // latestAnalysisWithValues picked a row with the full bear/base/bull triple.
+    const intrinsic: Triple = grossUpTriple(
+      { bear: analysis.fairValueBear!, base: analysis.fairValueBase!, bull: analysis.fairValueBull! },
+      aMos
+    );
 
     // Independent analyst-panel opinions on the intrinsic scale (the Prisma row is
     // structurally a SavedAnalysis for the purposes of the pure consensus helpers).
-    const grossTriple = (t: Triple): Triple => ({
-      bear: grossUpToIntrinsic(t.bear, aMos),
-      base: grossUpToIntrinsic(t.base, aMos),
-      bull: grossUpToIntrinsic(t.bull, aMos),
-    });
     const analysts = presentAnalysts(valued).map(({ angle, triple }) => ({
       angle,
-      ...grossTriple(triple),
+      ...grossUpTriple(triple, aMos),
     }));
     // Consensus = per-scenario mean of the analysis + every analyst — null when none ran.
     const consensus =
@@ -127,8 +122,8 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
     const { price: currentPrice, currency } = await fetchQuote(item.ticker);
     // Buy target/status prefer the consensus (analysis + every analyst that ran) over the
     // base analysis alone — more independent opinions is a more robust signal than one.
-    // watchlistBuyTarget re-discounts the verdict basis (consensus?.base ?? intrinsicBase
-    // above) with the item's MoS: the same rule the watchlist page uses.
+    // watchlistBuyTarget re-discounts the verdict basis (the consensus base, else the
+    // report's) with the item's MoS: the same rule the watchlist page uses.
     const adjustedBase = watchlistBuyTarget(valued, item.mosPercent)!;
     // Only a quote in the analysis's own currency is weighed against the buy target.
     const { upside, status, currencyMismatch } = digestPriceRead(currentPrice, currency, valued, item.mosPercent);
@@ -146,9 +141,9 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
       currency: analysis.currency || currency || "EUR",
       priceCurrency: currency,
       currencyMismatch,
-      fairValueBear: intrinsicBear,
-      fairValueBase: intrinsicBase,
-      fairValueBull: intrinsicBull,
+      fairValueBear: intrinsic.bear,
+      fairValueBase: intrinsic.base,
+      fairValueBull: intrinsic.bull,
       analysts,
       consensusBear: consensus?.bear ?? null,
       consensusBase: consensus?.base ?? null,

@@ -1,4 +1,5 @@
 import type { DeepValueResult } from "./types";
+import { grossUpToIntrinsic } from "@/lib/report/valuation";
 
 export function UpsideBadge({ upside }: { upside: number }) {
   const isPositive = upside >= 0;
@@ -42,7 +43,7 @@ export default function FairValueCards({ result, currentPrice, mosPercent = 0, s
             </p>
             {mosPercent > 0 && (
               <p className="text-[11px] text-slate-500 print:text-slate-600">
-                {`${fvShort} ${result.currency} ${(s.fairValue / (1 - mosPercent / 100)).toFixed(2)}`}
+                {`${fvShort} ${result.currency} ${grossUpToIntrinsic(s.fairValue, mosPercent / 100).toFixed(2)}`}
               </p>
             )}
             {upside != null && <UpsideBadge upside={upside} />}

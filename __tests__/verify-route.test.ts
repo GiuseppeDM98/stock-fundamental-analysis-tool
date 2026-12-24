@@ -318,6 +318,14 @@ describe("POST /api/ai/deep-value/verify — phase reconcile", () => {
     expect(paramsOf(1).system).toBe(paramsOf(0).system);
   });
 
+  it("a quote of 0 is no quote: Phase 1 stores null, as when the quote failed", async () => {
+    // getQuote throws on a ticker with no price; a 0 that got through is never «the true current price».
+    vi.mocked(getQuote).mockResolvedValueOnce({ regularMarketPrice: 0, currency: "EUR" } as Awaited<ReturnType<typeof getQuote>>);
+    blindTurn(`${BLIND}\nrationale`);
+    await events(await POST(blindPhase()));
+    expect(saveLensBlind.mock.calls[0][3].phase1Quote).toBeNull();
+  });
+
   it("a commitment stored without a quote (an older row) reads the live one", async () => {
     vi.mocked(getQuote).mockClear();
     reconcileTurn(["<!--critique-->Critique\n", FINAL]);

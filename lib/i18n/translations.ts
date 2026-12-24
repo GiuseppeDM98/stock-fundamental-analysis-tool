@@ -150,6 +150,7 @@ export type Translations = {
   weakSignalHint: string;
   priceShort: string;
   priceNa: string;
+  totalsExcludeNoQuote: string;
   fvShort: string;
   viewReportBtn: string;
   reAnalyzeBtn: string;
@@ -863,6 +864,7 @@ const en: Translations = {
   weakSignalHint: "The bull–bear range dwarfs the gap between price and fair value: the verdict is inside the model's own uncertainty. Treat it as low-confidence.",
   priceShort: "Price",
   priceNa: "Price n/a",
+  totalsExcludeNoQuote: "Not in these totals, no quote today: {tickers}",
   fvShort: "FV",
   viewReportBtn: "Open report",
   reAnalyzeBtn: "Re-analyze",
@@ -1570,6 +1572,7 @@ const it: Translations = {
   weakSignalHint: "La forbice bull–bear è molto più ampia del divario tra prezzo e fair value: il verdetto è dentro l'incertezza stessa del modello. Consideralo a bassa affidabilità.",
   priceShort: "Prezzo",
   priceNa: "Prezzo n/d",
+  totalsExcludeNoQuote: "Fuori da questi totali, senza quotazione oggi: {tickers}",
   fvShort: "FV",
   viewReportBtn: "Apri report",
   reAnalyzeBtn: "Ri-analizza",

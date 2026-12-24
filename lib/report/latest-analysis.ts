@@ -1,27 +1,15 @@
-// The single rule for "which saved analysis speaks for a ticker" and "what the verdict is
-// measured against". Before this module the rule was re-derived five times with three
-// different answers (/analyses took the newest save even without fair values; the watchlist
-// and the digest took the newest WITH a base fair value; the portfolio exit signal ignored
-// the analyst consensus that every other surface prefers). Pure — shared by client and server.
+// "Which saved analysis speaks for a ticker" and "what the verdict is measured against",
+// for the callers that ask one question at a time. Every function here is a thin reading of
+// readValuation (lib/report/valuation-read.ts), where the rule is written once: the newest
+// FINISHED analysis with a full triple, the consensus once a lens ran, a price only in the
+// analysis's own currency. Pure — shared by client and server.
 import type { SavedAnalysis } from "@/types/analysis";
-import { consensusTriple } from "@/lib/report/consensus";
-import { grossUpToIntrinsic } from "@/lib/report/valuation";
 import { sameCurrency } from "@/lib/grounding/currency";
-
-/** A row whose run did not finish (still running, or failed) is never a valuation, even when
- *  it carries numbers: a retry resets them, and a failed run's figures were never reviewed
- *  as a report (2026-10-27). Rows without a status are done (the column's default). */
-function isUnfinishedRun(a: SavedAnalysis): boolean {
-  return a.runStatus === "running" || a.runStatus === "failed";
-}
+import { readLatestValuation, readValuation } from "@/lib/report/valuation-read";
 
 /** The newest FINISHED analysis that carries a full bull/base/bear triple, or null. */
 export function latestAnalysisWithValues(analysesNewestFirst: SavedAnalysis[]): SavedAnalysis | null {
-  return (
-    analysesNewestFirst.find(
-      (a) => !isUnfinishedRun(a) && a.fairValueBear != null && a.fairValueBase != null && a.fairValueBull != null
-    ) ?? null
-  );
+  return readLatestValuation(analysesNewestFirst, null)?.analysis ?? null;
 }
 
 export type VerdictBasis = {
@@ -31,23 +19,18 @@ export type VerdictBasis = {
 };
 
 /** The base value the verdict/zones/exit signal compare the price against: the analyst
- *  consensus when at least one lens ran, else the analysis's own base. Null without a
- *  base fair value, and for a row whose run did not finish. */
+ *  consensus when at least one lens ran, else the analysis's own base. Null without the
+ *  full bear/base/bull triple, and for a row whose run did not finish. */
 export function verdictBasis(a: SavedAnalysis): VerdictBasis | null {
-  if (isUnfinishedRun(a) || a.fairValueBase == null) return null;
-  const mos = (a.mosPercent ?? 0) / 100;
-  const consensus = consensusTriple(a);
-  const buyTargetBase = consensus ? consensus.base : a.fairValueBase;
-  return {
-    buyTargetBase,
-    intrinsicBase: grossUpToIntrinsic(buyTargetBase, mos),
-    source: consensus ? "consensus" : "analysis",
-  };
+  const read = readValuation(a, null);
+  return read && { buyTargetBase: read.buyTarget.base, intrinsicBase: read.intrinsic.base, source: read.source };
 }
 
-/** The live price a verdict, a ruler's price dot or an exit signal may weigh against this
- *  analysis's values — or null when the quote is in another currency than the analysis, or
- *  either is unknown (sameCurrency). An LSE quote in GBp against values in GBP is off by a
+/** The live price the report's own cards and recap may weigh against this analysis's
+ *  values, or null when the quote is in another currency than the analysis, or either is
+ *  unknown (sameCurrency). Verdicts, rulers and the exit signal read readValuation, which
+ *  applies the same currency rule and also drops a price that is not positive; this one
+ *  does not (its callers pass a price already resolved; getQuote never answers a 0). An LSE quote in GBp against values in GBP is off by a
  *  factor of 100: until 2026-10-29 every list compared them anyway. The price itself is
  *  still shown; the caller says why no comparison is (currencyMismatch). */
 export function comparablePrice(
@@ -86,16 +69,20 @@ export function getExitSignal(
   quoteCurrency: string | null | undefined,
   analysesNewestFirst: SavedAnalysis[]
 ): ExitSignal {
-  const latest = latestAnalysisWithValues(analysesNewestFirst);
-  const basis = latest && verdictBasis(latest);
-  if (!latest || !basis) return { triggered: false, fairValueBase: null, currencyMismatch: false };
-  const price = comparablePrice(currentPrice, quoteCurrency, latest);
-  if (price == null) return { triggered: false, fairValueBase: null, currencyMismatch: currencyMismatch(currentPrice, quoteCurrency, latest) };
-  return { triggered: price >= basis.intrinsicBase, fairValueBase: basis.intrinsicBase, currencyMismatch: false };
+  const read = readLatestValuation(analysesNewestFirst, { price: currentPrice, currency: quoteCurrency });
+  if (!read) return { triggered: false, fairValueBase: null, currencyMismatch: false };
+  // No verdict: no price, or one in another currency.
+  if (read.verdict == null || read.price == null) return { triggered: false, fairValueBase: null, currencyMismatch: read.currencyMismatch };
+  // >= on the intrinsic base, not the "over" verdict: at a price equal to the intrinsic
+  // value the verdict still reads watch, and the margin of safety is already gone.
+  return { triggered: read.price >= read.intrinsic.base, fairValueBase: read.intrinsic.base, currencyMismatch: false };
 }
 
 export type DigestPriceRead = {
-  upside: number | null; // (buy target − price) / price; null without a comparable price
+  // (price − buy target) / buy target, a fraction: negative under the buy target, the same
+  // distance every list and the email print. Null without a comparable price, and on a
+  // buy target that is not positive.
+  upside: number | null;
   status: "under" | "over" | "unknown";
   currencyMismatch: boolean;
 };
@@ -109,18 +96,19 @@ export function digestPriceRead(
   a: SavedAnalysis,
   itemMosFraction: number
 ): DigestPriceRead {
-  const buyTarget = watchlistBuyTarget(a, itemMosFraction);
-  const comparable = comparablePrice(price, quoteCurrency, a);
-  if (buyTarget == null || comparable == null) {
-    return { upside: null, status: "unknown", currencyMismatch: currencyMismatch(price, quoteCurrency, a) };
+  const read = readValuation(a, { price, currency: quoteCurrency }, { mosFractionOverride: itemMosFraction });
+  if (!read || read.verdict == null || read.price == null) {
+    return { upside: null, status: "unknown", currencyMismatch: read ? read.currencyMismatch : currencyMismatch(price, quoteCurrency, a) };
   }
-  return { upside: (buyTarget - comparable) / comparable, status: buyTarget >= comparable ? "under" : "over", currencyMismatch: false };
+  // No distance on a buy target that is not positive (a base case worth nothing): the
+  // verdict stands, the email prints a dash instead of "Infinity%".
+  const upside = read.distanceToBuyPct == null ? null : (read.price - read.buyTarget.base) / read.buyTarget.base;
+  return { upside, status: read.verdict === "buy" ? "under" : "over", currencyMismatch: false };
 }
 
 /** The watchlist's buy target: the verdict basis on the intrinsic scale, re-discounted with
  *  the WATCHLIST ITEM's MoS (a fraction). Never basis.buyTargetBase — that one is already
  *  discounted with the analysis's MoS and would be discounted twice. */
 export function watchlistBuyTarget(a: SavedAnalysis, itemMosFraction: number): number | null {
-  const basis = verdictBasis(a);
-  return basis ? basis.intrinsicBase * (1 - itemMosFraction) : null;
+  return readValuation(a, null, { mosFractionOverride: itemMosFraction })?.buyTarget.base ?? null;
 }

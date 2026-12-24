@@ -790,7 +790,7 @@ export function buildAnalystUserPrompt({
   // even when the saved analysis has raw paste blocks: the lens's job is to judge the
   // JUDGMENT, and the anchors/extract already give it that; the extra line-item detail
   // would triple the input cost across the three lenses for no proportional benefit
-  // (deliberate, reversible choice — see doc/guide/valutazione.md § 5).
+  // (deliberate, reversible choice — see doc/guide/dataset.md § 5).
   grounding: GroundingPromptContext;
   // The deterministic gates on the BASE report (formatGatesForPrompt). Absent (not empty)
   // when unavailable, same convention as buildAnalystReconcileUserPrompt — so a call

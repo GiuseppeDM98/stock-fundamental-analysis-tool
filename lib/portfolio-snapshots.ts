@@ -19,7 +19,7 @@ async function fetchFxRates(currencies: string[]): Promise<FxRates> {
     const res = await fetch(url, { cache: "no-store" });
     if (!res.ok) return {};
     const json = (await res.json()) as { rates: FxRates };
-    return json.rates;
+    return json.rates ?? {};
   } catch {
     return {};
   }
@@ -38,6 +38,28 @@ async function snapshotExistsToday(userId: string): Promise<boolean> {
   return existing !== null;
 }
 
+/** A price is carried only for the same ticker in the same currency. */
+const priceKey = (ticker: string, currency: string) => `${ticker}|${currency}`;
+
+/** The prices and FX rates of the user's latest snapshot, for the holdings today has no
+ *  quote or rate for. A carried value is itself stored, so it carries on day after day,
+ *  with no expiry: a delisted ticker stays at its last price until the lot is closed. */
+async function lastKnown(userId: string): Promise<{ prices: Record<string, number>; rates: FxRates }> {
+  const known = { prices: {} as Record<string, number>, rates: {} as FxRates };
+  const previous = await db.portfolioSnapshot.findFirst({ where: { userId }, orderBy: { takenAt: "desc" } });
+  if (!previous) return known;
+  try {
+    const data = JSON.parse(previous.data) as SnapshotData;
+    for (const e of data.entries ?? []) {
+      if (typeof e.currentPrice === "number" && e.currentPrice > 0) known.prices[priceKey(e.ticker, e.currency)] = e.currentPrice;
+      if (e.currency !== "EUR" && typeof e.fxRate === "number" && e.fxRate > 0) known.rates[e.currency] = e.fxRate;
+    }
+  } catch {
+    // An unreadable row carries nothing.
+  }
+  return known;
+}
+
 // ─── Snapshot creation ────────────────────────────────────────────────────────
 
 /**
@@ -49,8 +71,13 @@ async function snapshotExistsToday(userId: string): Promise<boolean> {
  * Sales not yet recorded on any snapshot are captured as realizedEntries and
  * flagged (realizedRecorded) so each sale is counted exactly once — this powers
  * the chart's "Sold" marker that explains the value drop.
- * Positions with unresolvable price or FX rate are excluded from totals but
- * recorded in data JSON with null fields for auditability.
+ * A holding with no quote today (a failed quote, a ticker Yahoo has no price for) or no
+ * FX rate keeps the price or the rate of the user's last snapshot, flagged priceCarried /
+ * fxCarried: left out, its value AND its cost would drop from the totals, and the day it
+ * came back the chart would read a purchase. Only one with no price or no rate, today's or
+ * the latest snapshot's, is excluded (null fields in the data JSON). A day with no holding
+ * valued, no sale recorded and no dividend recorded writes nothing: the chart keeps its
+ * last point.
  * Open positions with an ISIN are checked on Borsa Italiana for dividends today.
  */
 export async function createSnapshotForUser(
@@ -111,6 +138,8 @@ export async function createSnapshotForUser(
     }
   }
 
+  const last = await lastKnown(userId);
+
   // Map ISIN → gross dividend payment for today (if any)
   const dividendByIsin: Record<string, { amount: number; currency: string }> = {};
   for (const result of dividendResults) {
@@ -119,14 +148,24 @@ export async function createSnapshotForUser(
     }
   }
 
+  // A dividend can be paid in a currency the lots' request brought no rate for (no lot is
+  // held in it, or that request failed): its rate is asked for on its own, and serves the
+  // lots and the sales of the day as well.
+  const dividendCurrencies = [...new Set(Object.values(dividendByIsin).map((d) => d.currency))].filter(
+    (c) => c !== "EUR" && fxRates[c] == null && /^[A-Z]{3}$/.test(c)
+  );
+  const rates: FxRates = { ...(await fetchFxRates(dividendCurrencies)), ...fxRates };
+
   let totalEur = 0;
   let costEur = 0;
   let dividendsEur = 0;
 
   const entries = openPositions.map((p) => {
-    const currentPrice = prices[p.ticker] ?? null;
+    const livePrice = prices[p.ticker] ?? null;
+    const currentPrice = livePrice ?? last.prices[priceKey(p.ticker, p.currency)] ?? null;
     // EUR positions use rate 1; foreign positions need the Frankfurter rate
-    const fxRate = p.currency === "EUR" ? 1 : (fxRates[p.currency] ?? null);
+    const liveRate = p.currency === "EUR" ? 1 : (rates[p.currency] ?? null);
+    const fxRate = liveRate ?? last.rates[p.currency] ?? null;
 
     let valueEur: number | null = null;
     let posCostEur: number | null = null;
@@ -143,11 +182,15 @@ export async function createSnapshotForUser(
     let dividendPaidEur: number | undefined;
     if (p.isin && dividendByIsin[p.isin]) {
       const { amount: divPerShare, currency: divCurrency } = dividendByIsin[p.isin];
-      // Use position's fxRate if currencies match, otherwise attempt EUR assumption
-      const divFxRate = divCurrency === "EUR" ? 1 : (fxRates[divCurrency] ?? null);
+      // Today's rate, else the last snapshot's. The payment is read on its day only: one
+      // with no rate at all (or a currency name that is no code) is lost, and says so.
+      const divFxRate =
+        divCurrency === "EUR" ? 1 : (rates[divCurrency] ?? last.rates[divCurrency] ?? null);
       if (divFxRate !== null) {
         dividendPaidEur = (divPerShare * p.shares) / divFxRate;
         dividendsEur += dividendPaidEur;
+      } else {
+        console.warn(`[portfolio-snapshot] Dividend on ${p.ticker} not recorded: no FX rate for "${divCurrency}"`);
       }
     }
 
@@ -162,6 +205,8 @@ export async function createSnapshotForUser(
       fxRate,
       valueEur,
       costEur: posCostEur,
+      ...(livePrice === null && currentPrice !== null ? { priceCarried: true } : {}),
+      ...(liveRate === null && fxRate !== null ? { fxCarried: true } : {}),
       dividendPaidEur,
     };
   });
@@ -172,7 +217,7 @@ export async function createSnapshotForUser(
   const realizedEntries: RealizedEntry[] = [];
   const recordedIds: string[] = [];
   for (const p of unrecordedClosed) {
-    const fxRate = p.currency === "EUR" ? 1 : (fxRates[p.currency] ?? null);
+    const fxRate = p.currency === "EUR" ? 1 : (rates[p.currency] ?? null);
     if (fxRate === null || p.sellPrice === null) continue;
     const realizedInEur = realizedPnlNative(p.sellPrice, p.purchasePrice, p.shares) / fxRate;
     const proceedsInEur = (p.sellPrice * p.shares) / fxRate;
@@ -187,6 +232,11 @@ export async function createSnapshotForUser(
     });
     recordedIds.push(p.id);
   }
+
+  // Nothing could be valued today (no quote, no earlier snapshot to carry), no sale is
+  // recorded and no dividend is recorded: no row, so the chart keeps its last point instead of
+  // falling to 0 / 0. A sale or a dividend is written even then: it is recorded once.
+  if (entries.every((e) => e.valueEur === null) && recordedIds.length === 0 && dividendsEur === 0) return;
 
   const data: SnapshotData = { dividendsEur, entries, realizedEur, realizedEntries };
 

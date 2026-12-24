@@ -1,6 +1,6 @@
 // Where the live price sits relative to the (MoS-adjusted) buy target and the intrinsic
-// base fair value — the one thing a valuation card exists to answer. Shared by the saved
-// analyses list and the watchlist.
+// base fair value — the one thing a valuation card exists to answer. getVerdict is called by
+// the single reading point (valuation-read.ts) only; every surface shares the colour maps.
 
 export type Verdict = "buy" | "watch" | "over";
 
@@ -10,7 +10,7 @@ export type Verdict = "buy" | "watch" | "over";
  * @param price         Live market price.
  * @param buyTargetBase The MoS-adjusted base buy target (cheap-enough threshold).
  * @param intrinsicBase The intrinsic base fair value.
- * @returns "buy" (≤ buy target), "watch" (buy target→FV), or "over" (≥ FV).
+ * @returns "buy" (≤ buy target), "watch" (buy target→FV), or "over" (> FV).
  */
 export function getVerdict(price: number, buyTargetBase: number, intrinsicBase: number): Verdict {
   if (price <= buyTargetBase) return "buy";
