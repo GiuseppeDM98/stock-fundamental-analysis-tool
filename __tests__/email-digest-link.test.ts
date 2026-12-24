@@ -20,7 +20,7 @@ function item(ticker: string): DigestItem {
     currentPrice: 60,
     mosPercent: 0.2,
     adjustedBase: 80,
-    upside: (80 - 60) / 60,
+    upside: (60 - 80) / 80,
     status: "under",
     analysisDate: "2026-10-01T00:00:00.000Z",
     holdingShares: null,

@@ -28,7 +28,7 @@ function item(overrides: Partial<DigestItem>): DigestItem {
     currentPrice: 60,
     mosPercent: 0.2,
     adjustedBase: 80,
-    upside: (80 - 60) / 60,
+    upside: (60 - 80) / 80,
     status: "under",
     analysisDate: "2026-10-01T00:00:00.000Z",
     holdingShares: 10,
@@ -70,6 +70,30 @@ describe("watchlist digest — a price is weighed only in its own currency", () 
     expect(html).not.toContain("nessun confronto");
     // (60 − 50) / 50 = +20.0% on the lot.
     expect(html).toContain("+20.0%");
+    // (60 − 80) / 80: the price is a quarter under the buy target.
+    expect(html).toContain("25.0% sotto il buy target (analisi)");
+  });
+
+  it("a price above the consensus buy target reads its distance on the buy target, as 'sopra'", async () => {
+    // Buy target 82.50 (consensus), price 95: (95 − 82.50) / 82.50 = 15.2%.
+    const html = await renderDigest({
+      currency: "EUR",
+      priceCurrency: "EUR",
+      consensusBear: 82.5,
+      consensusBase: 110,
+      consensusBull: 137.5,
+      currentPrice: 95,
+      mosPercent: 0.25,
+      adjustedBase: 82.5,
+      upside: (95 - 82.5) / 82.5,
+      status: "over",
+      holdingShares: null,
+      holdingWeightedAvgCost: null,
+      holdingCurrency: null,
+    });
+
+    expect(html).toContain("15.2% sopra il buy target (consenso)");
+    expect(html).not.toContain("sotto il buy target");
   });
 
   it("the price is written in its own currency, the values in the analysis's", async () => {

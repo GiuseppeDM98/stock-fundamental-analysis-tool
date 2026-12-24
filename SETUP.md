@@ -6,7 +6,7 @@ This guide walks you through running the Stock Fundamental Analysis Tool locally
 
 ## Prerequisites
 
-- **Node.js** 18+ and **npm** 9+
+- **Node.js** 22.22.2+ or 24.15+ (the test suite's jsdom asks for it; the app alone runs on 20.19+) and **npm** 11 to install (AGENTS.md gotcha #30)
 - **Git**
 
 External accounts you will need:
@@ -173,7 +173,7 @@ The portfolio snapshot cron runs automatically on Vercel every weekday at 20:00 
      -H "Authorization: Bearer dev-cron-secret-local"
    ```
 
-A `PortfolioSnapshot` row is written for each user who has at least one position.
+A `PortfolioSnapshot` row is written for each user with an open position that can be valued, a sale it can record or a dividend it can convert that day (`processed` in the answer counts the users read, not the rows written).
 
 ---
 

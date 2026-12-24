@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: December 17, 2026 — **The repo follows the new method** (WORKFLOW.md §§ 1-2: one spec = one session = one commit = one page = one «ok»): documents only, no app code, no AI run, no server. The session that implements a spec verifies it whole, shows the before and the after, and deletes the spec in the same commit; the «ok» goes as far as the merge into `develop`, while production and a Turso migration are steps of their own (WORKFLOW.md § 3). The retirement prompt is gone: what only it knew is in `doc/evoluzioni/00-INDICE.md` § 8, and each live spec ends with its `/implementa` line and its own instructions. The specs before 07b are eight: `09a` one reading point · `09b` declared levers and gates · `09c` five valuations · `09d1` computed margin · `09d2` reliability and three figures · `09e` lenses beside the number · `09f` method by profile · `09g` financial profile. Open: what they break in 07b, 08a, 08b is listed in § 3.22, and each 09x session carries its own entries there; Vercel and DeepSeek durations are not measured. Next: spec 09a.
+**Last Updated**: December 24, 2026 — **One reading point for a saved valuation** (`lib/report/valuation-read.ts`: `readValuation`, `readLatestValuation`): `/analyses`, the saved analysis page, the watchlist, the digest, the portfolio, the hub and the Advisor read the verdict, the buy price it is measured on and the distance from it and from nowhere else (valutazione.md § 2.7). What a user sees change: the saved analysis page shows its verdict and its distance from the buy price; «Under FV» keeps a stock priced exactly at its buy price; the portfolio's list of analyses names the currency; a ticker Yahoo has no price for gives no quote, so no verdict and no −100% holding (doc/guide/yahoo.md). `valutazione.md` § 5 moved to `doc/guide/dataset.md`. Dependencies updated the same day: `npm audit` from 19 advisories to 3, all `effect` under the Prisma CLI, waiting for Prisma 8 (doc/guide/dipendenze.md). Open: what the 09x contracts break in 07b, 08a, 08b is listed in the index § 3.22; Vercel and DeepSeek durations are not measured. Next: spec 09b.
 
 ---
 
@@ -24,7 +24,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 - **Auth.js** `next-auth@5.0.0-beta.32` + **bcryptjs**
 - **Anthropic SDK** `0.133.0` — **Claude Opus 5.5** (the user's stored default since 2026-11-28, the default of the `User.aiModel` column; its thinking cannot be turned off; Opus 4.8 stays selectable), **Claude Sonnet 5.5** (pinned for the paste extraction and the research stage; route fallback for Advisor and earnings), **DeepSeek V4 Pro** / **V4.1 Flash** (same SDK via DeepSeek's Anthropic-compat endpoint); adaptive thinking and web search on every AI route; no effort above `high`, at most 5 searches per lens request. Who runs what, efforts and caps: doc/guide/valutazione.md § 6.
 - **Tailwind** `4.3.3` (`@tailwindcss/postcss`) + typography `0.5.20` + **Framer Motion** `11.18.2` + **Recharts** `2.15.4` + react-markdown + remark-gfm + node-html-parser
-- **Vitest** `4.1.11` + Testing Library `16.3.2` + **Playwright** `1.63.0` (e2e, isolated DB) + `tsx` (seed/e2e scripts). Tests live in `__tests__/` (Vitest) and `e2e/` (Playwright); how to run them: § Development Commands.
+- **Vitest** `4.1.12` + Testing Library `16.3.2` + **Playwright** `1.63.0` (e2e, isolated DB) + `tsx` (seed/e2e scripts). Tests live in `__tests__/` (Vitest) and `e2e/` (Playwright); how to run them: § Development Commands.
 
 ---
 
@@ -50,11 +50,11 @@ One line each: the page, the question it answers, where its detail lives (`doc/g
 |---|---|---|
 | **Hub** (`/`) | Where am I in Discover → Decide → Monitor, and what did I do last? | shell.md § Hub |
 | **Deep Dive** (`/analyze`) | From a ticker to a confirmed dataset to a Deep Value run: the one path | shell.md § Deep Dive |
-| **Financial dataset** (web research or paste) | Which sourced figures does the valuation stand on? | valutazione.md § 5, § 5.2, § 5.3 |
+| **Financial dataset** (web research or paste) | Which sourced figures does the valuation stand on? | dataset.md § 5, § 5.2, § 5.3 |
 | **Deep Value Analysis** (AI-autonomous) | What is the stock worth (bull/base/bear), by which method, and at what price is it a buy? | valutazione.md § 1, § 2, § 4 |
 | **Analyst panel** (Skeptic, Optimist, Quality) | Does the valuation hold against three independent, blind-first second opinions? | valutazione.md § 3 |
-| **Dividend outlook** (`/analyses/[id]`) | What has it paid, what will it pay per scenario, is it covered by FCF, what does it yield on the price and on my cost? | valutazione.md § 5.4 |
-| **Deterministic checks** (17 gates) | Does the model's own arithmetic hold, recomputed in code? | valutazione.md § 5.1 |
+| **Dividend outlook** (`/analyses/[id]`) | What has it paid, what will it pay per scenario, is it covered by FCF, what does it yield on the price and on my cost? | dataset.md § 5.4 |
+| **Deterministic checks** (17 gates) | Does the model's own arithmetic hold, recomputed in code? | dataset.md § 5.1 |
 | **Staged runs** | What happens to a run that takes minutes, or is cut at 300 s? | valutazione.md § 2.9 |
 | **Saved analyses** (`/analyses`, `/analyses/[id]`) | What did I conclude on each ticker, how did the estimate move, is the price in the buy zone? | analisi-salvate.md; valutazione.md § 2.4, § 2.7 |
 | **Portfolio Tracker** (`/portfolio`) | What do I hold, what is it worth, has a holding reached fair value? | portafoglio.md |
@@ -72,7 +72,7 @@ One line each: the page, the question it answers, where its detail lives (`doc/g
 ## Hard invariants
 
 - **Position-blind (hard invariant)**: never a position or prior estimate in a Deep Value or lens prompt; hold/exit → the Advisor, evolution → deterministic diff on `/analyses`. valutazione.md § 2.6.
-- **One currency rule (hard invariant)**: a price is weighed against saved values only in the same currency (`sameCurrency`, via `comparablePrice` in `lib/report/latest-analysis.ts` outside the gates), never converted — `GBp` is not `GBP`; a mismatch shows a note instead of a verdict, a distance or a P&L. valutazione.md § 2.7.
+- **One currency rule (hard invariant)**: a price is weighed against saved values only in the same currency (`sameCurrency`, via `readValuation` in `lib/report/valuation-read.ts` outside the gates (`comparablePrice` for the report's own columns)), never converted — `GBp` is not `GBP`; a mismatch shows a note instead of a verdict, a distance or a P&L. valutazione.md § 2.7.
 - **Mirror a new persisted field** across the store (`lib/analyses-store.ts`), `types/analysis.ts`, `ANALYSIS_LIST_SELECT` (`lib/analyses-select.ts`), `ANALYST_COLUMNS` and the e2e seed. valutazione.md § 2.3.
 - **The model declares, the code verifies**: deterministic gates, not a prompt rule alone. AGENTS.md § AI Integration.
 - **Design**: [DESIGN.md](DESIGN.md) is the full visual spec (read it before any UI change, never regenerate it from memory); [PRODUCT.md](PRODUCT.md) is the product brief.
@@ -138,6 +138,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 - No resume of a web research after its tab was closed: its `ResearchRun` is dropped after 24 hours, and a new research starts from the statements (spec 05f, 2026-11-22).
 - No Borsa Italiana dividend history (ex-dates, payment dates) by ISIN: the dividend card reads the dataset's DPS and the model's path; only the cron reads «paid today» (spec 06, 2026-11-23).
 - No dividend card on the live Deep Value panel of /analyze: only on the saved detail page (spec 06, 2026-11-23).
+- No verdict on the live Deep Value panel of /analyze: it has no saved row until the run ends; spec 09d2 adds it (spec 09a, 2026-12-24).
 - No note beside the thinking toggle on Opus 5.5, where it is inert (the model has no off): spec 08b writes it (2026-11-28).
 - No page at `/stocks/[ticker]`: every ticker link answers 404 until spec 07b, and no page reads `/api/history` yet (spec 07a, 2026-11-28).
 - No notification (email) when a run ends after its tab was closed: the status line on /analyses is the only signal (spec 05c, 2026-10-27).
@@ -146,7 +147,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09a, 09b, 09c, 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29: 09a is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09b, 09c, 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29; 09a merged on 2026-12-24: 09b is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
 

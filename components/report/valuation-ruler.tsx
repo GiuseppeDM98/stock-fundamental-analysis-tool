@@ -7,7 +7,7 @@
 // up / projected to the selected level) — this module is presentation only.
 
 import { Fragment, type ReactNode } from "react";
-import type { Triple } from "@/lib/report/valuation";
+import { grossUpTriple, type Triple } from "@/lib/report/valuation";
 
 // Re-exported for existing consumers that import Triple from this module.
 export type { Triple };
@@ -49,7 +49,7 @@ function formatPrice(price: number, currency?: string): string {
 
 /**
  * The card's hero: one bear→bull axis (intrinsic scale). Three zones encode the decision —
- * emerald = buy (≤ buy target), amber = watch (buy target→FV), neutral = rich (≥ FV) — so the
+ * emerald = buy (≤ buy target), amber = watch (buy target→FV), neutral = rich (> FV) — so the
  * price dot's zone matches the verdict badge. When analysts have run, one colored tick per
  * lens marks its FV and a sky diamond marks the consensus (mean of the base + every analyst),
  * making the panel's disagreement legible spatially. `compact` renders the thin collapsed
@@ -205,8 +205,8 @@ export function ValuationRuler({
  * Compact figures behind the ruler: rows Bull/Base/Bear, columns Analysis / <each analyst> /
  * Consensus. Analyst + Consensus columns appear only when those opinions exist. The `level`
  * (intrinsic value vs MoS-adjusted buy target) is controlled by the parent so the ruler and
- * the table stay in sync. Inputs are the buy-target triples; intrinsic is reconstructed as
- * target / (1 - mos).
+ * the table stay in sync. Inputs are the buy-target triples; the intrinsic level grosses
+ * them up with `mos` (grossUpTriple).
  */
 export function ComparisonTable({
   analysis,
@@ -232,10 +232,7 @@ export function ComparisonTable({
   };
   currency?: string;
 }) {
-  const project = (t: Triple): Triple =>
-    level === "intrinsic" && mos > 0
-      ? { bear: t.bear / (1 - mos), base: t.base / (1 - mos), bull: t.bull / (1 - mos) }
-      : t;
+  const project = (t: Triple): Triple => (level === "intrinsic" ? grossUpTriple(t, mos) : t);
 
   const cols: { key: string; label: string; triple: Triple; emphasize?: boolean }[] = [
     { key: "a", label: labels.analysis, triple: project(analysis) },

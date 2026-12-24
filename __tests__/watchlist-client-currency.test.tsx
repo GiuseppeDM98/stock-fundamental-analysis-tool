@@ -78,4 +78,21 @@ describe("WatchlistClient — the verdict weighs only a quote in the analysis's 
     await waitFor(() => expect(screen.getByTestId("ruler").dataset.price).toBe("70"));
     expect(screen.queryByText(/No verdict/)).not.toBeInTheDocument();
   });
+
+  it("the verdict is read on the item's margin, not on the analysis's own", async () => {
+    // Item margin 20% on a base of 100: buy at 80, so 88 is a watch, 10% above. On the
+    // analysis's own margin (none) the buy target would be 100, and 88 a buy.
+    stubFetch({ regularMarketPrice: 88, currency: "GBP" });
+    render(<WatchlistClient />);
+
+    expect(await screen.findByText("WATCH +10%")).toBeInTheDocument();
+  });
+
+  it("a base case worth nothing keeps its verdict, without a distance", async () => {
+    fetchAnalysesMock.mockResolvedValue([{ ...ANALYSIS, fairValueBull: 0, fairValueBase: 0, fairValueBear: 0 }]);
+    stubFetch({ regularMarketPrice: 88, currency: "GBP" });
+    render(<WatchlistClient />);
+
+    expect(await screen.findByText("OVER FV")).toBeInTheDocument();
+  });
 });

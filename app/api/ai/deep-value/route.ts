@@ -171,8 +171,8 @@ async function prepareContinuation(userId: string, body: z.infer<typeof continue
   return phaseContext(claimed, stored, aiSettings);
 }
 
-/** The phase's frozen inputs, all from the row: its price (0 without one, as a run that
- *  started on a non-positive quote), its currency, its date. */
+/** The phase's frozen inputs, all from the row: its price (0 without one: only a row saved
+ *  before getQuote refused a quote with no price), its currency, its date. */
 function phaseContext(claimed: ClaimedPhase, stored: NonNullable<Awaited<ReturnType<typeof getFinancialDataset>>>, aiSettings: AiSettings): PhaseContext {
   const currentPrice = claimed.priceAtAnalysis ?? 0;
   const currency = claimed.priceCurrency ?? "USD";

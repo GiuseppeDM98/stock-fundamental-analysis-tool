@@ -8,7 +8,7 @@ A Next.js web app for value investors: an AI-assisted pipeline from idea **Disco
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green)
 ![Next.js](https://img.shields.io/badge/Next.js-15.5.29-black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.9.3-blue)
-![Vitest](https://img.shields.io/badge/Vitest-4.1.11-yellow)
+![Vitest](https://img.shields.io/badge/Vitest-4.1.12-yellow)
 
 ---
 
@@ -125,7 +125,7 @@ Open [http://localhost:3000](http://localhost:3000) — the **Hub** home frames 
 
 ## 📋 Prerequisites
 
-- **Node.js** 18+ and npm 9+
+- **Node.js** 22.22.2+ or 24.15+ (the test suite's jsdom asks for it; the app alone runs on 20.19+) and npm 11 to install
 - Modern browser with ES2022 support (Chrome 90+, Firefox 88+, Safari 14+)
 - Internet connection for Yahoo Finance API calls
 

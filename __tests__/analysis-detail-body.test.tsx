@@ -3,6 +3,7 @@ import { createElement, type ComponentProps } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 
 import type { DeepValueResult } from "@/components/report/types";
+import type { SavedAnalysis } from "@/types/analysis";
 
 // The panel is replaced by a recorder: what matters here is the price it is handed, not
 // its own behaviour (analyst-panel.test.tsx covers that).
@@ -27,12 +28,29 @@ const RESULT: DeepValueResult = {
   bear: { fairValue: 97.5 },
 };
 
+// The saved row behind RESULT: the same buy targets in its columns, no lens.
+const ANALYSIS: SavedAnalysis = {
+  id: "a1",
+  ticker: "ORNT",
+  companyName: "Orient Test Corp",
+  reportMd: "",
+  mosPercent: 25,
+  currency: "USD",
+  fairValueBull: 165,
+  fairValueBase: 135,
+  fairValueBear: 97.5,
+  runStatus: "done",
+  createdAt: "2026-10-01T00:00:00.000Z",
+};
+
 type BodyProps = ComponentProps<typeof AnalysisDetailBody>;
 
 // No JSX in this file: with vi.mock present, vitest's mock-hoisting pass parses the raw
 // source before the JSX transform runs (the same reason as valuation-checks-card.test.tsx).
 function renderBody(overrides: Partial<BodyProps> = {}) {
   const props: BodyProps = {
+    // The row is in the currency of its report, as a saved one is.
+    analysis: { ...ANALYSIS, currency: overrides.result?.currency ?? ANALYSIS.currency },
     analysisId: "a1",
     ticker: "ORNT",
     companyName: "Orient Test Corp",
@@ -74,7 +92,8 @@ describe("AnalysisDetailBody — one price for the whole page", () => {
     renderBody();
 
     expect(await screen.findByText(/checks against the price at analysis \(live quote unavailable\) · 142\.00 USD/)).toBeInTheDocument();
-    expect(screen.getByText("Price at analysis")).toBeInTheDocument();
+    // Said twice: on the recap's price row and beside the verdict.
+    expect(screen.getAllByText("Price at analysis")).toHaveLength(2);
     expect(screen.queryByText("Current Price")).not.toBeInTheDocument();
     expect(lastPanelProps()).toMatchObject({ currentPrice: 142, currency: "USD", priceSource: "analysis" });
     // The banner keeps the shares and the cost, but makes no P&L up from an old price.
@@ -162,7 +181,7 @@ describe("AnalysisDetailBody — one price for the whole page", () => {
 
     // Positive control: the same price in pounds is weighed.
     renderBody({ ...gbp, priceCurrency: "GBP" });
-    expect(await screen.findByText("Price at analysis")).toBeInTheDocument();
+    expect((await screen.findAllByText("Price at analysis")).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Distance from the price not shown/)).not.toBeInTheDocument();
   });
 
@@ -224,5 +243,92 @@ describe("AnalysisDetailBody — one price for the whole page", () => {
     const extract = makeExtract({ meta: makeMeta({ reportingCurrency: "USD" }), financials: [makeFinancialsRow({ fiscalYear: 2025 })] });
     renderBody({ groundingExtract: extract });
     expect(lastPanelProps()).toMatchObject({ hasDataset: true, groundingExtract: extract });
+  });
+});
+
+// Buy target 135 and intrinsic 180 in the row's columns (RESULT's own figures).
+describe("AnalysisDetailBody — the verdict of this analysis beside the method badges", () => {
+  beforeEach(() => {
+    panelCalls.props = [];
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("on a live quote: the verdict and the distance from the buy target, no note on the price", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 150, currency: "USD" } });
+    renderBody();
+
+    // 135 < 150 ≤ 180, and (150 − 135) / 135 = 11.1%.
+    expect(await screen.findByText("WATCH")).toBeInTheDocument();
+    expect(screen.getByText("11.1% above buy target (analysis)")).toBeInTheDocument();
+    expect(screen.queryByText("Price at analysis")).not.toBeInTheDocument();
+  });
+
+  it("under the buy target: BUY, and the distance reads below", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 108, currency: "USD" } });
+    renderBody();
+
+    expect(await screen.findByText("BUY")).toBeInTheDocument();
+    // (108 − 135) / 135 = −20.0%.
+    expect(screen.getByText("20.0% below buy target (analysis)")).toBeInTheDocument();
+  });
+
+  it("at a price equal to the buy target: BUY, and the distance reads 0.0% below", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 135, currency: "USD" } });
+    renderBody();
+
+    expect(await screen.findByText("BUY")).toBeInTheDocument();
+    expect(screen.getByText("0.0% below buy target (analysis)")).toBeInTheDocument();
+  });
+
+  it("a quote of 0 is no quote: the verdict is read on the price saved with the analysis", async () => {
+    // The quote route answers 400 for a ticker with no price; a 0 from any other answer is read the same way.
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 0, currency: "USD" } });
+    renderBody();
+
+    // 135 < 142 ≤ 180, and (142 − 135) / 135 = 5.2%: never "BUY 100.0% below".
+    expect(await screen.findByText("WATCH")).toBeInTheDocument();
+    expect(screen.getByText("5.2% above buy target (analysis)")).toBeInTheDocument();
+    expect(screen.getAllByText("Price at analysis").length).toBeGreaterThan(0);
+  });
+
+  it("once a lens ran the verdict is measured on the consensus, and says so", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 150, currency: "USD" } });
+    // A lens at 105 beside the report's 135: consensus buy target 120, intrinsic 160.
+    renderBody({ analysis: { ...ANALYSIS, reviewFairValueBull: 135, reviewFairValueBase: 105, reviewFairValueBear: 75 } });
+
+    expect(await screen.findByText("WATCH")).toBeInTheDocument();
+    expect(screen.getByText("25.0% above buy target (consensus)")).toBeInTheDocument();
+  });
+
+  it("on a quote in another currency than the analysis: no verdict", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 350, currency: "GBp" } });
+    renderBody({ result: { ...RESULT, currency: "GBP" }, position: null });
+
+    await screen.findByText(/Distance from the price not shown/);
+    expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/buy target \(/)).not.toBeInTheDocument();
+  });
+
+  it("on the price saved with the analysis: the verdict stays, and says which price it is read on", async () => {
+    stubQuote({ ok: false, status: 503 });
+    renderBody();
+
+    // (142 − 135) / 135 = 5.2%.
+    expect(await screen.findByText("WATCH")).toBeInTheDocument();
+    expect(screen.getByText("5.2% above buy target (analysis)")).toBeInTheDocument();
+    const note = screen.getAllByText("Price at analysis").find((el) => el.tagName === "SPAN");
+    expect(note).toBeDefined();
+    expect(screen.getByText("WATCH").parentElement).toContainElement(note!);
+  });
+
+  it("a row whose columns are empty shows the report's cards and no verdict", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 150, currency: "USD" } });
+    renderBody({ analysis: { ...ANALYSIS, fairValueBull: null, fairValueBase: null, fairValueBear: null } });
+
+    expect(await screen.findByText(/checks against the live price · 150\.00 USD/)).toBeInTheDocument();
+    expect(screen.getAllByText("USD 135.00").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$/)).not.toBeInTheDocument();
   });
 });

@@ -20,11 +20,11 @@ import type { WatchlistItem, WatchlistSettings } from "@/types/watchlist";
 import type { SavedAnalysis, AnalystAngle } from "@/types/analysis";
 import type { Translations } from "@/lib/i18n/translations";
 import { ValuationRuler, ComparisonTable, type Triple } from "@/components/report/valuation-ruler";
-import { getVerdict, VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
-import { getSignalStrength } from "@/lib/report/signal";
+import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
 import { presentAnalysts, meanTriple } from "@/lib/report/consensus";
-import { latestAnalysisWithValues, verdictBasis, watchlistBuyTarget, comparablePrice, currencyMismatch } from "@/lib/report/latest-analysis";
+import { latestAnalysisWithValues } from "@/lib/report/latest-analysis";
+import { readValuation } from "@/lib/report/valuation-read";
 import { EarningsBadge } from "@/components/earnings-badge";
 import { isAnalysisStalePreEarnings, isFutureEarnings } from "@/lib/earnings";
 import { fetchEarnings, refreshEarnings } from "@/lib/earnings-client";
@@ -157,7 +157,7 @@ interface CardProps {
   item: WatchlistItem;
   currentPrice: number | null;
   // Currency of the live quote — formats the price, and the verdict weighs the price only
-  // against an analysis in the same currency (comparablePrice). The values are formatted in
+  // against an analysis in the same currency (readValuation). The values are formatted in
   // the analysis's own currency (Analysis.currency, since 2026-10-29), EUR as last resort.
   priceCurrency: string | null;
   // Latest saved Deep Value analysis for this ticker, or null if not analyzed yet.
@@ -176,7 +176,7 @@ interface CardProps {
  * valuation ruler + comparison table + edit controls. Reuses the saved-analyses ruler so
  * the two pages read identically. The buy target uses the *watchlist item's* MoS (the user's
  * per-ticker knob), distinct from the analysis's own MoS; reviewer + consensus are secondary
- * marks (verdict/Δ% are driven by the analysis buy target, matching /analyses).
+ * marks (verdict/Δ% are read on the consensus once a lens ran, as on /analyses).
  */
 function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, refreshingEarnings, onRefreshEarnings, onDelete, onSave, t }: CardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -189,11 +189,16 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
   const [level, setLevel] = useState<"intrinsic" | "buyTarget">("intrinsic");
 
   const currency = analysis?.currency || priceCurrency || "EUR";
-  // The price the verdict, the ruler dot and the weak-signal flag weigh against the values:
-  // null when the quote is in another currency than the analysis, and then a note says so.
-  const verdictPrice = analysis ? comparablePrice(currentPrice, priceCurrency, analysis) : null;
-  const isCurrencyMismatch = analysis != null && currencyMismatch(currentPrice, priceCurrency, analysis);
   const itemMos = item.mosPercent; // fraction 0–0.8, the user's per-ticker knob
+  // One read of the analysis against the quote, with the ITEM's margin in place of the
+  // analysis's own: verdict, buy target, distance and signal all come from it.
+  const read = analysis
+    ? readValuation(analysis, { price: currentPrice, currency: priceCurrency }, { mosFractionOverride: itemMos })
+    : null;
+  // The price the ruler dot sits on: null when the quote is in another currency than the
+  // analysis (the read then carries no verdict either), and then a note says so.
+  const isCurrencyMismatch = read?.currencyMismatch ?? false;
+  const verdictPrice = read && !isCurrencyMismatch ? read.price : null;
   // Display name for each analyst lens (closes over the passed-in t).
   const analystLabel = (angle: AnalystAngle) =>
     angle === "skeptic" ? t("analystSkeptic") : angle === "optimist" ? t("analystOptimist") : t("analystQuality");
@@ -233,30 +238,17 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
       : null;
 
   // Verdict/zones prefer the consensus (base analysis + every analyst lens that ran) over
-  // the base analysis alone — verdictBasis decides, the same rule as /analyses, the
-  // portfolio and the digest. The buy target re-discounts it with the ITEM's MoS.
-  const verdictBaseIntrinsic = analysis ? verdictBasis(analysis)?.intrinsicBase ?? null : null;
-  const buyTargetBase = analysis ? watchlistBuyTarget(analysis, itemMos) : null;
-  const verdict: Verdict | null =
-    verdictBaseIntrinsic != null && buyTargetBase != null && verdictPrice != null
-      ? getVerdict(verdictPrice, buyTargetBase, verdictBaseIntrinsic)
-      : null;
+  // the base analysis alone — the read decides, the same rule as /analyses, the portfolio
+  // and the digest. Its buy target is re-discounted with the ITEM's MoS.
+  const verdictBaseIntrinsic = read?.intrinsic.base ?? null;
+  const buyTargetBase = read?.buyTarget.base ?? null;
+  const verdict: Verdict | null = read?.verdict ?? null;
   // Distance of the price from the buy target (the actionable reference).
-  const buyTargetPct =
-    buyTargetBase != null && verdictPrice != null
-      ? ((verdictPrice - buyTargetBase) / buyTargetBase) * 100
-      : null;
+  const buyTargetPct = read?.distanceToBuyPct ?? null;
 
   // "low" when the bull↔bear cone dwarfs the price-vs-fair-value edge: the verdict is
   // inside the model's own uncertainty. Deterministic, no AI. Same flag as /analyses.
-  const weakSignal =
-    intrinsic && verdictBaseIntrinsic != null && verdictPrice != null
-      ? getSignalStrength(verdictPrice, {
-          bear: intrinsic.bear,
-          base: verdictBaseIntrinsic,
-          bull: intrinsic.bull,
-        }) === "low"
-      : false;
+  const weakSignal = read?.signal === "low";
 
   const verdictLabel = (v: Verdict) =>
     v === "buy" ? t("verdictBuy") : v === "watch" ? t("verdictWatch") : t("verdictOver");
@@ -347,10 +339,12 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                 <span className="text-slate-600">{t("priceNa")}</span>
               )}
               {isCurrencyMismatch && <span className="text-[10px] text-slate-500">{t("verdictCurrencyMismatch")}</span>}
-              {verdict && buyTargetPct != null ? (
+              {/* No distance on a buy target that is not positive: the verdict alone. */}
+              {verdict ? (
                 <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_BADGE[verdict]}`}>
-                  {verdictLabel(verdict)} {buyTargetPct > 0 ? "+" : ""}
-                  {buyTargetPct.toFixed(0)}%
+                  {buyTargetPct != null
+                    ? `${verdictLabel(verdict)} ${buyTargetPct > 0 ? "+" : ""}${buyTargetPct.toFixed(0)}%`
+                    : verdictLabel(verdict)}
                 </span>
               ) : !hasFV ? (
                 <span className="text-[10px] text-slate-600">{t("watchlistNoLastRun")}</span>
@@ -420,9 +414,10 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
           {intrinsic && buyTargetBase != null ? (
             <>
               {/* Verdict line */}
-              {verdict && buyTargetPct != null && (
+              {verdict && (
                 <p className="mb-3 text-xs">
                   <span className={`font-semibold ${VERDICT_TEXT[verdict]}`}>{verdictLabel(verdict)}</span>
+                  {buyTargetPct != null && (
                   <span className="text-slate-400">
                     {" · "}
                     {Math.abs(buyTargetPct).toFixed(0)}%{" "}
@@ -434,6 +429,7 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                         ? t("belowBuyTargetPhrase")
                         : t("aboveBuyTargetPhrase")}
                   </span>
+                  )}
                 </p>
               )}
 

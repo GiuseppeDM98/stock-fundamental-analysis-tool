@@ -15,6 +15,7 @@ import {
   fetchDividendTotals,
 } from "@/lib/portfolio";
 import { getExitSignal } from "@/lib/report/latest-analysis";
+import { grossUpToIntrinsic } from "@/lib/report/valuation";
 import { fetchAnalyses } from "@/lib/analyses";
 import { isDone } from "@/lib/report/run-status";
 import { realizedPnlNative, holdingDays, estimateCapitalGainsTax } from "@/lib/portfolio-math";
@@ -147,22 +148,28 @@ function TickerAnalysesInline({
               </button>
             </div>
           )}
+          {/* A history, one line per analysis: each report's own base in its own currency,
+              never a verdict (that is the exit signal above, on the newest valued one). */}
           <ul className="space-y-1 pl-2 border-l border-slate-700">
-            {analyses.map((a) => (
-              <li key={a.id} className="text-xs text-slate-400">
-                <a
-                  href={`/analyses/${a.id}`}
-                  className="hover:text-slate-200 transition"
-                >
-                  {formatDate(a.createdAt)} · MoS {a.mosPercent}%
-                  {a.fairValueBase != null && (
-                    a.mosPercent > 0
-                      ? ` · Buy Target ${a.fairValueBase.toFixed(2)} · FV ${(a.fairValueBase / (1 - a.mosPercent / 100)).toFixed(2)}`
-                      : ` · FV base ${a.fairValueBase.toFixed(2)}`
-                  )}
-                </a>
-              </li>
-            ))}
+            {analyses.map((a) => {
+              // A no-break space: the currency never parts from its figure at a line end.
+              const unit = a.currency ? `${a.currency}\u00a0` : "";
+              return (
+                <li key={a.id} className="text-xs text-slate-400">
+                  <a
+                    href={`/analyses/${a.id}`}
+                    className="hover:text-slate-200 transition"
+                  >
+                    {formatDate(a.createdAt)} · MoS {a.mosPercent}%
+                    {a.fairValueBase != null && (
+                      a.mosPercent > 0
+                        ? ` · Buy Target ${unit}${a.fairValueBase.toFixed(2)} · FV ${unit}${grossUpToIntrinsic(a.fairValueBase, a.mosPercent / 100).toFixed(2)}`
+                        : ` · FV base ${unit}${a.fairValueBase.toFixed(2)}`
+                    )}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
@@ -271,7 +278,9 @@ function AggregatedPositionRow({
                 <span className="text-slate-600">→</span>
                 <span className="text-slate-600">{t("loadingState")}</span>
               </>
-            ) : null}
+            ) : (
+              <span className="text-slate-600">{t("priceNa")}</span>
+            )}
             {pnl != null && (
               <span
                 className={`rounded-sm px-1.5 py-0.5 font-semibold ${
@@ -635,9 +644,15 @@ type ClosePositionModalProps = {
 
 function ClosePositionModal({ position, currentPrice, onCancel, onClosed }: ClosePositionModalProps) {
   const { t } = useLanguage();
-  const [sellPrice, setSellPrice] = useState<number>(currentPrice ?? position.purchasePrice);
+  // Without a live price the field starts empty: the purchase price as a default would
+  // save a sale at cost, a realized P&L of 0, on one click.
+  // The fields keep the text as typed: a number in state would wipe the "0" of "0.05"
+  // while it is being typed (0 renders as "") and leave 5, a sale at a hundredfold.
+  const [sellPriceText, setSellPriceText] = useState<string>(currentPrice != null ? String(currentPrice) : "");
+  const sellPrice = parseFloat(sellPriceText) || 0;
   const [sellDate, setSellDate] = useState<string>(new Date().toISOString().slice(0, 10));
-  const [sharesToSell, setSharesToSell] = useState<number>(position.shares);
+  const [sharesText, setSharesText] = useState<string>(String(position.shares));
+  const sharesToSell = parseFloat(sharesText) || 0;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -696,8 +711,8 @@ function ClosePositionModal({ position, currentPrice, onCancel, onClosed }: Clos
                 type="number"
                 min="0.0001"
                 step="0.0001"
-                value={sellPrice || ""}
-                onChange={(e) => setSellPrice(parseFloat(e.target.value) || 0)}
+                value={sellPriceText}
+                onChange={(e) => setSellPriceText(e.target.value)}
                 className={inputClass}
                 required
               />
@@ -723,8 +738,8 @@ function ClosePositionModal({ position, currentPrice, onCancel, onClosed }: Clos
               min="0.001"
               max={position.shares}
               step="0.001"
-              value={sharesToSell || ""}
-              onChange={(e) => setSharesToSell(parseFloat(e.target.value) || 0)}
+              value={sharesText}
+              onChange={(e) => setSharesText(e.target.value)}
               className={inputClass}
               required
             />
@@ -874,6 +889,7 @@ function SummaryBar({
   currentPrices,
   fxRates,
   totalDividendsEur,
+  pricesLoading,
 }: {
   positions: Position[]; // open positions only
   closedPositions: Position[];
@@ -881,8 +897,12 @@ function SummaryBar({
   // Map currency → rate vs EUR (e.g. USD: 1.08 means 1 EUR = 1.08 USD)
   fxRates: Record<string, number>;
   totalDividendsEur: number;
+  pricesLoading: boolean;
 }) {
   const { t } = useLanguage();
+  // Open holdings the quote route gave no price for: out of value and cost below, and
+  // named under the bar, so that a lower total is not read as a loss or a sale.
+  const unpriced = pricesLoading ? [] : [...new Set(positions.filter((p) => currentPrices[p.ticker] == null).map((p) => p.ticker))];
   let totalCostEur = 0;
   let totalValueEur = 0;
   let totalTaxEur = 0;
@@ -1051,6 +1071,9 @@ function SummaryBar({
         ))}
       </div>
 
+      {unpriced.length > 0 && (
+        <p className="mt-2 text-[11px] text-slate-500">{t("totalsExcludeNoQuote").replace("{tickers}", unpriced.join(", "))}</p>
+      )}
       {hasNonEurPositions && (
         <p className="mt-2 text-right text-[10px] text-slate-600">{t("convertedToEur")}</p>
       )}
@@ -1254,6 +1277,7 @@ export default function PortfolioList() {
           currentPrices={currentPrices}
           fxRates={fxRates}
           totalDividendsEur={totalDividendsEur}
+          pricesLoading={pricesLoading}
         />
       )}
 
@@ -1378,7 +1402,9 @@ export default function PortfolioList() {
                         <span className="text-slate-600">→</span>
                         <span className="text-slate-600">{t("loadingState")}</span>
                       </>
-                    ) : null}
+                    ) : (
+                      <span className="text-slate-600">{t("priceNa")}</span>
+                    )}
                     {pnl != null && (
                       <span
                         className={`rounded-sm px-1.5 py-0.5 font-semibold ${

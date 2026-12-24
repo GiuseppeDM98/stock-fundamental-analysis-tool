@@ -8,6 +8,7 @@ import { isDeepValuePhase } from "@/types/ai-run";
 import { readAnalysisExtract } from "@/lib/datasets/store";
 import { aggregateOpenLots } from "@/lib/portfolio-math";
 import type { Triple } from "@/lib/report/valuation";
+import type { SavedAnalysis } from "@/types/analysis";
 import {
   hasFullTriple,
   parseDeepValueJson,
@@ -101,6 +102,35 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
   // and the start markers before rendering.
   const markdown = stripJsonBlock(analysis.reportMd);
 
+  // The row as the valuation read wants it: the numeric columns, the currency, the margin
+  // and the run's state. No text blob crosses to the client a second time (the report goes
+  // as `markdown`, the lenses' texts as the panel's own props).
+  const savedRow: SavedAnalysis = {
+    id: analysis.id,
+    ticker: analysis.ticker,
+    companyName: analysis.companyName,
+    reportMd: "",
+    mosPercent: analysis.mosPercent,
+    priceAtAnalysis: analysis.priceAtAnalysis,
+    priceCurrency: analysis.priceCurrency,
+    currency: analysis.currency,
+    valuationMethod: analysis.valuationMethod,
+    fairValueBull: analysis.fairValueBull,
+    fairValueBase: analysis.fairValueBase,
+    fairValueBear: analysis.fairValueBear,
+    reviewFairValueBull: analysis.reviewFairValueBull,
+    reviewFairValueBase: analysis.reviewFairValueBase,
+    reviewFairValueBear: analysis.reviewFairValueBear,
+    optimistFairValueBull: analysis.optimistFairValueBull,
+    optimistFairValueBase: analysis.optimistFairValueBase,
+    optimistFairValueBear: analysis.optimistFairValueBear,
+    qualityFairValueBull: analysis.qualityFairValueBull,
+    qualityFairValueBase: analysis.qualityFairValueBase,
+    qualityFairValueBear: analysis.qualityFairValueBear,
+    runStatus: "done",
+    createdAt: analysis.createdAt.toISOString(),
+  };
+
   return (
     <main className="mx-auto max-w-3xl px-4 py-10">
       <DetailBreadcrumb ticker={analysis.ticker} />
@@ -109,6 +139,7 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
           every card reads the same price (live, else the price saved with the analysis). A
           row without a complete valuation block gets the Markdown fallback only. */}
       <AnalysisDetailBody
+        analysis={savedRow}
         analysisId={analysis.id}
         ticker={analysis.ticker}
         companyName={analysis.companyName}

@@ -1,4 +1,5 @@
 import type { DeepValueResult } from "./types";
+import { grossUpToIntrinsic } from "@/lib/report/valuation";
 
 type Props = {
   result: DeepValueResult;
@@ -44,7 +45,7 @@ export default function RecapTable({
   // Intrinsic fair value = the buy target grossed back up by the MoS (stored values are buy targets).
   // null when MoS = 0 (then the displayed value already IS the fair value).
   const intrinsicOf = (buyTarget: number): number | null =>
-    mosPercent > 0 ? buyTarget / (1 - mosPercent / 100) : null;
+    mosPercent > 0 ? grossUpToIntrinsic(buyTarget, mosPercent / 100) : null;
 
   const valueColumnLabel = `${result.currency} ${mosPercent > 0 ? `${buyTargetHeader} (-${mosPercent}%)` : fairValueHeader}`;
 

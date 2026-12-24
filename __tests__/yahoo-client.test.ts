@@ -2,13 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 
 // The adapter builds its client at module load: the class is replaced before the import.
 const chartMock = vi.hoisted(() => vi.fn());
+const quoteMock = vi.hoisted(() => vi.fn());
 vi.mock("yahoo-finance2", () => ({
   default: class {
     chart = chartMock;
+    quote = quoteMock;
   },
 }));
 
-import { extractRawNumber, getPriceHistory, mapFundamentalsFromTimeSeries } from "../lib/yahoo-client";
+import { extractRawNumber, getPriceHistory, getQuote, mapFundamentalsFromTimeSeries, NO_PRICE_MESSAGE } from "../lib/yahoo-client";
 
 describe("yahoo mapper", () => {
   it("extractRawNumber handles both numeric and {raw} shapes", () => {
@@ -145,4 +147,22 @@ describe("getPriceHistory", () => {
 
     await expect(getPriceHistory("TEST", "5y")).rejects.toThrow(/rate limit/);
   }, 10_000);
+});
+
+describe("getQuote", () => {
+  it("returns the quote of a priced ticker with its fields normalized", async () => {
+    quoteMock.mockResolvedValueOnce({ symbol: "eni.mi", shortName: "Eni", currency: "EUR", fullExchangeName: "Milan", regularMarketPrice: 14.2 });
+    const quote = await getQuote("ENI.MI");
+    expect(quote).toMatchObject({ ticker: "ENI.MI", shortName: "Eni", currency: "EUR", regularMarketPrice: 14.2 });
+  });
+
+  it.each([
+    ["no price field", {}],
+    ["a price of 0", { regularMarketPrice: 0 }],
+    ["a negative price", { regularMarketPrice: -1 }],
+    ["a price that is not a number", { regularMarketPrice: Number.NaN }],
+  ])("throws on %s: a quote without a positive price is no quote", async (_label, fields) => {
+    quoteMock.mockResolvedValueOnce({ symbol: "SUSP", shortName: "Suspended plc", currency: "GBp", ...fields });
+    await expect(getQuote("SUSP")).rejects.toThrow(NO_PRICE_MESSAGE);
+  });
 });

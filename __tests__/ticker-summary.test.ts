@@ -113,6 +113,15 @@ describe("buildTickerSummary", () => {
     expect(s.currencyMismatch).toBe(false);
   });
 
+  it("should give no verdict, distance or signal on a price of 0, which no quote carries any more", () => {
+    const s = buildTickerSummary(input({ price: 0 }));
+
+    expect(s.verdict).toBeNull();
+    expect(s.distanceToBuyTargetPct).toBeNull();
+    expect(s.signal).toBeNull();
+    expect(s.currencyMismatch).toBe(false);
+  });
+
   it("should give no verdict on a quote in another currency than the analysis, and say so", () => {
     const s = buildTickerSummary(input({ currency: "GBp" }));
 

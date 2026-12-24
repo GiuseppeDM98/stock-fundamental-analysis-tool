@@ -216,7 +216,9 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
   } else {
     try {
       const quote = await getQuote(body.ticker);
-      currentPrice = quote.regularMarketPrice;
+      // getQuote throws on a quote with no price; the guard keeps a 0 from any other
+      // source out of the prompt and the gates, where it would read as authoritative.
+      currentPrice = quote.regularMarketPrice > 0 ? quote.regularMarketPrice : undefined;
       currency = quote.currency ?? "";
     } catch {
       // Non-fatal — omit the authoritative-price clause and let the review run.

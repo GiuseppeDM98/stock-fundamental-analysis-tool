@@ -110,7 +110,7 @@ Stessi controlli, più il limite Zod del PATCH: `critiqueMd` fra 1 e **60.000** 
 
 Mappa angolo→colonne con `ANALYST_COLUMNS` di `lib/report/consensus.ts` (lo scettico usa le colonne legacy `review*`). Qui l'UPDATE SQL diretto va bene: le righe esistono già. `*BlindJson` = `JSON.stringify` della terna di fase 1 sanificata (`sanitizeDeepValueResult`), come la scrive il pannello dell'app; `*ResultJson` = il JSON finale sanificato.
 
-Calcola il consenso come `lib/report/consensus.ts`: media dell'analisi base e di ogni lente che ha girato, e il verdetto con `getVerdict(prezzo, buyTargetBase, intrinsecoBase)`.
+Calcola il consenso come `lib/report/consensus.ts`: media dell'analisi base e di ogni lente che ha girato, e il verdetto come `readValuation` (`lib/report/valuation-read.ts`): buy fino al prezzo d'acquisto base compreso, watch fino all'intrinseco base compreso, oltre over.
 
 ## Trappole già pagate
 

@@ -42,11 +42,11 @@
 
 - **Exit signal — "At Fair Value"** — when a holding's price reaches the intrinsic base fair value from your most recent saved analysis that has one, an amber ⚠ At Fair Value badge appears in the position row with a Re-analyze → shortcut that runs a fresh, independent Deep Value analysis. The threshold is the point where your original margin of safety is fully consumed; use the Advisor afterwards to decide whether to hold, add, or exit.
 
-- **Portfolio ↔ analyses cross-linking** — each position shows how many saved analyses exist for its ticker, expandable inline with date, MoS%, buy target and intrinsic value, and a link to the full report. Each saved analysis conversely shows an open-position badge with shares, WAC, and live P&L.
+- **Portfolio ↔ analyses cross-linking** — each position shows how many saved analyses exist for its ticker, expandable inline with date, MoS%, buy target and intrinsic value in the analysis's currency, and a link to the full report. Each saved analysis conversely shows an open-position badge with shares, WAC, and live P&L.
 
 - **Watchlist, redesigned with a daily digest** — the watchlist is now a compact card per ticker, matching the saved-analyses page: expand a card for the same **valuation ruler** (buy/watch/rich zones, your fair value, one tick per analyst lens that ran, and the consensus) and a Fair value ↔ Buy target toggle, plus a BUY/WATCH/OVER verdict at a glance. The email digest now arrives **daily**, with a richer per-ticker layout: price, gap vs. your buy target, a Bear/Base/Bull breakdown split into Analysis / each analyst lens that ran / Consensus, your buy target, and the date of the underlying analysis. Each entry still has its own MoS% slider, a per-row **Analyze** button, and a price-proximity badge. Pause the digest without deleting the list, or trigger an update on demand (rate-limited to once per 24h).
 
-- **Saved analyses, redesigned** — reports are grouped by ticker as compact cards showing the live price and a **Buy / Watch / Over-FV verdict** at a glance. Expand a card for a single **valuation ruler** that places the current price on the Bear→Bull range with clear buy / watch zones, your fair value, one tick per analyst lens that ran, and the consensus all marked on one axis (with their values), plus a compact comparison table you can flip between fair value and buy target. Metadata (performance, open-position P&L) and actions live in the expanded view; older analyses stay in a collapsible history. Search by ticker/name, filter to "Under FV", or sort by recent / ticker / performance. A performance badge shows `$priceAtSave → $priceNow ±X%`.
+- **Saved analyses, redesigned** — reports are grouped by ticker as compact cards showing the live price and a **Buy / Watch / Over-FV verdict** at a glance. Expand a card for a single **valuation ruler** that places the current price on the Bear→Bull range with clear buy / watch zones, your fair value, one tick per analyst lens that ran, and the consensus all marked on one axis (with their values), plus a compact comparison table you can flip between fair value and buy target. Metadata (performance, open-position P&L) and actions live in the expanded view; older analyses stay in a collapsible history. Search by ticker/name, filter to "Under FV" (the stocks whose card reads BUY, one priced exactly at its buy target included), or sort by recent / ticker / performance. A performance badge shows `$priceAtSave → $priceNow ±X%`. The saved analysis page itself shows that analysis's verdict and how far the price is from its buy target, also when the live price is unavailable and the price at analysis stands in.
 
 - **User accounts** — register with email and password to save reports, revisit them at `/analyses`, and re-run any analysis with one click (ticker pre-filled).
 
@@ -75,6 +75,8 @@
 - Added **ticker links**: the ticker on Saved Analyses, the watchlist, the portfolio, the home page and in the email digest now links to that stock's own page.
 
 ## 🐛 Bug Fixes
+
+- Fixed a **stock with no price reading as a bargain**: a listing quoted at 0 (suspended, for instance) showed as a BUY at a 100% discount on the lists, in the digest and in the Advisor's summary, and a holding in it as a 100% loss. Such a stock now simply has no price: no verdict, no gain or loss, and the saved analysis page falls back to the price at analysis. A new analysis cannot be started on it until it has a price again, and closing such a holding asks you for the sell price instead of proposing one. On the Portfolio page its row says «Price n/a» and a line under the totals names the holdings they leave out; the value-over-time chart keeps the last known price for it, so the line no longer drops and no false «capital deployed» marker appears when the price comes back. A dividend paid in dollars or sterling on a stock you hold in another currency is now recorded too (it used to be dropped).
 
 - Fixed the **watchlist digest email breaking on special characters**: a company name containing «&» or «<» could break that stock's card. Names, tickers and methods now show exactly as typed.
 
@@ -224,8 +226,9 @@
 
 - Registration can be disabled via the `DISABLE_REGISTRATION=true` environment variable — useful to lock down the app after initial setup.
 - AI fair value targets are always computed server-side and cannot be manipulated by the client.
-- Updated the app's dependencies so no known vulnerabilities remain. It now needs Safari 16.4+, Chrome/Edge 111+ or Firefox 128+; older iPhones on iOS 16.3 or earlier will render it incorrectly.
+- Updated the app's dependencies to close their known vulnerabilities. It now needs Safari 16.4+, Chrome/Edge 111+ or Firefox 128+; older iPhones on iOS 16.3 or earlier will render it incorrectly.
 - Updated Next.js to 15.5.29, which fixes a critical remote code execution advisory in image optimization (GHSA-2464-fhr4-w9xw), a denial of service in Server Actions (GHSA-p3m5-59mp-jv5r) and three moderate advisories (GHSA-7qx7-33qx-rqx2, GHSA-f3mh-rxg3-f5g2, GHSA-pc58-hwjq-p385). Self-hosted deployments should update.
+- Updated the HTML parser behind the dividend lookup and the test and database tooling to close newly published advisories. What remains is one advisory inside the database command-line tool, used in development and at build time and never by the running app, waiting for that tool's next major release. Running the tests now needs Node.js 22.22.2+ or 24.15+.
 
 ## 📚 Documentation
 

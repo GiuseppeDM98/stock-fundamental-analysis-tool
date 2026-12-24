@@ -1,9 +1,9 @@
 // The deterministic summary of one ticker: which saved analysis speaks for it, what the
 // price says against it, how the estimate moved, what the user holds and watches. One
 // computation for every surface that sums a ticker up (the Advisor's prompt, the hub's
-// recent strip), so they cannot disagree on the verdict the lists already show: every rule
-// here is the one of lib/report/* (latest analysis with values, consensus first, one
-// currency), only gathered. Pure — no I/O, shared by client and server.
+// recent strip), so they cannot disagree on the verdict the lists already show: the verdict,
+// its base, the distance and the signal are readLatestValuation's (lib/report/valuation-read.ts),
+// only gathered with the rest. Pure — no I/O, shared by client and server.
 //
 // Scales: `intrinsic`, `consensus` and `analysts` are fair values (grossed up with the
 // analysis's own MoS); `basis.buyTargetBase` and `watchlistBuyTarget` are buy targets.
@@ -16,18 +16,12 @@ import { sameCurrency } from "@/lib/grounding/currency";
 import { isAnalysisStalePreEarnings, isFutureEarnings } from "@/lib/earnings";
 import { consensusTriple, presentAnalysts } from "@/lib/report/consensus";
 import { computeEvolutionChain, type Evolution } from "@/lib/report/evolution";
-import {
-  comparablePrice,
-  currencyMismatch,
-  latestAnalysisWithValues,
-  verdictBasis,
-  watchlistBuyTarget,
-  type VerdictBasis,
-} from "@/lib/report/latest-analysis";
+import { watchlistBuyTarget, type VerdictBasis } from "@/lib/report/latest-analysis";
 import { isDone } from "@/lib/report/run-status";
-import { getSignalStrength, type SignalStrength } from "@/lib/report/signal";
-import { grossUpToIntrinsic, type Triple } from "@/lib/report/valuation";
-import { getVerdict, type Verdict } from "@/lib/report/verdict";
+import type { SignalStrength } from "@/lib/report/signal";
+import { grossUpTriple, type Triple } from "@/lib/report/valuation";
+import { readLatestValuation } from "@/lib/report/valuation-read";
+import type { Verdict } from "@/lib/report/verdict";
 
 export type TickerSummaryInput = {
   ticker: string;
@@ -53,6 +47,7 @@ export type TickerSummary = {
   /** Finished analyses only: a run in progress or cut is not an analysis. */
   analysisCount: number;
   basis: VerdictBasis | null;
+  /** The REPORT's own triple, grossed up: with a lens its base is not basis.intrinsicBase. */
   intrinsic: Triple | null;
   consensus: Triple | null;
   analysts: { angle: AnalystAngle; triple: Triple }[];
@@ -75,20 +70,14 @@ export type TickerSummary = {
   staleForEarnings: boolean;
 };
 
-function grossUpTriple(t: Triple, mosFraction: number): Triple {
-  return {
-    bear: grossUpToIntrinsic(t.bear, mosFraction),
-    base: grossUpToIntrinsic(t.base, mosFraction),
-    bull: grossUpToIntrinsic(t.bull, mosFraction),
-  };
-}
-
 export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
   // Unfinished runs leave before any count: a caller that forgot the filter must not see a
   // cut run in analysisCount or as a step of the evolution.
   const analyses = input.analyses.filter(isDone);
-  const latest = latestAnalysisWithValues(analyses);
-  const basis = latest ? verdictBasis(latest) : null;
+  // One read against the quote: which analysis speaks, and what the price says against it.
+  // A quote in another currency leaves verdict, distance and signal null.
+  const read = readLatestValuation(analyses, { price: input.price, currency: input.currency });
+  const latest = read?.analysis ?? null;
   const mos = (latest?.mosPercent ?? 0) / 100;
 
   const intrinsic = latest
@@ -98,11 +87,6 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
   const analysts = latest
     ? presentAnalysts(latest).map(({ angle, triple }) => ({ angle, triple: grossUpTriple(triple, mos) }))
     : [];
-
-  // The price only in the analysis's own currency: a GBp quote against GBP values is off by
-  // a factor of 100, so on a mismatch the three reads below stay null.
-  const comparable = latest ? comparablePrice(input.price, input.currency, latest) : null;
-  const weighable = comparable != null && basis != null && intrinsic != null;
 
   const lots = aggregateOpenLots(input.positions);
   const holding = lots
@@ -120,19 +104,16 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
     ticker: input.ticker,
     latest,
     analysisCount: analyses.length,
-    basis,
+    basis: read ? { buyTargetBase: read.buyTarget.base, intrinsicBase: read.intrinsic.base, source: read.source } : null,
     intrinsic,
     consensus: consensusBuyTarget ? grossUpTriple(consensusBuyTarget, mos) : null,
     analysts,
     price: input.price,
     currency: input.currency,
-    currencyMismatch: latest != null && currencyMismatch(input.price, input.currency, latest),
-    verdict: weighable ? getVerdict(comparable, basis.buyTargetBase, basis.intrinsicBase) : null,
-    distanceToBuyTargetPct: weighable ? ((comparable - basis.buyTargetBase) / basis.buyTargetBase) * 100 : null,
-    // The same triple the /analyses ruler weighs: the model's own cone around the verdict's base.
-    signal: weighable
-      ? getSignalStrength(comparable, { bear: intrinsic.bear, base: basis.intrinsicBase, bull: intrinsic.bull })
-      : null,
+    currencyMismatch: read?.currencyMismatch ?? false,
+    verdict: read?.verdict ?? null,
+    distanceToBuyTargetPct: read?.distanceToBuyPct ?? null,
+    signal: read?.signal ?? null,
     evolution: computeEvolutionChain(analyses),
     holding,
     watchlistBuyTarget: latest && input.watchlistItem ? watchlistBuyTarget(latest, input.watchlistItem.mosPercent) : null,

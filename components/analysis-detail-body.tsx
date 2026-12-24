@@ -11,7 +11,7 @@
 // the plain Markdown fallback: no quote fetch, no checks card, no analyst panel.
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/context/language-context";
-import ReportShell from "@/components/report/report-shell";
+import ReportShell, { type VerdictLabels } from "@/components/report/report-shell";
 import ReportBody from "@/components/report/report-body";
 import { ValuationChecksCard } from "@/components/report/valuation-checks-card";
 import { DatasetTables } from "@/components/report/dataset-tables";
@@ -20,9 +20,10 @@ import { DividendOutlook } from "@/components/report/dividend-outlook";
 import AnalystPanel from "@/components/analyst-panel";
 import OpenPositionBanner from "@/components/open-position-banner";
 import { sameCurrency } from "@/lib/grounding/currency";
+import { readValuation } from "@/lib/report/valuation-read";
 import type { DeepValueResult } from "@/components/report/types";
 import type { GroundedFinancials } from "@/types/grounding";
-import type { AnalystAngle } from "@/types/analysis";
+import type { AnalystAngle, SavedAnalysis } from "@/types/analysis";
 import type { Triple } from "@/lib/report/valuation";
 
 type PagePrice =
@@ -35,6 +36,9 @@ type PagePrice =
 type OpenPosition = { totalShares: number; weightedAvgCost: number; currency: string | null };
 
 type Props = {
+  // The saved row, without its text blobs: what the verdict beside the method badges is
+  // read from (the columns, not the report's JSON block).
+  analysis: SavedAnalysis;
   analysisId: string;
   ticker: string;
   companyName: string;
@@ -70,7 +74,8 @@ async function resolvePagePrice(ticker: string, priceAtAnalysis: number | null, 
     const res = await fetch(`/api/quote/${encodeURIComponent(ticker)}`);
     if (!res.ok) return fallback;
     const quote = await res.json();
-    if (typeof quote?.regularMarketPrice !== "number" || !Number.isFinite(quote.regularMarketPrice)) return fallback;
+    // The route answers 400 for a ticker with no price; a 0 in any answer is no price either.
+    if (typeof quote?.regularMarketPrice !== "number" || !Number.isFinite(quote.regularMarketPrice) || quote.regularMarketPrice <= 0) return fallback;
     const currency = typeof quote.currency === "string" ? quote.currency : "";
     return { status: "ready", value: quote.regularMarketPrice, currency, source: "live" };
   } catch {
@@ -104,6 +109,7 @@ export default function AnalysisDetailBody(props: Props) {
 }
 
 function ValuationBody({
+  analysis,
   analysisId,
   ticker,
   companyName,
@@ -136,6 +142,17 @@ function ValuationBody({
 
   const ready = price.status === "ready" ? price : null;
 
+  // The verdict of THIS analysis (not of the ticker's newest one) against the page's one
+  // price; on the price saved with the analysis it still shows, and says which price it is.
+  // The row is the one the page loaded: a lens finishing here does not move it until a reload.
+  const read = ready ? readValuation(analysis, { price: ready.value, currency: ready.currency }) : null;
+  const verdictLabels: VerdictLabels = {
+    verdict: { buy: t("verdictBuy"), watch: t("verdictWatch"), over: t("verdictOver") },
+    below: read?.source === "consensus" ? t("belowBuyTargetConsensusPhrase") : t("belowBuyTargetPhrase"),
+    above: read?.source === "consensus" ? t("aboveBuyTargetConsensusPhrase") : t("aboveBuyTargetPhrase"),
+    priceNote: ready?.source === "analysis" ? t("recapPriceAtAnalysis") : null,
+  };
+
   return (
     <>
       {position && <PositionBanner position={position} price={price} />}
@@ -156,6 +173,8 @@ function ValuationBody({
         currentPrice={ready?.value ?? null}
         priceCurrency={ready?.currency}
         mosPercent={mosPercent}
+        read={read}
+        verdictLabels={verdictLabels}
         labels={{
           recapTableTitle: t("recapTableTitle"),
           recapCurrentPrice: ready?.source === "analysis" ? t("recapPriceAtAnalysis") : t("recapCurrentPrice"),
