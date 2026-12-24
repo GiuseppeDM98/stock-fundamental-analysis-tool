@@ -199,6 +199,17 @@ describe("checkLeverBasis", () => {
 });
 
 describe("checkDcfRecompute", () => {
+  it("does not fail a value per share in another currency than the bridge, nor pass it", () => {
+    // 10.00 a share in the statements' currency, 9.00 in the share's at a rate of 0.90.
+    const converted = { ...BRIDGE, intrinsicPerShare: 9 };
+    const abroad = { bull: converted, base: converted, bear: converted };
+    expect(checkDcfRecompute(DCF, true, abroad, 10, NEW, false)).toMatchObject({ status: "unavailable", detail: expect.stringContaining("per share not checked: two currencies, or an unknown one") });
+    expect(checkDcfRecompute(DCF, true, abroad, 10, NEW).status).toBe("fail");
+    // A bridge already in the share's currency closes and passes; a wrong driver still fails.
+    expect(checkDcfRecompute(DCF, true, BRIDGES, 10, NEW, false).status).toBe("pass");
+    expect(checkDcfRecompute(DCF, true, { ...abroad, base: { ...converted, driverValue: 900 } }, 10, NEW, false).status).toBe("fail");
+  });
+
   it("passes three sums that match their flows and their bridges, with the terminal share", () => {
     const gate = checkDcfRecompute(DCF, true, BRIDGES, 10, NEW);
     expect(gate.status).toBe("pass");

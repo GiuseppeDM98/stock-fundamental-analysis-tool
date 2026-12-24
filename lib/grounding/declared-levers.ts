@@ -149,14 +149,15 @@ export function checkFixedInputs(
 
 export function checkLeverBasis(
   basis: LeverBasis | undefined,
-  baseMultiple: number | undefined,
+  baseMultiple: number | undefined,         // undefined: the method applies none; NaN: it does, and the bridge has none
   anchors: AnchorStat[] | null,             // the printed statistics of the method's own multiple
   isPriceToBook: boolean,                   // methodFamily(result.method) === "pb"
   costOfEquity: number | null | undefined,
   contract: number
 ): Gate {
   const code = "lever_basis" as const;
-  if (!num(baseMultiple)) return { code, status: "unavailable", detail: "the method applies no multiple" };
+  if (baseMultiple === undefined) return { code, status: "unavailable", detail: "the method applies no multiple" };
+  if (!num(baseMultiple)) return contract < LEVERS_CONTRACT ? missing(code, contract) : { code, status: "fail", detail: "no base bridge, or no multiple on it" };
   if (!basis) return missing(code, contract);
   if (basis.kind === "peers" || basis.kind === "judgment") {
     return { code, status: "unavailable", detail: `${basis.kind}: not recomputable · applied ${baseMultiple.toFixed(2)}x` };
@@ -187,22 +188,28 @@ export function checkLeverBasis(
     : { code, status: "fail", detail: `anchor ${exact(basis.anchorValue, 1)}x matches no anchor of own history · ${distance}` };
 }
 
+const bridgePerShare = (bridge: ValuationBridge): number =>
+  bridge.shares === 0 ? NaN : (bridge.driverValue - bridge.netDebt - bridge.minorities) / bridge.shares;
+
+/** The value per share follows from the bridge (a DCF declares no multiple, so no other check
+ *  redoes that step). A share is written to the cent, and is worth no less than nothing: a
+ *  wiped-out bear says 0. */
+function perShareAgrees(bridge: ValuationBridge): boolean {
+  const perShare = bridgePerShare(bridge);
+  return (
+    rel(perShare, bridge.intrinsicPerShare) <= EV_IS_DRIVER_TOLERANCE ||
+    within(perShare, bridge.intrinsicPerShare, CENT_ROUNDING) ||
+    (perShare < 0 && bridge.intrinsicPerShare === 0)
+  );
+}
+
 /** What a scenario's bridge must say after its flows were summed: null when it agrees. The
- *  driver is the declared sum; the per-share value follows from it (a DCF declares no
- *  multiple, so no other check redoes that step); and an equity value has no debt to take. */
+ *  driver is the declared sum, and an equity value has no debt to take. */
 function bridgeDefect(flowKind: DcfDeclaration["flowKind"], enterpriseValue: number, bridge: ValuationBridge | undefined): string | null {
   if (!bridge) return " · no bridge";
   if (rel(bridge.driverValue, enterpriseValue) > EV_IS_DRIVER_TOLERANCE) return " ≠ bridge";
   if (flowKind === "FCFE" && (bridge.netDebt !== 0 || bridge.minorities !== 0)) return " · debt taken off an equity value";
-  const perShare = bridge.shares === 0 ? NaN : (bridge.driverValue - bridge.netDebt - bridge.minorities) / bridge.shares;
-  // A share is written to the cent, and is worth no less than nothing: a wiped-out bear says 0.
-  const agrees =
-    rel(perShare, bridge.intrinsicPerShare) <= EV_IS_DRIVER_TOLERANCE ||
-    within(perShare, bridge.intrinsicPerShare, CENT_ROUNDING) ||
-    (perShare < 0 && bridge.intrinsicPerShare === 0);
-  return !agrees
-    ? ` · per share ${bridge.intrinsicPerShare.toFixed(2)} vs ${perShare.toFixed(2)} from the bridge`
-    : null;
+  return null;
 }
 
 export function checkDcfRecompute(
@@ -210,13 +217,17 @@ export function checkDcfRecompute(
   isDcfMethod: boolean,
   bridges: { bull?: ValuationBridge; base?: ValuationBridge; bear?: ValuationBridge },
   assumedWacc: number | null | undefined,
-  contract: number
+  contract: number,
+  // False: the statements are in one currency and the value per share in another, so a bridge
+  // left in the first misses it by the exchange rate, which nobody declares.
+  sameCurrencies = true
 ): Gate {
   const code = "dcf_recompute" as const;
   if (!dcf) return isDcfMethod ? missing(code, contract) : { code, status: "unavailable", detail: "not a DCF" };
   if (!isDcfMethod) return { code, status: "fail", detail: "dcf declared on a non-DCF method" };
   const parts: string[] = [];
   let ok = true;
+  let unchecked = false;
   for (const name of ["bear", "base", "bull"] as const) {
     const s = dcf[name];
     const re = recomputeDcf(s);
@@ -226,7 +237,12 @@ export function checkDcfRecompute(
       continue;
     }
     const sumOk = rel(re.enterpriseValue, s.enterpriseValue) <= DCF_TOLERANCE;
-    const defect = bridgeDefect(dcf.flowKind, s.enterpriseValue, bridges[name]);
+    const bridge = bridges[name];
+    let defect = bridgeDefect(dcf.flowKind, s.enterpriseValue, bridge);
+    if (defect === null && bridge && !perShareAgrees(bridge)) {
+      if (sameCurrencies || bridge.shares === 0) defect = ` · per share ${bridge.intrinsicPerShare.toFixed(2)} vs ${bridgePerShare(bridge).toFixed(2)} from the bridge`;
+      else unchecked = true;
+    }
     ok &&= sumOk && defect === null;
     parts.push(`${name} ${amount(s.enterpriseValue)} vs ${amount(re.enterpriseValue)} recomputed${defect ?? ""} · terminal ${(re.terminalShare * 100).toFixed(0)}%`);
   }
@@ -234,5 +250,6 @@ export function checkDcfRecompute(
     ok = false;
     parts.push(`base rate ${dcf.base.discountRate.toFixed(2)} ≠ wacc ${assumedWacc.toFixed(2)}`);
   }
-  return { code, status: ok ? "pass" : "fail", detail: parts.join(" · ") };
+  if (unchecked) parts.push("per share not checked: two currencies, or an unknown one");
+  return { code, status: !ok ? "fail" : unchecked ? "unavailable" : "pass", detail: parts.join(" · ") };
 }

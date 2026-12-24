@@ -188,7 +188,8 @@ export function sanitizeCostOfCapital(raw: unknown): CostOfCapital | undefined {
 }
 
 const LEVER_KINDS = new Set<LeverBasis["kind"]>(["history", "peers", "formula", "judgment"]);
-// Declared prose shown in one line or read by a person: bounded, never a reason to drop.
+// Declared prose, read by the report's writer in the JSON and shown on no page: bounded,
+// never a reason to drop.
 const DECLARED_TEXT_MAX_CHARS = 300;
 
 /** An unknown `kind` drops the declaration whole: without it no figure in it has a meaning. */

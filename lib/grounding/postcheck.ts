@@ -857,12 +857,15 @@ function checkDeclaredLevers(result: ParsedAnalystResult, ctx: DatasetContext, f
   const bridges = { bull: result.bull?.bridge, base: result.base?.bridge, bear: result.bear?.bridge };
   // A multiple written on a method that applies none (a DCF's stray 1.0x) is no lever.
   const appliesMultiple = family === null || FAMILY_MULTIPLE[family] !== undefined;
-  const baseMultiple = appliesMultiple ? result.base?.bridge?.multiple : undefined;
+  const declaredMultiple = appliesMultiple ? result.base?.bridge?.multiple : undefined;
+  // P/E, P/B and EV/EBITDA always apply one: a bridge without it is a gap, not another method.
+  const baseMultiple = declaredMultiple ?? (family !== null && FAMILY_MULTIPLE[family] ? NaN : undefined);
+  const sameCurrencies = !ctx.dataset || sameCurrency(ctx.dataset.meta.reportingCurrency, result.currency);
   return [
     checkCostOfCapital(costOfCapital, assumptions?.wacc, contract),
     checkFixedInputs(costOfCapital, facts, baseBridgeForFacts(result, ctx.dataset), contract),
     checkLeverBasis(leverBasis, baseMultiple, printedAnchors(result.method, ctx), family === "pb", costOfCapital?.costOfEquity, contract),
-    checkDcfRecompute(dcf, family === "dcf", bridges, assumptions?.wacc, contract),
+    checkDcfRecompute(dcf, family === "dcf", bridges, assumptions?.wacc, contract, sameCurrencies),
   ];
 }
 

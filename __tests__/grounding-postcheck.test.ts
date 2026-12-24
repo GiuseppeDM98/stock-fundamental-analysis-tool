@@ -1210,6 +1210,24 @@ describe("the declared levers, read from a result and its contract", () => {
     expect(gate(5.4).status).toBe("fail");
   });
 
+  it("fails a method that applies a multiple when its base bridge has none, from the contract on", () => {
+    const { multiple: _multiple, ...bridge } = OLD_MULTIPLE.base!.bridge!;
+    const bare = { ...OLD_MULTIPLE, base: { ...OLD_MULTIPLE.base!, bridge } };
+    expect(levers({ ...bare, contract: 2 }).lever_basis).toMatchObject({ status: "fail", detail: "no base bridge, or no multiple on it" });
+    expect(levers(bare).lever_basis).toMatchObject({ status: "unavailable", detail: "saved before this check" });
+  });
+
+  it("leaves a DCF's per-share step unchecked when the statements are in another currency", () => {
+    const s = { flows: [1000, 1000, 1000, 1000, 1000], discountRate: 10, terminalGrowth: 0, enterpriseValue: 10000 };
+    const dcf = { flowKind: "FCFF" as const, perimeter: "", firstYear: 2026, bull: s, base: s, bear: s };
+    const at = { fairValue: 9, deltaPercent: 0, bridge: { driver: "EV", driverValue: 10000, driverYear: 2026, netDebt: 0, minorities: 0, shares: 1000, intrinsicPerShare: 9 } };
+    const input = makeInput({ method: "DCF", contract: 2, dcf, assumptions: { wacc: 10, roic: null, terminalGrowth: 0 }, bear: at, base: at, bull: at });
+    const gate = (reportingCurrency: string) =>
+      checkValuationBridges({ ...input, currency: "EUR" }, 0, 14.18, "EUR", makeExtract({ ...EXTRACT, meta: makeMeta({ reportingCurrency }) }))!.gates.find((g) => g.code === "dcf_recompute")!.status;
+    expect(gate("USD")).toBe("unavailable");
+    expect(gate("EUR")).toBe("fail");
+  });
+
   it("asks no lever of a method that applies none, even with a stray multiple on its bridge", () => {
     const base = OLD_DCF.base;
     const stray = { ...OLD_DCF, contract: 2, base: { ...base, bridge: { ...base.bridge!, multiple: 1 } } };
