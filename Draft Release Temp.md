@@ -77,6 +77,7 @@
 ## 🐛 Bug Fixes
 
 - Fixed a **stock with no price reading as a bargain**: a listing quoted at 0 (suspended, for instance) showed as a BUY at a 100% discount on the lists, in the digest and in the Advisor's summary, and a holding in it as a 100% loss. Such a stock now simply has no price: no verdict, no gain or loss, and the saved analysis page falls back to the price at analysis. A new analysis cannot be started on it until it has a price again, and closing such a holding asks you for the sell price instead of proposing one. On the Portfolio page its row says «Price n/a» and a line under the totals names the holdings they leave out; the value-over-time chart keeps the last known price for it, so the line no longer drops and no false «capital deployed» marker appears when the price comes back. A dividend paid in dollars or sterling on a stock you hold in another currency is now recorded too (it used to be dropped).
+- Fixed **a price below 0.10 typed by hand losing its zero**: typing «0.05» as the purchase price (or as the number of shares) of a new position, or as the sell price when closing one, left 5 in the field and saved it. The fields now keep what you type.
 
 - Fixed the **watchlist digest email breaking on special characters**: a company name containing «&» or «<» could break that stock's card. Names, tickers and methods now show exactly as typed.
 

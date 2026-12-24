@@ -209,6 +209,39 @@ describe("PortfolioList — closing a lot", () => {
   });
 });
 
+describe("PortfolioList — adding a purchase", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps a price and a number of shares below 0.1 as typed, key by key, and saves them", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ regularMarketPrice: 110, regularMarketChange: 1, regularMarketChangePercent: 0.9, currency: "EUR" }) })));
+    const { createPosition } = await import("@/lib/portfolio");
+    vi.mocked(createPosition).mockReset().mockImplementation(async (req) => ({ ...req, id: "new", createdAt: "2026-01-01T00:00:00.000Z" }) as Position);
+    render(<PortfolioList />);
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add Position" }));
+    fireEvent.change(screen.getByPlaceholderText("ENI.MI"), { target: { value: "lmra" } });
+    fireEvent.change(screen.getByPlaceholderText("ENI S.p.A."), { target: { value: "Lemure Test Co" } });
+    const price = screen.getByPlaceholderText("22.5850") as HTMLInputElement;
+    const shares = screen.getByPlaceholderText("100") as HTMLInputElement;
+
+    // Empty amounts do not save.
+    fireEvent.submit(price.closest("form")!);
+    expect(createPosition).not.toHaveBeenCalled();
+
+    // "0" stays in each field: a number in state rendered it as "", and "0.05" ended as 5.
+    for (const typed of ["0", "0.0", "0.05"]) {
+      fireEvent.change(price, { target: { value: typed } });
+      expect(price.value).toBe(typed);
+      fireEvent.change(shares, { target: { value: typed } });
+      expect(shares.value).toBe(typed);
+    }
+    fireEvent.submit(price.closest("form")!);
+    await vi.waitFor(() => expect(createPosition).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createPosition).mock.calls[0][0]).toMatchObject({ ticker: "LMRA", purchasePrice: 0.05, shares: 0.05 });
+  });
+});
+
 describe("PortfolioList — a holding without a quote", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

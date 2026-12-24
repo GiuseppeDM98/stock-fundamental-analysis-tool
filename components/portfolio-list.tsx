@@ -432,6 +432,10 @@ function AddPositionModal({ onClose, onSave, existingPositions, prefill }: AddPo
     capitalGainsTaxRate: undefined,
     ...prefill,
   });
+  // Price and shares are kept as typed, as in the close modal: a number in state would wipe
+  // the "0" of "0.05" while it is being typed (0 renders as "") and leave 5, a cost a hundredfold.
+  const [priceText, setPriceText] = useState<string>(form.purchasePrice > 0 ? String(form.purchasePrice) : "");
+  const [sharesText, setSharesText] = useState<string>(form.shares > 0 ? String(form.shares) : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Track whether the user has manually edited the ISIN field to avoid overriding their input
@@ -455,7 +459,9 @@ function AddPositionModal({ onClose, onSave, existingPositions, prefill }: AddPo
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.ticker || !form.companyName || form.purchasePrice <= 0 || form.shares <= 0) {
+    const purchasePrice = parseFloat(priceText) || 0;
+    const shares = parseFloat(sharesText) || 0;
+    if (!form.ticker || !form.companyName || purchasePrice <= 0 || shares <= 0) {
       setError(t("errorFillFields"));
       return;
     }
@@ -464,6 +470,8 @@ function AddPositionModal({ onClose, onSave, existingPositions, prefill }: AddPo
     try {
       const created = await createPosition({
         ...form,
+        purchasePrice,
+        shares,
         ticker: form.ticker.toUpperCase().trim(),
         isin: form.isin?.trim() || undefined,
         notes: form.notes || undefined,
@@ -541,8 +549,8 @@ function AddPositionModal({ onClose, onSave, existingPositions, prefill }: AddPo
                 placeholder="22.5850"
                 min="0.0001"
                 step="0.0001"
-                value={form.purchasePrice || ""}
-                onChange={(e) => handleChange("purchasePrice", parseFloat(e.target.value) || 0)}
+                value={priceText}
+                onChange={(e) => setPriceText(e.target.value)}
                 className={inputClass}
                 required
               />
@@ -554,8 +562,8 @@ function AddPositionModal({ onClose, onSave, existingPositions, prefill }: AddPo
                 placeholder="100"
                 min="0.001"
                 step="0.001"
-                value={form.shares || ""}
-                onChange={(e) => handleChange("shares", parseFloat(e.target.value) || 0)}
+                value={sharesText}
+                onChange={(e) => setSharesText(e.target.value)}
                 className={inputClass}
                 required
               />

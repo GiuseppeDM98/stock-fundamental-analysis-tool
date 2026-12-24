@@ -163,6 +163,46 @@ describe("the daily portfolio snapshot", () => {
     expect(vi.mocked(db.$transaction).mock.calls.at(-1)?.[0]).toEqual([expect.anything(), flag]);
   });
 
+  it("converts a sale in another currency at the day's rate: realized result and proceeds", async () => {
+    closedLots.rows = [sold("USD")];
+    // Yesterday's rate is another one: a sale is recorded once, at the day's rate only.
+    previous.row = { data: JSON.stringify({ dividendsEur: 0, entries: [entry("ORNT", "USD", 100, 2)] }) };
+    vi.stubGlobal("fetch", ratesFor({ USD: 1.25 }));
+    getQuoteMock.mockResolvedValue({ regularMarketPrice: 120 });
+    await createSnapshotForUser("u1", [lot("p1", "ORNT", 100, 10)]);
+
+    // 5 × (120 − 100) USD / 1.25, and 5 × 120 USD / 1.25.
+    const data = JSON.parse(created[0].data) as SnapshotData;
+    expect(data.realizedEur).toBeCloseTo(80, 10);
+    expect(data.realizedEntries?.[0]).toMatchObject({ ticker: "LMRA", realizedEur: 80, proceedsEur: 480 });
+  });
+
+  it("leaves a sale unrecorded on a day without its rate, even when the latest snapshot has one", async () => {
+    closedLots.rows = [sold("USD")];
+    previous.row = { data: JSON.stringify({ dividendsEur: 0, entries: [entry("ORNT", "USD", 100, 2)] }) };
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    getQuoteMock.mockResolvedValue({ regularMarketPrice: 120 });
+    await createSnapshotForUser("u1", [lot("p1", "ORNT", 100, 10)]);
+
+    const data = JSON.parse(created[0].data) as SnapshotData;
+    expect(data.realizedEur ?? 0).toBe(0);
+    expect(data.realizedEntries ?? []).toEqual([]);
+  });
+
+  it("a rate the dividend's request brought records the day's sale too, when the lots' request failed", async () => {
+    closedLots.rows = [sold("USD")];
+    dividendMock.fn = () => ({ amount: 1, currency: "USD" });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ rates: { USD: 1.25 } }) });
+    vi.stubGlobal("fetch", fetchMock);
+    getQuoteMock.mockResolvedValue({ regularMarketPrice: 120 });
+    await createSnapshotForUser("u1", [{ ...lot("p1", "ORNT", 100, 10), isin: "IT0000000001" }]);
+
+    expect((JSON.parse(created[0].data) as SnapshotData).realizedEur).toBeCloseTo(80, 10);
+  });
+
   it("writes no row for a sale that cannot be recorded yet when nothing is held: no 0 / 0 day after day", async () => {
     closedLots.rows = [sold("USD")];
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({}) })));
