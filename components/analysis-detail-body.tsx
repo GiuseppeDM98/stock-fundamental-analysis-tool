@@ -92,15 +92,17 @@ export default function AnalysisDetailBody(props: Props) {
         {position && <PositionBanner position={position} price={{ status: "none" }} />}
         {updateNotesMd && (
           <div className="mb-4">
-            <WebUpdateCard notesMd={updateNotesMd} />
+            <WebUpdateCard notesMd={updateNotesMd} datasetMeta={props.groundingExtract?.meta} />
           </div>
         )}
-        <div className="card">
-          <h1 className="mb-1 text-2xl font-bold text-slate-100">{companyName}</h1>
-          <p className="mb-4 text-sm text-slate-500">
-            <span className="font-mono text-sky-400">{ticker}</span> · {reportDate}
-          </p>
-          <ReportBody markdown={markdown} />
+        <div className="print-report">
+          <div className="card">
+            <h1 className="mb-1 text-2xl font-bold text-slate-100">{companyName}</h1>
+            <p className="mb-4 text-sm text-slate-500">
+              <span className="font-mono text-sky-400 print:text-sky-700">{ticker}</span> · {reportDate}
+            </p>
+            <ReportBody markdown={markdown} />
+          </div>
         </div>
       </>
     );
@@ -159,7 +161,7 @@ function ValuationBody({
 
       {updateNotesMd && (
         <div className="mb-4">
-          <WebUpdateCard notesMd={updateNotesMd} />
+          <WebUpdateCard notesMd={updateNotesMd} datasetMeta={groundingExtract?.meta} />
         </div>
       )}
 
@@ -201,6 +203,7 @@ function ValuationBody({
             currency={ready.currency}
             priceSource={ready.source}
             reportMd={markdown}
+            updateNotesMd={updateNotesMd}
           />
         </div>
       )}

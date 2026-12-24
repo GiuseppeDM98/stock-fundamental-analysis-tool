@@ -21,6 +21,8 @@ import type { GroundingPromptContext } from "@/lib/grounding/prompt-format";
 import { formatGroundingForPrompt } from "@/lib/grounding/prompt-format";
 import type { Triple } from "@/lib/report/valuation";
 import { REPORT_START_MARKER, CRITIQUE_START_MARKER, NOTES_START_MARKER } from "@/lib/report/parse-deep-value-json";
+import { formatUpdateFactsForPrompt, stripUpdateFacts, type UpdateFacts } from "@/lib/report/update-facts";
+import { EQUITY_RISK_PREMIUM_PP } from "@/lib/ai/valuation-constants";
 
 // "Analytical rigor" checklist injected into the Deep Value system prompt
 // (between the scenario step and the output step). Each item hardens against a
@@ -123,7 +125,7 @@ const UNITS_JSON_LINE = `  "units": "<billions|millions|thousands|units — the 
 // per method family, because an equity-value method run through an EV bridge subtracts
 // net debt twice.
 const BRIDGE_RULE = `**Bridge rule.** The bridge always reads (multiple × driverValue − netDebt − minorities) / shares, or intrinsicPerShare directly when "multiple" is omitted.
-- EV methods (EV/EBITDA, DCF on FCFF): driverValue = EBITDA or the enterprise value you derived; netDebt and minorities as reported for THAT scenario.
+- EV methods (EV/EBITDA, DCF on FCFF): driverValue = EBITDA, or for a DCF the enterprise value you summed (where your JSON has "dcf", the scenario's dcf.enterpriseValue); netDebt and minorities as reported for THAT scenario.
 - Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value, DPS, FCFE), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE).
 - SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.`;
@@ -173,6 +175,43 @@ function assumptionsCrossCheckJson(): string {
       "shares": <${unit.shares}>
     }
   }`;
+}
+
+// The cost of capital of the valuation (2026-12-24): its inputs are given, not chosen, and every
+// piece is declared, so the code can redo the sum. Until then only the resulting WACC reached
+// the JSON, and five runs on one ticker hid different betas and premiums under one rate.
+const COST_OF_CAPITAL_BLOCK = `## Cost of capital — fixed inputs (MANDATORY)
+The user message carries FIXED INPUTS: the risk-free rate and the beta the research step found, and the equity risk premium, which is a constant of this tool (${EQUITY_RISK_PREMIUM_PP} percentage points). You do not choose them.
+- costOfEquity = riskFree + beta × equityRiskPremium + extraPremium. extraPremium is 0 unless your rationale names the reason (size, a single asset, a country the bond does not price); it is never negative.
+- You may use another beta than the fixed one only by saying why in your rationale; the code flags a difference above 0.10.
+- wacc = costOfEquity × (1 − debtWeight/100) + costOfDebt × (1 − taxRate/100) × debtWeight/100. For an equity method (P/E, P/B, DDM, Residual Income, DCF on FCFE) debtWeight is 0, costOfDebt and taxRate are null, and wacc equals costOfEquity. For every other method costOfDebt and taxRate are numbers.
+- "assumptions.wacc" is the rate your base case actually discounts at: it equals costOfCapital.wacc.
+- When FIXED INPUTS says a value was not found, state your own, say so in your rationale and still fill every field: an empty field is a failed check.
+Every percentage is in percentage points (8.5, never 0.085).
+`;
+
+// Where the multiple comes from, and the flows of a DCF, under one discounting convention:
+// without a stated convention the sum could not be redone (recomputeDcf, declared-levers.ts).
+const LEVER_AND_DCF_BLOCK = `**Where the lever comes from (mandatory when your method applies a multiple).** Declare it in "leverBasis":
+- "history": you started from a statistic of the company's own history in the deterministic anchors. "anchorValue" is that statistic, exactly as the anchors print it (one decimal). For EV/EBITDA, when the anchors print a same-basis line, it is a statistic of that line.
+- "formula": ONLY the justified P/B = (ROE − g) / (cost of equity − g). Give "roe" and "growth" in percentage points; the cost of equity is costOfCapital.costOfEquity. Any other computed multiple is "judgment", with its formula in "note".
+- "peers": you started from the provided peers. "anchorValue" is the peer statistic you used.
+- "judgment": none of the above. Say why in "note".
+The multiple in your BASE bridge may differ from anchorValue: "note" says by how much and why, in one sentence. The code recomputes "history" and "formula"; it cannot recompute the other two, and says so on the page.
+
+**DCF (mandatory declaration when your PRIMARY method is a DCF; omitted otherwise, also when a DCF is only your cross-check).** Project 5 to 10 annual flows and declare them in "dcf", one array per scenario, in the unit of "units":
+- "flowKind": "FCFF" (discounted at the WACC, gives the enterprise value) or "FCFE" (discounted at the cost of equity, gives the equity value).
+- "perimeter": one phrase — what the flow is after (taxes, capex, leases, working capital, minorities' share).
+- "firstYear": the fiscal year of the first flow.
+- Per scenario: "flows", "discountRate" and "terminalGrowth" in percentage points, and "enterpriseValue" (for FCFE: the equity value).
+One convention, so the code can redo your sum: each flow is discounted at the end of its year — flow i (starting at 1) by (1 + r)^i — and the terminal value is flow_n × (1 + g) / (r − g), discounted by (1 + r)^n. Your scenario's "enterpriseValue" is that sum, and it is the "driverValue" of the scenario's bridge (with "multiple" omitted). base.discountRate equals assumptions.wacc. On FCFE too the driverValue is that sum (the equity value), never one year's flow, with "netDebt": 0 and "minorities": 0. The code also redoes the last step, (driverValue − netDebt − minorities) / shares = intrinsicPerShare: associates, preferred equity, pension and other bridge items have no field of their own, so on FCFF add their net amount to "minorities" (preferred equity and pensions raise it, associates lower it; nothing your "netDebt" already includes), on FCFE put their yearly amounts in the flows, and say so in your rationale.`;
+
+// The keys the code redoes the levers from: the valuation's JSON only. The lenses keep the
+// shared assumptionsCrossCheckJson alone.
+function declaredLeversJson(): string {
+  return `  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": ${EQUITY_RISK_PREMIUM_PP}, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
+  "leverBasis": { "kind": "history" | "peers" | "formula" | "judgment", "anchorValue": <the statistic you started from — null for "formula" and "judgment">, "roe": <pp — "formula" only, else null>, "growth": <pp — "formula" only, else null>, "note": "<one sentence: the distance from the anchor and why>" } — OMIT this key when your method applies no multiple,
+  "dcf": { "flowKind": "FCFF" | "FCFE", "perimeter": "<one phrase>", "firstYear": <fiscal year of the first flow>, "bull": { "flows": [<5 to 10 numbers>], "discountRate": <pp>, "terminalGrowth": <pp>, "enterpriseValue": <number> }, "base": { ... }, "bear": { ... } } — OMIT this key when your primary method is not a DCF,`;
 }
 
 // "Now" for every builder that dates its prompt. The year is read from the server-formatted date rather than
@@ -257,15 +296,29 @@ A concise synthesis: is this stock attractively valued at the current price? Sum
 /**
  * System prompt of the web update: what happened after the dataset's latest period, the cost
  * of capital and the qualitative context, each fact with its source and date. No valuation,
- * no estimate, never an analyst target.
+ * no estimate, never an analyst target. It ends with a json block of four facts as numbers
+ * (lib/report/update-facts.ts reads it).
+ * @param units - The dataset's scale, which the net debt and the shares of that block share.
  */
-export function buildUpdateSystemPrompt({ language, currentDate = "" }: { language: string; currentDate?: string }): string {
+export function buildUpdateSystemPrompt({
+  language,
+  currentDate = "",
+  units,
+  reportingCurrency,
+}: {
+  language: string;
+  currentDate?: string;
+  units: string | null;
+  reportingCurrency: string | null;
+}): string {
+  const factUnits = units ?? "the unit you state in the notes";
+  const factCurrency = reportingCurrency ?? "the reporting currency";
   return `You are a financial research assistant. A valuation of a listed company is about to be made from a financial dataset that stops at a known period. Report what that dataset cannot hold. You do not value the company, you do not estimate, you do not recommend.
 ${dateClauseFor(currentDate)}
 ## What to look for (web search, at most ${UPDATE_MAX_SEARCHES} searches)
 1. **After the dataset.** Results, guidance, trading updates, buybacks, capital increases, M&A and dividends declared AFTER the dataset's latest period: anything that moves revenue, margins, net debt or the share count. Each figure with its period and its date.
 2. **Restatements.** A historical figure restated after the dataset's latest period: the restated figure, the period it restates, the source.
-3. **Cost of capital.** The current 10-year government bond yield of the company's home country and the company's beta (its sector's when none is published), each with its date.
+3. **Cost of capital and bridge facts.** The current 10-year government bond yield of the country whose exchange and currency the share trades in (a share listed in Milan in EUR: the Italian BTP, wherever the company is incorporated); the company's beta (its sector's when none is published); the most recent published net debt and what it includes; the shares outstanding net of treasury shares. Each with its date.
 4. **Qualitative context.** What a balance sheet cannot say and a valuation needs: competitive position and moat, the main risks, the near-term catalysts, management's stated plans.
 
 Rules:
@@ -276,7 +329,17 @@ Rules:
 ## Output
 Search first. Then start your answer with the exact line:
 ${NOTES_START_MARKER}
-and write the notes in ${language}, under 600 words, under the four numbered headings above, in that order. Anything before that line is discarded; write nothing after the notes.`;
+and write the notes in ${language}, under 600 words, under the four numbered headings above, in that order. Anything before that line is discarded.
+Then, as the very LAST thing you output, repeat the four facts of heading 3 as numbers in the block below. A fact you did not find on a source is null: never a guess, never an estimate. Nothing after the closing fence.
+
+\`\`\`json
+{
+  "riskFree": { "value": <percentage points, e.g. 3.45>, "asOf": "<YYYY-MM-DD>", "source": "<URL>" } | null,
+  "beta": { "value": <number>, "kind": "company" | "sector", "asOf": "<YYYY-MM-DD>", "source": "<URL>" } | null,
+  "netDebt": { "value": <the most recent published net debt, in ${factUnits} of ${factCurrency}>, "perimeter": "<what it includes — leases, pensions, hybrids — one phrase>", "asOf": "<YYYY-MM-DD, the balance-sheet date>", "source": "<URL>" } | null,
+  "sharesOutstanding": { "value": <shares outstanding net of treasury shares, in ${factUnits}>, "asOf": "<YYYY-MM-DD>", "source": "<URL>" } | null
+}
+\`\`\``;
 }
 
 /**
@@ -341,7 +404,7 @@ You have no web search here. A separate research step already ran: its notes are
 
 ## Step 1 — Identify sector and method
 Identify the company's sector and choose the valuation method:
-- **DCF** (10-year discounted cash flow): Technology, Healthcare, Consumer Goods, Industrials, Communication Services
+- **DCF** (discounted cash flow, 5 to 10 explicit years): Technology, Healthcare, Consumer Goods, Industrials, Communication Services
 - **DDM** (dividend discount model): Utilities, companies with stable multi-year dividend history
 - **EV/EBITDA** (enterprise value multiple): Energy, Materials, Mining
 - **P/B** (price-to-book): Banks, Insurance, Financial Services
@@ -364,23 +427,21 @@ ${step2Intro}
 - Shares outstanding, Current market cap
 - Historical valuation multiples: average P/E and EV/EBITDA over the past 3–5 years (to gauge if current valuation is cheap or expensive vs. history)
 
-**Cost of Capital:**
-- Local risk-free rate (10-year government bond yield of the company's home country)
-- Beta (or estimate from sector peers if not available)
-
 Do not fabricate numbers. If a data point is in neither the dataset nor WEB UPDATE, state it explicitly and use a conservative estimate with clear disclosure.
 
 ${DATASET_RULES_BLOCK}
+${COST_OF_CAPITAL_BLOCK}
 ## Step 3 — Compute 3 scenarios (Bull / Base / Bear)
 Apply the chosen method with three scenario sets. For each scenario compute:
 - Intrinsic fair value per share
 - Apply a **margin of safety of ${mosPercent}%**: buy target = intrinsic value × (1 − ${mosPercent}/100)
 - Upside/downside of the **buy target** vs current price (%)
 
-**DCF**: Project 10 years of FCF, apply WACC discount, add Gordon Growth terminal value.
 **DDM**: 2-stage — 10 explicit dividend years + Gordon Growth terminal. Cost of equity via CAPM.
 **EV/EBITDA**: EV = EBITDA × multiple → subtract net debt → subtract minority interests, preferred equity and unfunded pension/decommissioning liabilities → add associates/JVs carried at equity → divide by shares. When consolidated EBITDA includes subsidiaries that are not wholly owned (third-party or JV stakes), the minority share of that value is not shareholders' — never treat EV − net debt as equity.
 **P/B**: Fair value = Book Value per Share × target P/B multiple.
+
+${LEVER_AND_DCF_BLOCK}
 
 **Sensitivity (mandatory).** Choose the two levers that move your BASE value most — the valuation lever (multiple, WACC, cost of equity, cap rate) and the operating driver (EBITDA/FCF/DPS of the driver year, or terminal growth) — and recompute the base-case intrinsic value per share on a 3×3 grid (low/base/high for each lever, the base of each lever being exactly what your base case uses). The centre cell IS your base intrinsic value: if it is not, your base case is not what you say it is. Report the grid in the JSON "sensitivity" field.
 
@@ -403,6 +464,7 @@ ${scenarioJsonLine("bull", mosPercent)},
 ${scenarioJsonLine("base", mosPercent)},
 ${scenarioJsonLine("bear", mosPercent)},
 ${assumptionsCrossCheckJson()},
+${declaredLeversJson()}
   "sensitivity": {
     "leverA": { "name": "<the primary lever, e.g. \\"EV/EBITDA exit multiple\\" or \\"WACC\\">", "values": [<low>, <base>, <high>] },
     "leverB": { "name": "<the operating driver, e.g. \\"EBITDA 2026e\\" or \\"terminal growth\\">", "values": [<low>, <base>, <high>] },
@@ -428,7 +490,7 @@ function priceClauses(currentDate: string, mosPercent: number): { dateClause: st
 
 /**
  * User message of the valuation: the ticker, the run's price (the quote taken when the run
- * started), the web update's notes and the dataset section (raw paste, extract, row sources,
+ * started), the web update's notes, its facts as FIXED INPUTS and the dataset section (raw paste, extract, row sources,
  * anchors, warnings).
  */
 export function buildValuationUserPrompt({
@@ -439,6 +501,7 @@ export function buildValuationUserPrompt({
   mosPercent = 0,
   grounding,
   updateNotes,
+  facts,
 }: {
   ticker: string;
   currentPrice: number;
@@ -447,6 +510,9 @@ export function buildValuationUserPrompt({
   mosPercent?: number;
   grounding: GroundingPromptContext;
   updateNotes: string;
+  // The notes' facts block, parsed; null when they carry none (then every line but the
+  // premium says "not found").
+  facts: UpdateFacts | null;
 }): string {
   const { dateClause, mosClause } = priceClauses(currentDate, mosPercent);
   return `Value ${ticker}. Current price: ${currentPrice.toFixed(2)} ${currency} — this is the authoritative market price of this run. Use it for all upside/downside math.${dateClause}${mosClause}
@@ -454,8 +520,10 @@ export function buildValuationUserPrompt({
 Take the historical financial data from the authoritative data below and the recent facts from WEB UPDATE. Then choose the appropriate valuation method and compute the fair values for the bull/base/bear scenarios, following the required format.
 
 --- WEB UPDATE (researched ${currentDate}) ---
-${updateNotes}
+${stripUpdateFacts(updateNotes)}
 --- END WEB UPDATE ---
+
+${formatUpdateFactsForPrompt(facts, EQUITY_RISK_PREMIUM_PP)}
 
 ${formatGroundingForPrompt(grounding)}`;
 }

@@ -306,6 +306,7 @@ The ledger is a desk-and-phone instrument: the same considered surface, restruct
 
 ### Dense data on phones
 - The dense comparison tables (Compare, Watchlist) **become stacked label/value cards below `sm`**, never a side-scrolling squished grid. The per-row card carries its own actions. Don't nest these row-cards inside the panel's glow `.card` — strip the outer chrome on mobile so the rows read as the cards.
+- A table inside an AI report has whatever columns the model wrote, so it cannot be stacked: it scrolls sideways in its own box, and the page never does.
 
 ### Chrome
 - Drawers (nav, advisor) are portaled overlays with a `bg-black/60 backdrop-blur-sm` scrim, slide-in motion (ease-out, ~0.25s) with a reduced-motion crossfade fallback, Esc + scrim dismiss, and scroll-lock. The drawer panel is `void-deep` (`#070d19`) — the nav's own tonal layer — not a glow card.

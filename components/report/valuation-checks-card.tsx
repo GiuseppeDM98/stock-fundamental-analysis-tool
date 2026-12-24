@@ -24,6 +24,7 @@ import {
   type GateCode,
   type PostCheck,
 } from "@/lib/grounding/postcheck";
+import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { checkReconciliation, type ReconciliationWarning } from "@/lib/grounding/reconcile";
 import { computeBaseVsMarketGap } from "@/lib/grounding-display";
 import { buildMarketImpliedWarnings } from "@/lib/grounding-warnings";
@@ -44,14 +45,27 @@ type Props = {
   priceSource: "live" | "analysis";
   // The report Markdown, JSON stripped — when given, sections_present joins the gates.
   reportMd?: string;
+  // The web update's notes: their facts block is what fixed_inputs compares the declared cost
+  // of capital with. Absent on an analysis saved before the notes existed.
+  updateNotesMd?: string | null;
 };
 
 const SCENARIOS = ["bear", "base", "bull"] as const;
 
-// A fail on any of the first three would, on its own, have invalidated the Iren report; a
-// scenario order or a sensitivity centre that fails means the numbers contradict
-// themselves. All shown in red rather than the standard amber "fail" treatment.
-const SEVERE_FAIL_GATES: GateCode[] = ["basis_same", "bear_breaks_price", "roic_vs_wacc", "scenario_order", "sensitivity_center"];
+// Red rather than the standard amber "fail". A fail on any of the first three would, on its
+// own, have invalidated the Iren report; the others are sums the code redid, and a fail means
+// the numbers contradict themselves. fixed_inputs stays amber: it compares a declared input
+// with a fact found on the web, and the model may have a reason to use another.
+const SEVERE_FAIL_GATES: GateCode[] = [
+  "basis_same",
+  "bear_breaks_price",
+  "roic_vs_wacc",
+  "scenario_order",
+  "sensitivity_center",
+  "cost_of_capital",
+  "lever_basis",
+  "dcf_recompute",
+];
 
 // The reader-facing name of each gate; the codes are for the prompts and the tests. The
 // keys keep the groundingGate* prefix from when only a Grounded analysis had gates
@@ -73,6 +87,10 @@ export const GATE_LABEL_KEY: Record<GateCode, keyof Translations> = {
   sensitivity_center: "groundingGateSensitivityCenter",
   dividend_coverage: "groundingGateDividendCoverage",
   units_match: "groundingGateUnitsMatch",
+  cost_of_capital: "groundingGateCostOfCapital",
+  fixed_inputs: "groundingGateFixedInputs",
+  lever_basis: "groundingGateLeverBasis",
+  dcf_recompute: "groundingGateDcfRecompute",
   sections_present: "groundingGateSectionsPresent",
 };
 
@@ -109,11 +127,12 @@ function computeCardData(
   mosPercent: number,
   currentPrice: number,
   currency: string,
-  reportMd: string | undefined
+  reportMd: string | undefined,
+  updateNotesMd: string | null | undefined
 ): CardData | null | "failed" {
   try {
     const dataset = datasetOrNull(extract);
-    const postCheck = checkValuationBridges(result, mosPercent, currentPrice, currency, dataset);
+    const postCheck = checkValuationBridges(result, mosPercent, currentPrice, currency, dataset, parseUpdateFacts(updateNotesMd));
     if (!postCheck) return null;
     const gates = reportMd != null ? [...postCheck.gates, checkReportStructure(reportMd)] : postCheck.gates;
     // The market-implied warnings explain a missing price-implied read (currency mismatch,
@@ -129,17 +148,19 @@ function computeCardData(
   }
 }
 
-export function ValuationChecksCard({ result, extract, mosPercent, currentPrice, currency, priceSource, reportMd }: Props) {
+export function ValuationChecksCard({ result, extract, mosPercent, currentPrice, currency, priceSource, reportMd, updateNotesMd }: Props) {
   const { t } = useLanguage();
 
-  const data = computeCardData(result, extract, mosPercent, currentPrice, currency, reportMd);
+  const data = computeCardData(result, extract, mosPercent, currentPrice, currency, reportMd, updateNotesMd);
   if (data === null) return null;
 
   if (data === "failed") {
     return (
-      <div className="space-y-2 rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 print:break-inside-avoid">
-        <h3 className="text-sm font-semibold text-slate-100">{t("valuationChecksTitle")}</h3>
-        <p className="text-sm text-muted">{t("groundingCardGatesUnavailable")}</p>
+      <div className="print-report">
+        <div className="space-y-2 rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 print:break-inside-avoid">
+          <h3 className="text-sm font-semibold text-slate-100">{t("valuationChecksTitle")}</h3>
+          <p className="text-sm text-muted">{t("groundingCardGatesUnavailable")}</p>
+        </div>
       </div>
     );
   }
@@ -152,155 +173,157 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
   const scenarioLabel = (s: (typeof SCENARIOS)[number]) => (s === "bear" ? t("bearLabel") : s === "base" ? t("baseLabel") : t("bullLabel"));
 
   return (
-    <div className="space-y-4 rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 print:break-inside-avoid">
-      <div>
-        <h3 className="text-sm font-semibold text-slate-100">{t("valuationChecksTitle")}</h3>
-        <p className="mt-0.5 text-xs text-muted">
-          {priceSource === "live" ? t("valuationChecksPriceLive") : t("valuationChecksPriceAtAnalysis")} · {currentPrice.toFixed(2)} {currency}
-        </p>
-      </div>
-
-      {hasDataset ? <BasisReconciliationLine basis={postCheck.basis} /> : <p className="text-sm text-muted">{t("valuationChecksNoDataset")}</p>}
-
-      <div className="space-y-1">
-        {SCENARIOS.map((s) => {
-          const check = postCheck.scenarios.find((sc) => sc.scenario === s);
-          if (!check) return null;
-          const noBridge = check.arithmeticOk == null && check.mosOk == null;
-          return (
-            <p key={s} className="text-sm text-slate-300">
-              <span className="font-medium text-slate-100">{scenarioLabel(s)}</span>{" "}
-              {noBridge ? (
-                <span className="text-muted">{t("groundingCardNoBridge")}</span>
-              ) : (
-                <>
-                  {check.arithmeticOk != null && (
-                    <span className={check.arithmeticOk ? "text-success" : "text-danger"}>
-                      {check.arithmeticOk ? "✓" : "✗"} {t("groundingCardArithmeticLabel")}
-                    </span>
-                  )}
-                  {check.arithmeticOk != null && " · "}
-                  <span className={check.mosOk ? "text-success" : "text-danger"}>
-                    {check.mosOk ? "✓" : "✗"} {t("groundingCardMosLabel")}
-                  </span>
-                </>
-              )}
-            </p>
-          );
-        })}
-      </div>
-
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted">{t("valuationChecksGatesSubtitle")}</p>
-        <div className="mt-1 space-y-1">
-          {sortedGates.map((gate) => (
-            <GateRow key={gate.code} gate={gate} t={t} />
-          ))}
-        </div>
-      </div>
-
-      {/* The market-implied multiple is a CONTROL, never an input: its percentile and its
-          explicit gap to the base multiple are what make a price-anchored fair value visible.
-          It needs the dataset's EBITDA, so without one the section is not drawn at all. */}
-      {!hasDataset ? null : postCheck.marketImplied ? (
-        <div className="space-y-0.5">
-          <p className="text-sm text-slate-300">
-            {t("groundingPriceImpliesLabel")} {postCheck.marketImplied.impliedOnStatement.toFixed(2)}x
-            {postCheck.marketImplied.impliedOnProvider != null &&
-              ` (${t("groundingImpliedOnProviderLabel")} ${postCheck.marketImplied.impliedOnProvider.toFixed(2)}x)`}
-            {postCheck.marketImplied.percentile != null &&
-              ` → ${t("groundingPercentileLabel")} ${postCheck.marketImplied.percentile.toFixed(0)}`}
-          </p>
-          {marketGap && (
-            <p className="text-sm text-slate-300">
-              {t("groundingGateMultipleVsMarket")}: {marketGap.baseMultiple.toFixed(2)}x vs {marketGap.marketMultiple.toFixed(2)}x{" "}
-              <span className="text-xs text-muted">({t("groundingImpliedOnProviderLabel")})</span> · {t("groundingCardGapLabel")}{" "}
-              <span className={postCheck.priceAnchoringFlag ? "font-medium text-warning" : "font-medium text-slate-100"}>
-                {marketGap.gapPct >= 0 ? "+" : ""}
-                {(marketGap.gapPct * 100).toFixed(1)}%
-              </span>
-            </p>
-          )}
-        </div>
-      ) : (
-        <p className="text-sm text-muted">{t("groundingNoMarketImplied")}</p>
-      )}
-
-      {/* The implied multiples need the dataset too: with no history there is nothing to
-          rank them against. postcheck.ts computes them only on an EV bridge on EBITDA, so a
-          DDM or a P/E has none. The cross-check row is drawn when it has something to show:
-          its arithmetic check, or an implied multiple with a dataset. */}
-      {hasDataset && base?.impliedMultiple != null && (
-        <p className="text-sm text-slate-300">
-          {t("groundingCardBaseMultipleLabel")}: {base.impliedMultiple.toFixed(2)}x
-          {base.impliedMultipleProvider != null && ` (${t("groundingImpliedOnProviderLabel")} ${base.impliedMultipleProvider.toFixed(2)}x)`}
-          {base.impliedPercentile != null && ` (${t("groundingPercentileLabel")} ${base.impliedPercentile.toFixed(0)})`}
-          {base.impliedMultipleLtm != null && (
-            <>
-              {" · "}
-              {t("groundingLtmEquivLabel")} {base.impliedMultipleLtm.toFixed(2)}x
-              {base.impliedPercentileLtm != null && ` (${t("groundingPercentileLabel")} ${base.impliedPercentileLtm.toFixed(0)})`}
-              {base.growthWedgePct != null && (
-                <>
-                  {" · "}
-                  {t("groundingWedgeLabel")} {base.growthWedgePct >= 0 ? "+" : ""}
-                  {(base.growthWedgePct * 100).toFixed(0)}%{" "}
-                  <span className="text-muted">({t("groundingWedgeCaveat")})</span>
-                </>
-              )}
-            </>
-          )}
-        </p>
-      )}
-
-      {postCheck.crossCheckBridge &&
-        (postCheck.crossCheckBridge.arithmeticOk != null || (hasDataset && postCheck.crossCheckBridge.impliedMultiple != null)) && (
-        <p className="text-sm text-slate-300">
-          <span className="font-medium text-slate-100">{t("groundingCrossCheckBridgeLabel")}</span>:{" "}
-          {postCheck.crossCheckBridge.arithmeticOk != null && (
-            <span className={postCheck.crossCheckBridge.arithmeticOk ? "text-success" : "text-danger"}>
-              {postCheck.crossCheckBridge.arithmeticOk ? "✓" : "✗"} {t("groundingCardArithmeticLabel")}
-            </span>
-          )}
-          {hasDataset && postCheck.crossCheckBridge.impliedMultiple != null && (
-            <>
-              {postCheck.crossCheckBridge.arithmeticOk != null && " · "}
-              {postCheck.crossCheckBridge.impliedMultiple.toFixed(2)}x
-              {postCheck.crossCheckBridge.impliedMultipleProvider != null &&
-                ` (${t("groundingImpliedOnProviderLabel")} ${postCheck.crossCheckBridge.impliedMultipleProvider.toFixed(2)}x)`}
-              {postCheck.crossCheckBridge.impliedPercentile != null && ` (${t("groundingPercentileLabel")} ${postCheck.crossCheckBridge.impliedPercentile.toFixed(0)})`}
-            </>
-          )}
-        </p>
-      )}
-
-      {postCheck.expectedValue && (
-        <p className="text-sm text-slate-300">
-          <span className="font-medium text-slate-100">{t("groundingExpectedValueTitle")}</span>:{" "}
-          {t("groundingExpectedValueIntrinsicLabel")} {postCheck.expectedValue.intrinsic.toFixed(2)} · {t("groundingExpectedValueBuyTargetLabel")}{" "}
-          {postCheck.expectedValue.buyTarget.toFixed(2)} · {t("groundingExpectedValueUpsideLabel")}{" "}
-          <span className={postCheck.expectedValue.upsidePct >= 0 ? "text-success" : "text-danger"}>
-            {(postCheck.expectedValue.upsidePct * 100).toFixed(1)}%
-          </span>
-        </p>
-      )}
-
-      {postCheck.priceAnchoringFlag && <p className="text-sm font-medium text-warning">⚠ {t("groundingCardAnchoringFlag")}</p>}
-
-      {warnings.length > 0 && (
+    <div className="print-report">
+      <div className="space-y-4 rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 print:break-inside-avoid">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-warning">{t("groundingWarningsTitle")}</p>
-          <ul className="mt-1 space-y-1">
-            {warnings.map((w, i) => (
-              <li key={i} className="text-xs text-warning">
-                ⚠ {t(warningLabelKey(w.code))}
-                {w.fiscalYear != null && ` (FY${w.fiscalYear})`}
-                {w.detail && ` — ${w.detail}`}
-              </li>
-            ))}
-          </ul>
+          <h3 className="text-sm font-semibold text-slate-100">{t("valuationChecksTitle")}</h3>
+          <p className="mt-0.5 text-xs text-muted">
+            {priceSource === "live" ? t("valuationChecksPriceLive") : t("valuationChecksPriceAtAnalysis")} · {currentPrice.toFixed(2)} {currency}
+          </p>
         </div>
-      )}
+
+        {hasDataset ? <BasisReconciliationLine basis={postCheck.basis} /> : <p className="text-sm text-muted">{t("valuationChecksNoDataset")}</p>}
+
+        <div className="space-y-1">
+          {SCENARIOS.map((s) => {
+            const check = postCheck.scenarios.find((sc) => sc.scenario === s);
+            if (!check) return null;
+            const noBridge = check.arithmeticOk == null && check.mosOk == null;
+            return (
+              <p key={s} className="text-sm text-slate-300">
+                <span className="font-medium text-slate-100">{scenarioLabel(s)}</span>{" "}
+                {noBridge ? (
+                  <span className="text-muted">{t("groundingCardNoBridge")}</span>
+                ) : (
+                  <>
+                    {check.arithmeticOk != null && (
+                      <span className={check.arithmeticOk ? "text-success" : "text-danger"}>
+                        {check.arithmeticOk ? "✓" : "✗"} {t("groundingCardArithmeticLabel")}
+                      </span>
+                    )}
+                    {check.arithmeticOk != null && " · "}
+                    <span className={check.mosOk ? "text-success" : "text-danger"}>
+                      {check.mosOk ? "✓" : "✗"} {t("groundingCardMosLabel")}
+                    </span>
+                  </>
+                )}
+              </p>
+            );
+          })}
+        </div>
+
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted">{t("valuationChecksGatesSubtitle")}</p>
+          <div className="mt-1 space-y-1">
+            {sortedGates.map((gate) => (
+              <GateRow key={gate.code} gate={gate} t={t} />
+            ))}
+          </div>
+        </div>
+
+        {/* The market-implied multiple is a CONTROL, never an input: its percentile and its
+            explicit gap to the base multiple are what make a price-anchored fair value visible.
+            It needs the dataset's EBITDA, so without one the section is not drawn at all. */}
+        {!hasDataset ? null : postCheck.marketImplied ? (
+          <div className="space-y-0.5">
+            <p className="text-sm text-slate-300">
+              {t("groundingPriceImpliesLabel")} {postCheck.marketImplied.impliedOnStatement.toFixed(2)}x
+              {postCheck.marketImplied.impliedOnProvider != null &&
+                ` (${t("groundingImpliedOnProviderLabel")} ${postCheck.marketImplied.impliedOnProvider.toFixed(2)}x)`}
+              {postCheck.marketImplied.percentile != null &&
+                ` → ${t("groundingPercentileLabel")} ${postCheck.marketImplied.percentile.toFixed(0)}`}
+            </p>
+            {marketGap && (
+              <p className="text-sm text-slate-300">
+                {t("groundingGateMultipleVsMarket")}: {marketGap.baseMultiple.toFixed(2)}x vs {marketGap.marketMultiple.toFixed(2)}x{" "}
+                <span className="text-xs text-muted">({t("groundingImpliedOnProviderLabel")})</span> · {t("groundingCardGapLabel")}{" "}
+                <span className={postCheck.priceAnchoringFlag ? "font-medium text-warning" : "font-medium text-slate-100"}>
+                  {marketGap.gapPct >= 0 ? "+" : ""}
+                  {(marketGap.gapPct * 100).toFixed(1)}%
+                </span>
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">{t("groundingNoMarketImplied")}</p>
+        )}
+
+        {/* The implied multiples need the dataset too: with no history there is nothing to
+            rank them against. postcheck.ts computes them only on an EV bridge on EBITDA, so a
+            DDM or a P/E has none. The cross-check row is drawn when it has something to show:
+            its arithmetic check, or an implied multiple with a dataset. */}
+        {hasDataset && base?.impliedMultiple != null && (
+          <p className="text-sm text-slate-300">
+            {t("groundingCardBaseMultipleLabel")}: {base.impliedMultiple.toFixed(2)}x
+            {base.impliedMultipleProvider != null && ` (${t("groundingImpliedOnProviderLabel")} ${base.impliedMultipleProvider.toFixed(2)}x)`}
+            {base.impliedPercentile != null && ` (${t("groundingPercentileLabel")} ${base.impliedPercentile.toFixed(0)})`}
+            {base.impliedMultipleLtm != null && (
+              <>
+                {" · "}
+                {t("groundingLtmEquivLabel")} {base.impliedMultipleLtm.toFixed(2)}x
+                {base.impliedPercentileLtm != null && ` (${t("groundingPercentileLabel")} ${base.impliedPercentileLtm.toFixed(0)})`}
+                {base.growthWedgePct != null && (
+                  <>
+                    {" · "}
+                    {t("groundingWedgeLabel")} {base.growthWedgePct >= 0 ? "+" : ""}
+                    {(base.growthWedgePct * 100).toFixed(0)}%{" "}
+                    <span className="text-muted">({t("groundingWedgeCaveat")})</span>
+                  </>
+                )}
+              </>
+            )}
+          </p>
+        )}
+
+        {postCheck.crossCheckBridge &&
+          (postCheck.crossCheckBridge.arithmeticOk != null || (hasDataset && postCheck.crossCheckBridge.impliedMultiple != null)) && (
+          <p className="text-sm text-slate-300">
+            <span className="font-medium text-slate-100">{t("groundingCrossCheckBridgeLabel")}</span>:{" "}
+            {postCheck.crossCheckBridge.arithmeticOk != null && (
+              <span className={postCheck.crossCheckBridge.arithmeticOk ? "text-success" : "text-danger"}>
+                {postCheck.crossCheckBridge.arithmeticOk ? "✓" : "✗"} {t("groundingCardArithmeticLabel")}
+              </span>
+            )}
+            {hasDataset && postCheck.crossCheckBridge.impliedMultiple != null && (
+              <>
+                {postCheck.crossCheckBridge.arithmeticOk != null && " · "}
+                {postCheck.crossCheckBridge.impliedMultiple.toFixed(2)}x
+                {postCheck.crossCheckBridge.impliedMultipleProvider != null &&
+                  ` (${t("groundingImpliedOnProviderLabel")} ${postCheck.crossCheckBridge.impliedMultipleProvider.toFixed(2)}x)`}
+                {postCheck.crossCheckBridge.impliedPercentile != null && ` (${t("groundingPercentileLabel")} ${postCheck.crossCheckBridge.impliedPercentile.toFixed(0)})`}
+              </>
+            )}
+          </p>
+        )}
+
+        {postCheck.expectedValue && (
+          <p className="text-sm text-slate-300">
+            <span className="font-medium text-slate-100">{t("groundingExpectedValueTitle")}</span>:{" "}
+            {t("groundingExpectedValueIntrinsicLabel")} {postCheck.expectedValue.intrinsic.toFixed(2)} · {t("groundingExpectedValueBuyTargetLabel")}{" "}
+            {postCheck.expectedValue.buyTarget.toFixed(2)} · {t("groundingExpectedValueUpsideLabel")}{" "}
+            <span className={postCheck.expectedValue.upsidePct >= 0 ? "text-success" : "text-danger"}>
+              {(postCheck.expectedValue.upsidePct * 100).toFixed(1)}%
+            </span>
+          </p>
+        )}
+
+        {postCheck.priceAnchoringFlag && <p className="text-sm font-medium text-warning">⚠ {t("groundingCardAnchoringFlag")}</p>}
+
+        {warnings.length > 0 && (
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-warning">{t("groundingWarningsTitle")}</p>
+            <ul className="mt-1 space-y-1">
+              {warnings.map((w, i) => (
+                <li key={i} className="text-xs text-warning">
+                  ⚠ {t(warningLabelKey(w.code))}
+                  {w.fiscalYear != null && ` (FY${w.fiscalYear})`}
+                  {w.detail && ` — ${w.detail}`}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

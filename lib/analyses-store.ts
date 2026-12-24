@@ -356,6 +356,8 @@ export type LensRow = {
   // For the base report's gates: its result column, the price saved with it (in the
   // quote's own currency) and the save date the prompt quotes when the quote fails.
   resultJson: string | null;
+  // The web update's notes, for the facts block the base report's fixed_inputs gate reads.
+  updateNotesMd: string | null;
   priceAtAnalysis: number | null;
   priceCurrency: string | null;
   createdAt: Date;
@@ -375,6 +377,7 @@ export async function readLensRow(id: string, userId: string, angle: AnalystAngl
       reportLanguage: true,
       ticker: true,
       resultJson: true,
+      updateNotesMd: true,
       priceAtAnalysis: true,
       priceCurrency: true,
       createdAt: true,

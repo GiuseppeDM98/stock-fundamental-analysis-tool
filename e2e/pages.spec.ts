@@ -148,6 +148,27 @@ test("grounded analysis detail renders the report from its stored result and the
   await expect(page.getByText("— missing 3,4,5,6,7,9,10", { exact: true })).toBeVisible();
   await expect(page.getByText("Analyst Panel")).toBeVisible();
 
+  // Twenty gates: the sixteen that read the bridges and the report, and the four on the
+  // declared levers, judged here because the stored result carries the server's contract.
+  expect(JSON.parse(row!.resultJson!).contract).toBe(2);
+  const checks = page.getByRole("heading", { name: "Deterministic checks", exact: true }).locator("xpath=../..");
+  const gates = checks.getByText("Gates", { exact: true }).locator("xpath=following-sibling::div[1]/p");
+  await expect(gates).toHaveCount(20);
+  await expect(gates.filter({ hasText: "✓ Cost of capital adds up" })).toContainText("WACC 9.00 × 80% + 5.00 × (1 − 20%) × 20% = 8.00 (declared 8.00, used 8.00)");
+  await expect(gates.filter({ hasText: "✓ Inputs match the web update" })).toContainText("net debt 0.0% from the latest published · shares 0.0%");
+  await expect(gates.filter({ hasText: "✓ Multiple traced to its origin" })).toContainText("anchor 7.8x");
+  await expect(gates.filter({ hasText: "— DCF redone from its flows" })).toContainText("not a DCF");
+  // The lens cards on the same page list none of them: each name appears once.
+  await expect(page.getByText("Cost of capital adds up")).toHaveCount(1);
+
+  // The facts those checks read, from the notes' closing block, which is never printed.
+  const facts = webUpdate.getByTestId("web-update-facts");
+  await expect(facts.locator("dt")).toHaveCount(4);
+  await expect(facts).toContainText("3.5%");
+  await expect(facts).toContainText("300 EUR (millions)");
+  await expect(facts.getByRole("link", { name: "example.com" }).first()).toHaveAttribute("href", "https://example.com/yield");
+  await expect(page.getByText('"riskFree"')).toHaveCount(0);
+
   // The Skeptic's FINAL JSON is read back from reviewResultJson: kill price and revision
   // reason on the blind card, the final kill_price gate under it.
   const final = JSON.parse(row!.reviewResultJson!) as { killPrice: number; revisions: Array<{ reason: string }> };
@@ -167,6 +188,62 @@ test("grounded analysis detail renders the report from its stored result and the
   await expect(income.getByRole("row").nth(2)).toContainText("1,000");
   await expect(income.getByRole("row").nth(1).getByText("📋 paste")).toHaveCount(5);
   await expect(page.getByTestId("dataset-table-balance").getByRole("row").nth(1).getByText("—")).toHaveCount(5);
+});
+
+// The full page, and an analysis with no valuation block, whose report is the plain fallback.
+for (const [name, id, ready] of [
+  ["with its lenses", IDS.analysisGrounded, DECOY.groundedSkepticCritique],
+  ["with no valuation block", IDS.analysisLegacy, DECOY.legacyReport],
+]) test(`a printed report ${name} reads dark on white`, async ({ page }) => {
+  await page.goto(`/analyses/${id}`);
+  await expect(page.getByText(ready)).toBeVisible();
+  if (id === IDS.analysisGrounded) await expect(page.getByRole("heading", { name: "Deterministic checks" })).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  // Every text left on the paper (a chart's labels are SVG fills, --chart-axis) against the first opaque background behind it: a white
+  // heading on white passed unseen until 2026-12-24, and the checks card printed dark.
+  const faint = await page.locator("main *:visible:not(svg *):not(.sr-only):not(.sr-only *)").evaluateAll((nodes) => {
+    const rgba = (color: string) => {
+      const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      canvas.fillStyle = color;
+      canvas.fillRect(0, 0, 1, 1);
+      return [...canvas.getImageData(0, 0, 1, 1).data];
+    };
+    const luminance = ([r, g, b]: number[]) => {
+      const [x, y, z] = [r, g, b].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * x + 0.7152 * y + 0.0722 * z;
+    };
+    const paper = (node: Element | null): number[] => {
+      for (let el = node; el; el = el.parentElement) {
+        const color = rgba(getComputedStyle(el).backgroundColor);
+        if (color[3] === 255) return color;
+      }
+      return [255, 255, 255, 255];
+    };
+    return nodes
+      .filter((node) => [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim()))
+      .map((node) => {
+        const [text, back] = [luminance(rgba(getComputedStyle(node).color)), luminance(paper(node))];
+        return { text: node.textContent, back, ratio: (Math.max(text, back) + 0.05) / (Math.min(text, back) + 0.05) };
+      })
+      .filter(({ ratio, back }) => ratio < 4.5 || back < 0.9);
+  });
+  expect(faint).toEqual([]);
+});
+
+test("on a phone a wide report table scrolls in its own box, a long address breaks and the page stays still", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/analyses/${IDS.analysisPanel}`);
+  await expect(page.getByText(DECOY.panelReport)).toBeVisible();
+  const box = page.locator(".report-table");
+  const [inside, visible] = await box.evaluate((node) => [node.scrollWidth, node.clientWidth]);
+  expect(inside).toBeGreaterThan(visible);
+  // The box has the table's margins: the table's own would add up with them.
+  expect(await box.locator("table").evaluate((node) => getComputedStyle(node).marginTop)).toBe("0px");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  // The last column is reached by scrolling the box, not the page.
+  await box.scrollIntoViewIfNeeded();
+  await box.evaluate((node) => node.scrollTo({ left: node.scrollWidth }));
+  await expect(box.getByRole("columnheader", { name: "Today (150.00)" })).toBeInViewport({ ratio: 1 });
 });
 
 /** The value under a statistic of the dividend card, by its label. */

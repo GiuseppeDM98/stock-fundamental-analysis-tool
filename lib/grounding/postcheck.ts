@@ -15,6 +15,10 @@
 // multiples themselves, apply only to an EV bridge on EBITDA (isEvOnEbitda); on any other
 // bridge they read unavailable (2026-10-29).
 //
+// Since 2026-12-24 the model also declares its levers (the cost of capital piece by piece,
+// where the multiple comes from, a DCF's flows) and lib/grounding/declared-levers.ts redoes
+// them; one of those gates reads a third source, the facts of the web update's notes.
+//
 // Design invariant: "the model declares, the code verifies."
 // A gate that cannot verify its condition returns "unavailable", never "pass" — an
 // unverifiable gate that silently passed would be worse than no gate at all. A price and a
@@ -23,8 +27,10 @@
 import type { GroundedFinancials, FiscalYearFinancials } from "@/types/grounding";
 import type { Scenario, ValuationBridge, AnalystResult } from "@/components/report/types";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
-import { sanitizeDeepValueResult, type ParsedAnalystResult } from "@/lib/report/parse-deep-value-json";
-import { computeMarketImplied, percentileOf, type MarketImplied } from "@/lib/grounding/anchors";
+import { contractOf, sanitizeDeepValueResult, type ParsedAnalystResult } from "@/lib/report/parse-deep-value-json";
+import type { UpdateFacts } from "@/lib/report/update-facts";
+import { computeMarketImplied, computeMultipleStats, percentileOf, type MarketImplied, type MultipleKey } from "@/lib/grounding/anchors";
+import { checkCostOfCapital, checkDcfRecompute, checkFixedInputs, checkLeverBasis, type AnchorStat } from "@/lib/grounding/declared-levers";
 import { computeBasisReconciliation, bridgeToProviderMultiple, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
 
@@ -88,6 +94,11 @@ export type GateCode =
   | "sensitivity_center"
   | "dividend_coverage"
   | "units_match"
+  // 2026-12-24: the declared levers (lib/grounding/declared-levers.ts).
+  | "cost_of_capital"
+  | "fixed_inputs"
+  | "lever_basis"
+  | "dcf_recompute"
   | "sections_present"; // from the Markdown, via checkReportStructure — never in checkValuationBridges' array
 
 export type Gate = {
@@ -245,8 +256,10 @@ function methodFamily(method: string): MethodFamily | null {
  *  equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE), whose driver is
  *  already equity and whose net debt is 0 by the bridge rule (deep-value-prompts.ts,
  *  BRIDGE_RULE); null when the method names no known family. */
-function isEvBridge(method: string): boolean | null {
+function isEvBridge(method: string, flowKind?: "FCFF" | "FCFE"): boolean | null {
   const family = methodFamily(method);
+  // The method list has one «DCF»: which of the two it is, the declared flows say.
+  if (family === "dcf" && flowKind) return flowKind === "FCFF";
   if (family == null) return null;
   if (family === "pe" || family === "pb" || family === "residualincome" || family === "ddm") return false;
   return !(family === "dcf" && /\bfcfe\b/i.test(method));
@@ -259,8 +272,8 @@ function isEvBridge(method: string): boolean | null {
  *  (driverIsTheEv). Never an equity-value method (equity / EBITDA is no
  *  EV multiple, and a DPS per share turned it into a meaningless number on a DDM), nor
  *  SOTP, NAV or EV/RAB (their driver is a value already summed). */
-function isEvOnEbitda(method: string, bridge: EvDriverRead | undefined, intrinsicPerShare?: number): boolean {
-  if (!bridge || isEvBridge(method) !== true) return false;
+function isEvOnEbitda(method: string, bridge: EvDriverRead | undefined, intrinsicPerShare?: number, flowKind?: "FCFF" | "FCFE"): boolean {
+  if (!bridge || isEvBridge(method, flowKind) !== true) return false;
   const family = methodFamily(method);
   if (family === "evebitda") return true;
   return family === "dcf" && /\bebitda\b/i.test(bridge.driver) && !driverIsTheEv(bridge, intrinsicPerShare);
@@ -446,7 +459,7 @@ function checkTrailingForward(baseCheck: BridgeCheck, base: Scenario | undefined
   return { code: "trailing_forward", status, detail: `driver ${driverYear}${isTrailing ? "" : "e"} · wedge ${wedge} · implied ${fwd}${ltm}` };
 }
 
-function checkNetDebtTrajectory(scenarios: ScenarioSet, { dataset, latestFy }: DatasetContext, method: string): Gate {
+function checkNetDebtTrajectory(scenarios: ScenarioSet, { dataset, latestFy }: DatasetContext, result: ParsedAnalystResult): Gate {
   if (!dataset) return unavailableNoDataset("netdebt_trajectory");
   const { bull, base, bear } = scenarios;
   // No bridge anywhere ⇒ there is no declared net debt to test; that is "can't verify".
@@ -455,7 +468,7 @@ function checkNetDebtTrajectory(scenarios: ScenarioSet, { dataset, latestFy }: D
   }
   // An equity bridge declares net debt 0 by rule: tested against the FCF trajectory, it
   // read as an unfunded deleveraging on every P/E and DDM until 2026-10-29.
-  const evBridge = isEvBridge(method);
+  const evBridge = isEvBridge(result.method, result.dcf?.flowKind);
   if (evBridge !== true) {
     return { code: "netdebt_trajectory", status: "unavailable", detail: evBridge === false ? EQUITY_BRIDGE : UNKNOWN_METHOD };
   }
@@ -801,6 +814,58 @@ function checkMultipleVsMarket(
   return { gate: { code: "multiple_vs_market", status: priceAnchoringFlag ? "fail" : "pass", detail }, priceAnchoringFlag };
 }
 
+// The history each multiple-based family is anchored on; any other family has none.
+const FAMILY_MULTIPLE: Partial<Record<MethodFamily, MultipleKey>> = { pe: "pe", pb: "pb", evebitda: "evEbitda" };
+
+/** The statistics of the method's own multiple the prompt lets the model start from
+ *  (formatStats in prompt-format.ts): the provider series and, for EV/EBITDA with a known basis
+ *  ratio, the same-basis line, named first. The prompt then asks for a statistic of
+ *  the same-basis line: when the two bases differ the provider's one is no anchor here
+ *  (accepting it would pass the very mistake), and when they are the same it is one too. */
+function printedAnchors(method: string, { dataset, basis }: DatasetContext): AnchorStat[] | null {
+  const family = methodFamily(method);
+  const key = family ? FAMILY_MULTIPLE[family] : undefined;
+  const stats = key && dataset ? computeMultipleStats(dataset.multiples).find((s) => s.key === key) : undefined;
+  if (!stats) return null;
+  const quantiles = ["min", "p25", "median", "p75", "max"] as const;
+  const { adjustedEvEbitda } = basis;
+  const sameBasisLine: AnchorStat[] = key === "evEbitda" && adjustedEvEbitda ? quantiles.map((name) => ({ name: `same-basis ${name}`, value: adjustedEvEbitda[name] })) : [];
+  if (sameBasisLine.length > 0 && !basis.sameBasis) return sameBasisLine;
+  const printed: AnchorStat[] = [...sameBasisLine, ...quantiles.map((name) => ({ name, value: stats[name] }))];
+  if (stats.earlyMean != null) printed.push({ name: "early mean", value: stats.earlyMean });
+  if (stats.lateMean != null) printed.push({ name: "late mean", value: stats.lateMean });
+  return printed;
+}
+
+/** The base bridge's net debt and shares, for the distance from the web update's facts: only
+ *  on the dataset's own scale (units_match is already red otherwise, and the two distances
+ *  would mean nothing), and with no net debt on an equity bridge, where it is 0 by rule, nor
+ *  between two currencies: the fact is in the reporting one, the bridge in the result's. */
+function baseBridgeForFacts(result: ParsedAnalystResult, dataset: GroundedFinancials | null): { netDebt: number | null; shares: number } | undefined {
+  const bridge = result.base?.bridge;
+  if (!bridge || !dataset?.meta.units || result.units !== dataset.meta.units) return undefined;
+  const comparable = isEvBridge(result.method, result.dcf?.flowKind) !== false && sameCurrency(dataset.meta.reportingCurrency, result.currency);
+  return { netDebt: comparable ? bridge.netDebt : null, shares: bridge.shares };
+}
+
+/** The four gates on the declared levers, in display order. */
+function checkDeclaredLevers(result: ParsedAnalystResult, ctx: DatasetContext, facts: UpdateFacts | null | undefined, contract: number): Gate[] {
+  const { costOfCapital, assumptions, leverBasis, dcf } = result;
+  const family = methodFamily(result.method);
+  // Each scenario's bridge as it is, never through driverIsTheEv: that is true only when the
+  // driver already is the EV, so a wrong one would make the check vanish.
+  const bridges = { bull: result.bull?.bridge, base: result.base?.bridge, bear: result.bear?.bridge };
+  // A multiple written on a method that applies none (a DCF's stray 1.0x) is no lever.
+  const appliesMultiple = family === null || FAMILY_MULTIPLE[family] !== undefined;
+  const baseMultiple = appliesMultiple ? result.base?.bridge?.multiple : undefined;
+  return [
+    checkCostOfCapital(costOfCapital, assumptions?.wacc, contract),
+    checkFixedInputs(costOfCapital, facts, baseBridgeForFacts(result, ctx.dataset), contract),
+    checkLeverBasis(leverBasis, baseMultiple, printedAnchors(result.method, ctx), family === "pb", costOfCapital?.costOfEquity, contract),
+    checkDcfRecompute(dcf, family === "dcf", bridges, assumptions?.wacc, contract),
+  ];
+}
+
 type GateInputs = {
   result: ParsedAnalystResult;
   scenarioSet: ScenarioSet;
@@ -812,12 +877,15 @@ type GateInputs = {
   multipleVsMarket: Gate;
   /** A base bridge was declared and it is not an EV bridge on EBITDA (isEvOnEbitda). */
   baseOffEbitda: boolean;
+  facts: UpdateFacts | null | undefined;
+  /** The contract the result was written under: 1 when it carries none. */
+  contract: number;
 };
 
-/** The gate array, in its fixed display order: the original ten, the contract-only ones,
- *  then kill_price when the caller is checking a lens. sections_present is never here (it
+/** The gate array, in its fixed display order: the original ones, the contract-only ones, the
+ *  declared levers, then kill_price when the caller is checking a lens. sections_present is never here (it
  *  needs the Markdown): ValuationChecksCard appends it from checkReportStructure. */
-function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket, baseOffEbitda }: GateInputs): Gate[] {
+function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket, baseOffEbitda, facts, contract }: GateInputs): Gate[] {
   const baseCheck = scenarios.find((s) => s.scenario === "base")!;
   const bearCheck = scenarios.find((s) => s.scenario === "bear")!;
   const gates: Gate[] = [
@@ -826,7 +894,7 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
     checkBearBreaksPrice(bearCheck.statedIntrinsic, price, isPriceComparable),
     multipleVsMarket,
     checkTrailingForward(baseCheck, scenarioSet.base, ctx, baseOffEbitda),
-    checkNetDebtTrajectory(scenarioSet, ctx, result.method),
+    checkNetDebtTrajectory(scenarioSet, ctx, result),
     checkRoicVsWacc(result, scenarioSet.base, ctx, baseOffEbitda),
     checkProbabilities(scenarioSet),
     checkCrossCheck(result, baseCheck.statedIntrinsic),
@@ -836,6 +904,7 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
     checkSensitivityCenter(result, scenarioSet.base),
     checkDividendCoverage(result, ctx.dataset),
     checkUnitsMatch(result, ctx.dataset),
+    ...checkDeclaredLevers(result, ctx, facts, contract),
   ];
   // kill_price only applies to analyst lenses — its presence in `gates` is gated on the
   // caller having included the `killPrice` key at all (even as null), not on its value,
@@ -850,13 +919,17 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
  * it against what the model reported, then runs every deterministic gate (basis
  * same-ness, horizon consistency, bear validity, trailing/forward normalization, net-debt
  * trajectory, returns vs cost of capital, probabilities + expected value, cross-check,
- * scenario order, method family, sensitivity centre, dividend coverage, units) — the layer
- * that turns "the model declares" into "the code verifies".
+ * scenario order, method family, sensitivity centre, dividend coverage, units, the declared
+ * cost of capital, lever and DCF flows) — the layer that turns "the model declares" into "the code verifies".
  *
+ * @param rawResult its `contract` is read here, before the re-sanitization drops it: a caller
+ *   that wants the declared-lever gates judged passes a result read with readSavedResult.
  * @param extract the dataset, or null: without one (or with no financial rows) the
  *   dataset gates read "unavailable — no dataset", basis is EMPTY_BASIS, marketImplied null.
  * @param quoteCurrency the price's currency; a price gate whose result currency differs
  *   reads "unavailable — currency mismatch" and expectedValue is null.
+ * @param facts the web update's structured facts (parseUpdateFacts), for fixed_inputs; null when
+ *   the notes carry none, not passed for a lens.
  * @returns null only when `result` isn't an object. Never throws on malformed model output:
  *   `result` is re-sanitized on entry (sanitizeDeepValueResult), so a null/string/missing
  *   field reaches every gate as "not declared", never as a wrong-typed number.
@@ -866,20 +939,22 @@ export function checkValuationBridges(
   mosPercent: number,
   price: number,
   quoteCurrency: string,
-  extract: GroundedFinancials | null
+  extract: GroundedFinancials | null,
+  facts?: UpdateFacts | null
 ): PostCheck | null {
+  const contract = contractOf(rawResult) ?? 1;
   const result = sanitizeDeepValueResult(rawResult);
   if (!result) return null;
   const ctx = buildDatasetContext(extract);
   // After sanitization each scenario may be missing (ParsedAnalystResult says so).
   const scenarioSet: ScenarioSet = { bull: result.bull, base: result.base, bear: result.bear };
   const scenarios: BridgeCheck[] = (["bear", "base", "bull"] as const).map((s) =>
-    checkOneScenario(s, scenarioSet[s], mosPercent, ctx, isEvOnEbitda(result.method, scenarioSet[s]?.bridge))
+    checkOneScenario(s, scenarioSet[s], mosPercent, ctx, isEvOnEbitda(result.method, scenarioSet[s]?.bridge, undefined, result.dcf?.flowKind))
   );
   // A base bridge that is not on EBITDA: the gates built on the EV/EBITDA medians and on
   // the market-implied multiple have nothing to compare it with. No base bridge at all is
   // left to each gate's own "missing" reading.
-  const baseOffEbitda = scenarioSet.base?.bridge != null && !isEvOnEbitda(result.method, scenarioSet.base.bridge);
+  const baseOffEbitda = scenarioSet.base?.bridge != null && !isEvOnEbitda(result.method, scenarioSet.base.bridge, undefined, result.dcf?.flowKind);
 
   const hasMarketRead = ctx.dataset != null && isFiniteNumber(price) && price > 0 && sameCurrency(ctx.dataset.meta.reportingCurrency, quoteCurrency);
   const marketImplied = hasMarketRead ? computeMarketImplied(price, quoteCurrency, ctx.dataset!, ctx.basis) : null;
@@ -890,7 +965,7 @@ export function checkValuationBridges(
     scenarios,
     marketImplied,
     priceAnchoringFlag: anchoring.priceAnchoringFlag,
-    gates: buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket: anchoring.gate, baseOffEbitda }),
+    gates: buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket: anchoring.gate, baseOffEbitda, facts, contract }),
     basis: ctx.basis,
     expectedValue: isPriceComparable ? computeExpectedValue(scenarios, scenarioSet, mosPercent, price) : null,
     crossCheckBridge: checkCrossCheckBridge(result, ctx.series, ctx.basis),

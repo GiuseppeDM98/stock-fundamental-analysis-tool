@@ -13,9 +13,13 @@
 // shape-sanitized field by field (see sanitizeDeepValueResult) rather than cast.
 import type {
   AnalystResult,
+  CostOfCapital,
   CrossCheck,
+  DcfDeclaration,
+  DcfScenario,
   DividendPath,
   DividendPathYear,
+  LeverBasis,
   Scenario,
   Sensitivity,
   SensitivityLever,
@@ -165,6 +169,66 @@ export function sanitizeAssumptions(raw: unknown): ValuationAssumptions | undefi
   };
 }
 
+/** Each piece is independently nullable, so the cost_of_capital gate can say one is missing; a
+ *  non-object is dropped whole. A fraction (0.085) stays what it is, for the gate to fail. */
+export function sanitizeCostOfCapital(raw: unknown): CostOfCapital | undefined {
+  if (!isObject(raw)) return undefined;
+  const beta = finiteNumber(raw.beta);
+  return {
+    riskFree: percentagePoints(raw.riskFree),
+    equityRiskPremium: percentagePoints(raw.equityRiskPremium),
+    beta: beta !== undefined && beta > 0 && beta < 5 ? beta : null,
+    extraPremium: percentagePoints(raw.extraPremium),
+    costOfEquity: percentagePoints(raw.costOfEquity),
+    costOfDebt: percentagePoints(raw.costOfDebt),
+    taxRate: percentagePoints(raw.taxRate),
+    debtWeight: percentagePoints(raw.debtWeight),
+    wacc: percentagePoints(raw.wacc),
+  };
+}
+
+const LEVER_KINDS = new Set<LeverBasis["kind"]>(["history", "peers", "formula", "judgment"]);
+// Declared prose shown in one line or read by a person: bounded, never a reason to drop.
+const DECLARED_TEXT_MAX_CHARS = 300;
+
+/** An unknown `kind` drops the declaration whole: without it no figure in it has a meaning. */
+export function sanitizeLeverBasis(raw: unknown): LeverBasis | undefined {
+  if (!isObject(raw) || typeof raw.kind !== "string" || !LEVER_KINDS.has(raw.kind as LeverBasis["kind"])) return undefined;
+  return {
+    kind: raw.kind as LeverBasis["kind"],
+    anchorValue: finiteNumber(raw.anchorValue) ?? null,
+    roe: percentagePoints(raw.roe),
+    growth: percentagePoints(raw.growth),
+    note: typeof raw.note === "string" ? raw.note.slice(0, DECLARED_TEXT_MAX_CHARS) : "",
+  };
+}
+
+const DCF_MIN_FLOWS = 5;
+const DCF_MAX_FLOWS = 10;
+
+function sanitizeDcfScenario(raw: unknown): DcfScenario | undefined {
+  if (!isObject(raw) || !Array.isArray(raw.flows)) return undefined;
+  const flows = raw.flows.map(finiteNumber);
+  if (flows.length < DCF_MIN_FLOWS || flows.length > DCF_MAX_FLOWS || !flows.every((f) => f !== undefined)) return undefined;
+  const discountRate = percentagePoints(raw.discountRate);
+  const terminalGrowth = percentagePoints(raw.terminalGrowth);
+  const enterpriseValue = finiteNumber(raw.enterpriseValue);
+  if (discountRate === null || terminalGrowth === null || enterpriseValue === undefined) return undefined;
+  return { flows: flows as number[], discountRate, terminalGrowth, enterpriseValue };
+}
+
+/** The declared flows, or undefined on any defect: a sum with one missing term cannot be
+ *  redone, and a partial one would read as verified. */
+export function sanitizeDcf(raw: unknown): DcfDeclaration | undefined {
+  if (!isObject(raw) || (raw.flowKind !== "FCFF" && raw.flowKind !== "FCFE") || typeof raw.perimeter !== "string") return undefined;
+  const firstYear = finiteNumber(raw.firstYear);
+  const bull = sanitizeDcfScenario(raw.bull);
+  const base = sanitizeDcfScenario(raw.base);
+  const bear = sanitizeDcfScenario(raw.bear);
+  if (firstYear === undefined || !Number.isInteger(firstYear) || !bull || !base || !bear) return undefined;
+  return { flowKind: raw.flowKind, perimeter: raw.perimeter.slice(0, DECLARED_TEXT_MAX_CHARS), firstYear, bull, base, bear };
+}
+
 const VALUATION_UNITS = new Set<ValuationUnits>(["billions", "millions", "thousands", "units"]);
 
 /** The declared scale of the bridge figures, or undefined for anything off the list. */
@@ -276,6 +340,8 @@ function sanitizeRevisions(raw: unknown): AnalystResult["revisions"] {
  *   still be judged by the gate, not vanish from it.
  * - `dividends` keeps a declared null (a non-payer) apart from an absent or malformed
  *   outlook (no key).
+ * - `contract` is never kept: the server writes it, and only readSavedResult reads it back
+ *   from the column. A model block that names one does not get past here.
  *
  * @returns the sanitized result, or null when `raw` isn't a JSON object at all.
  */
@@ -302,6 +368,12 @@ export function sanitizeDeepValueResult(raw: unknown): ParsedAnalystResult | nul
   if (sensitivity) result.sensitivity = sensitivity;
   const dividends = sanitizeDividends(raw.dividends);
   if (dividends !== undefined) result.dividends = dividends;
+  const costOfCapital = sanitizeCostOfCapital(raw.costOfCapital);
+  if (costOfCapital) result.costOfCapital = costOfCapital;
+  const leverBasis = sanitizeLeverBasis(raw.leverBasis);
+  if (leverBasis) result.leverBasis = leverBasis;
+  const dcf = sanitizeDcf(raw.dcf);
+  if (dcf) result.dcf = dcf;
 
   if ("killPrice" in raw) result.killPrice = finiteNumber(raw.killPrice) ?? null;
   if (typeof raw.killPriceNote === "string" && raw.killPriceNote.trim()) result.killPriceNote = raw.killPriceNote.trim();
@@ -328,9 +400,38 @@ export function parseDeepValueJson(text: string): ParsedAnalystResult | null {
   }
 }
 
+/** The contract number of a stored or in-memory result: an integer from 1 up, else undefined. */
+export function contractOf(raw: unknown): number | undefined {
+  const contract = isObject(raw) ? finiteNumber(raw.contract) : undefined;
+  return contract !== undefined && Number.isInteger(contract) && contract >= 1 ? contract : undefined;
+}
+
+/**
+ * The `resultJson` column of a saved analysis: the model's fields through the shared sanitizer,
+ * plus what the server itself wrote there (`contract`), read from the raw column because the
+ * sanitizer drops it from any model text. The one reader that
+ * turns that column into a result; a lens's JSON has no such field and stays on sanitizeDeepValueResult.
+ * @returns null when the column is empty, not JSON or not an object.
+ */
+export function readSavedResult(resultJson: string | null | undefined): ParsedAnalystResult | null {
+  if (!resultJson) return null;
+  let raw: unknown;
+  try {
+    raw = JSON.parse(resultJson);
+  } catch {
+    return null;
+  }
+  const result = sanitizeDeepValueResult(raw);
+  if (!result) return null;
+  const contract = contractOf(raw);
+  if (contract !== undefined) result.contract = contract;
+  return result;
+}
+
 /**
  * The body of the LAST fenced ```json block in `text`, unparsed, or null when there is none.
- * The one fence rule of every model answer that ends with a JSON block: the valuation
+ * The fence rule of a model answer that ends with a JSON block (the web update's notes, which
+ * the server may append lines to, have their own: lib/report/update-facts.ts): the valuation
  * contract above, and the research stage's dataset (app/api/ai/research), whose shape is not
  * a valuation and is validated by its own schema.
  */

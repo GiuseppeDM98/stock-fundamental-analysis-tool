@@ -25,6 +25,7 @@ import {
   buildAnalystFinalUserPrompt,
 } from "@/lib/ai/deep-value-prompts";
 import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
+import type { UpdateFacts } from "@/lib/report/update-facts";
 import { ANALYST_ANGLES } from "@/types/analysis";
 import type { GroundingBlock } from "@/types/grounding";
 import { DATASET_FENICOTTERO } from "./fixtures/dataset-fenicottero";
@@ -51,6 +52,12 @@ const GATES_TEXT =
 // The web update's notes and the valuation's output the later phases read (invented).
 const UPDATE_NOTES =
   "## 1. After the dataset\nNothing published after FY2025.\n## 3. Cost of capital\nBTP 10Y 3.50% (https://example.com/btp, November 1, 2026)";
+const FACTS: UpdateFacts = {
+  riskFree: { value: 3.5, asOf: "2026-11-02", source: "https://example.com/btp" },
+  beta: { value: 0.9, kind: "company", asOf: "2026-11-02", source: "https://example.com/beta" },
+  netDebt: { value: 400, perimeter: "leases included", asOf: "2026-06-30", source: "https://example.com/h1" },
+  sharesOutstanding: { value: 100, asOf: "2026-06-30", source: "https://example.com/h1" },
+};
 const RESULT_JSON = JSON.stringify({ method: "EV/EBITDA", currency: "EUR", bull: { fairValue: 12 }, base: { fairValue: 10 }, bear: { fairValue: 8 } });
 const MEMO = "EV/EBITDA on the FY2025 EBITDA, anchored to the median of the dataset's multiples.";
 
@@ -58,7 +65,7 @@ describe("Deep Value prompts on a dataset — golden", () => {
   it("(1) valuation: system and user prompt, no paste block", () => {
     expect(buildValuationSystemPrompt({ language: "Italiano", currentDate: CURRENT_DATE, mosPercent: MOS, grounding: CONTEXT })).toMatchSnapshot();
     expect(
-      buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: PRICE, currency: "EUR", currentDate: CURRENT_DATE, mosPercent: MOS, grounding: CONTEXT, updateNotes: UPDATE_NOTES })
+      buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: PRICE, currency: "EUR", currentDate: CURRENT_DATE, mosPercent: MOS, grounding: CONTEXT, updateNotes: UPDATE_NOTES, facts: FACTS })
     ).toMatchSnapshot();
   });
 
@@ -72,12 +79,13 @@ describe("Deep Value prompts on a dataset — golden", () => {
         mosPercent: MOS,
         grounding: CONTEXT_WITH_PASTE,
         updateNotes: UPDATE_NOTES,
+        facts: null,
       })
     ).toMatchSnapshot();
   });
 
   it("(7) web update: system and user prompt", () => {
-    expect(buildUpdateSystemPrompt({ language: "Italiano", currentDate: CURRENT_DATE })).toMatchSnapshot();
+    expect(buildUpdateSystemPrompt({ language: "Italiano", currentDate: CURRENT_DATE, units: "millions", reportingCurrency: "EUR" })).toMatchSnapshot();
     expect(
       buildUpdateUserPrompt({
         ticker: "FNCT.MI",

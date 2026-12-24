@@ -1,7 +1,7 @@
 # 09e — Le lenti come seconde opinioni: fuori dal numero, coi gate sui propri numeri
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.6, proposta 5); riletta in modo adversariale il 2026-11-29: 40 rilievi, 10 decisioni (D-193, D-205, T-100, T-112, T-113, T-114, T-118, T-134, T-135, T-136).
-> **Branch**: `feature/lenses-beside-the-number` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, `verdictLabels`), 09b (`costOfCapital`, i fatti della nota web, `contract`, `LensRow.updateNotesMd`, `scripts/comparison-run.ts`), 09c (i campioni), 09d1 (le lenti dichiarano `intrinsicValue`; il loro JSON salvato ha `fairValue` = prezzo d'acquisto), 09d2 (l'affidabilità col segnale `lens_outside`, `formatEstimate`, il digest e la riga dell'Advisor). **La leggono**: 09f (`opts.isLens`, `LENS_UNDECLARED_GATES`), 09g (le lenti sul profilo finanziario), 07b, 08b.
+> **Branch**: `feature/lenses-beside-the-number` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, `verdictLabels`), 09b unita il 2026-12-24 (`costOfCapital`, i fatti della nota web, `contract`, `LensRow.updateNotesMd`, `scripts/comparison-run.ts`), 09c (i campioni), 09d1 (le lenti dichiarano `intrinsicValue`; il loro JSON salvato ha `fairValue` = prezzo d'acquisto), 09d2 (l'affidabilità col segnale `lens_outside`, `formatEstimate`, il digest e la riga dell'Advisor). **La leggono**: 09f (`opts.isLens`, `LENS_UNDECLARED_GATES`), 09g (le lenti sul profilo finanziario), 07b, 08b.
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-98, D-180, D-184, D-186, D-193, D-205; scelte T-16 e C-2 (ribaltate), T-92, T-94, T-100, T-101, T-112, T-113, T-114, T-118, T-134, T-135, T-136; contratto C-32 (e C-2, C-12, C-28, C-29, che qui cambiano); regole § 7: 1, 8, 9, 16, 17.
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `confronto.json`, `revisione.json`, `letture.json`)
@@ -102,7 +102,7 @@ Spariscono, coi loro test:
 **(c) Controllo strutturale 6**, per intero:
 
 ````text
-6. **Deterministic gates (when provided).** Two sections may reach you, both computed in code, never a judgment. "DETERMINISTIC GATES ON THE BASE REPORT" is about the report's own declared numbers: address every gate marked FAIL explicitly in your critique. "DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS" arrives with the last message and is about YOUR numbers: it lists only arithmetic and consistency checks — never a comparison with the market price — and a FAIL there is a defect of yours to repair in the final JSON.
+6. **Deterministic gates (when provided).** Two sections may reach you, both computed in code, never a judgment. "DETERMINISTIC GATES ON THE BASE REPORT" is about the report's own declared numbers (and, for fixed_inputs, the web update's facts): address every gate marked FAIL explicitly in your critique. "DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS" arrives with the last message and is about YOUR numbers: it lists only arithmetic and consistency checks — never a comparison with the market price — and a FAIL there is a defect of yours to repair in the final JSON.
 ````
 
 **(d) Fase 3 nella sezione delle tre fasi**, per intero:

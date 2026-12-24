@@ -10,7 +10,8 @@ import {
   type GateCode,
   type PostCheck,
 } from "@/lib/grounding/postcheck";
-import type { DividendPath, Sensitivity } from "@/components/report/types";
+import type { CostOfCapital, DividendPath, Sensitivity } from "@/components/report/types";
+import type { UpdateFacts } from "@/lib/report/update-facts";
 import { makeFinancialsRow, makeMultiplesRow, makeExtract, makeMeta } from "./grounding-test-helpers";
 
 // Shared bridge inputs — Eni-shaped: EBITDA 14200, net debt 11500, minorities 3200,
@@ -1109,7 +1110,7 @@ describe("without a dataset", () => {
     });
   });
 
-  it("keeps the fixed gate order: the original ten, then the contract-only five (sections_present lives in checkReportStructure)", () => {
+  it("keeps the fixed gate order: the original ones, the contract-only ones, the declared levers (sections_present lives in checkReportStructure)", () => {
     const postCheck = checkValuationBridges(quickResult, 0, 14.18, "EUR", null);
     expect(postCheck!.gates.map((g) => g.code)).toEqual([
       "basis_same",
@@ -1127,13 +1128,150 @@ describe("without a dataset", () => {
       "sensitivity_center",
       "dividend_coverage",
       "units_match",
+      "cost_of_capital",
+      "fixed_inputs",
+      "lever_basis",
+      "dcf_recompute",
     ]);
+  });
+
+  it("puts kill_price after the declared levers on a lens", () => {
+    const codes = checkValuationBridges({ ...quickResult, killPrice: 3 }, 0, 14.18, "EUR", null)!.gates.map((g) => g.code);
+    expect(codes).toHaveLength(20);
+    expect(codes.at(-1)).toBe("kill_price");
   });
 
   it("treats an extract with no financial rows exactly like no extract", () => {
     expect(checkValuationBridges(quickResult, 0, 14.18, "EUR", makeExtract())).toEqual(
       checkValuationBridges(quickResult, 0, 14.18, "EUR", null)
     );
+  });
+});
+
+describe("the declared levers, read from a result and its contract", () => {
+  // Two results as they were saved before the declarations: no contract, no new field.
+  const OLD_MULTIPLE = makeInput({ assumptions: { wacc: 8, roic: 10, terminalGrowth: 1 } });
+  const dcfScenario = (multiple: number): BridgeScenario => {
+    const s = scenarioAt(multiple);
+    return { ...s, bridge: { ...s.bridge!, driver: "EV from the flows", driverValue: multiple * DRIVER_VALUE, multiple: undefined } };
+  };
+  const OLD_DCF = makeInput({ method: "DCF", bear: dcfScenario(3), base: dcfScenario(4.2), bull: dcfScenario(5.5) });
+  const levers = (input: BridgeCheckInput, facts?: UpdateFacts | null) => {
+    const gates = checkValuationBridges(input, 0, 14.18, "EUR", EXTRACT, facts)!.gates;
+    return Object.fromEntries(
+      (["cost_of_capital", "fixed_inputs", "lever_basis", "dcf_recompute"] as const).map((code) => [code, gates.find((g) => g.code === code)!])
+    );
+  };
+  const COST: CostOfCapital = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 0.9, extraPremium: 0, costOfEquity: 8.45, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 8.45 };
+  const FACTS: UpdateFacts = {
+    riskFree: { value: 3.5, asOf: null, source: null },
+    beta: { value: 0.9, kind: "company", asOf: null, source: null },
+    netDebt: { value: NET_DEBT, perimeter: null, asOf: null, source: null },
+    sharesOutstanding: { value: SHARES, asOf: null, source: null },
+  };
+
+  it("reads an analysis saved before them as unavailable, never failed", () => {
+    const old = { status: "unavailable", detail: "saved before this check" };
+    expect(levers(OLD_MULTIPLE)).toMatchObject({ cost_of_capital: old, fixed_inputs: old, lever_basis: old, dcf_recompute: { status: "unavailable", detail: "not a DCF" } });
+    expect(levers(OLD_DCF)).toMatchObject({ dcf_recompute: old, lever_basis: { status: "unavailable", detail: "the method applies no multiple" } });
+  });
+
+  it("fails the same missing declarations on a result of the new contract", () => {
+    const missing = { status: "fail", detail: "not declared, or malformed" };
+    expect(levers({ ...OLD_MULTIPLE, contract: 2 })).toMatchObject({ cost_of_capital: missing, fixed_inputs: missing, lever_basis: missing });
+    expect(levers({ ...OLD_DCF, contract: 2 })).toMatchObject({ dcf_recompute: missing });
+  });
+
+  it("anchors an EV/EBITDA on its own history, the means of the provider's line included when the basis is the same", () => {
+    // Median of the history: (3.2 + 3.5) / 2 = 3.35, on the same basis (kE 1).
+    const basis = { kind: "history" as const, anchorValue: 3.4, roe: null, growth: null, note: "" };
+    const gate = levers({ ...OLD_MULTIPLE, contract: 2, leverBasis: basis }).lever_basis;
+    expect(gate.status).toBe("pass");
+    expect(gate.detail).toContain("same-basis median of own history");
+    // Mean of the last five years, printed on the provider's line alone: 4.28.
+    expect(levers({ ...OLD_MULTIPLE, contract: 2, leverBasis: { ...basis, anchorValue: 4.3 } }).lever_basis).toMatchObject({ status: "pass", detail: expect.stringContaining("late mean") });
+    // 7 is no statistic of either line.
+    expect(levers({ ...OLD_MULTIPLE, contract: 2, leverBasis: { ...basis, anchorValue: 7 } }).lever_basis.status).toBe("fail");
+  });
+
+  it("refuses a statistic of the provider's line when the two bases differ: the prompt forbids applying it", () => {
+    // The provider's EV over its own multiple gives an EBITDA of 0.8 of the statement's: kE 0.8,
+    // so its 5.4x maximum is 4.32x on the statement's EBITDA.
+    const extract = makeExtract({
+      ...EXTRACT,
+      multiples: EXTRACT.multiples.map((m) => ({ ...m, enterpriseValue: m.enterpriseValue == null ? m.enterpriseValue : m.enterpriseValue * 0.8 })),
+    });
+    const gate = (anchorValue: number) =>
+      checkValuationBridges(
+        { ...OLD_MULTIPLE, contract: 2, leverBasis: { kind: "history", anchorValue, roe: null, growth: null, note: "" } },
+        0, 14.18, "EUR", extract
+      )!.gates.find((g) => g.code === "lever_basis")!;
+    expect(gate(4.3).status).toBe("pass");
+    expect(gate(5.4).status).toBe("fail");
+  });
+
+  it("asks no lever of a method that applies none, even with a stray multiple on its bridge", () => {
+    const base = OLD_DCF.base;
+    const stray = { ...OLD_DCF, contract: 2, base: { ...base, bridge: { ...base.bridge!, multiple: 1 } } };
+    expect(levers(stray).lever_basis).toMatchObject({ status: "unavailable", detail: "the method applies no multiple" });
+  });
+
+  it("anchors a P/B on the history of the P/B, not on the EV/EBITDA one", () => {
+    const pbExtract = { ...EXTRACT, multiples: EXTRACT.multiples.map((m, i) => ({ ...m, pb: 1 + i / 10 })) };
+    const input: BridgeCheckInput = {
+      ...OLD_MULTIPLE,
+      method: "P/B",
+      contract: 2,
+      leverBasis: { kind: "history", anchorValue: 1.9, roe: null, growth: null, note: "" },
+    };
+    const gate = (anchorValue: number) =>
+      checkValuationBridges({ ...input, leverBasis: { ...input.leverBasis!, anchorValue } }, 0, 14.18, "EUR", pbExtract)!.gates.find((g) => g.code === "lever_basis")!;
+    expect(gate(1.9).status).toBe("pass"); // the maximum of the P/B
+    expect(gate(5.4).status).toBe("fail"); // the maximum of the EV/EBITDA
+  });
+
+  it("compares net debt and shares with the facts only on the dataset's scale, and no net debt on an equity bridge", () => {
+    const scaled = makeExtract({ ...EXTRACT, meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }) });
+    const detail = (over: Partial<BridgeCheckInput>) =>
+      checkValuationBridges({ ...OLD_MULTIPLE, contract: 2, costOfCapital: COST, units: "millions", ...over }, 0, 14.18, "EUR", scaled, FACTS)!.gates.find((g) => g.code === "fixed_inputs")!.detail;
+    expect(detail({})).toContain("net debt 0.0% from the latest published · shares 0.0%");
+    expect(detail({ units: "billions" })).not.toContain("net debt");
+    expect(detail({ method: "P/B" })).not.toContain("net debt");
+    expect(detail({ method: "P/B" })).toContain("shares 0.0%");
+    // The fact is in the reporting currency (EUR), the bridge in the result's.
+    expect(detail({ currency: "USD" })).not.toContain("net debt");
+  });
+
+  it("reads a DCF on FCFE as an equity bridge: no net debt to compare, nor to follow", () => {
+    const s = { flows: [1000, 1000, 1000, 1000, 1000], discountRate: 10, terminalGrowth: 0, enterpriseValue: 10000 };
+    const equity: BridgeScenario = { fairValue: 100, bridge: { driver: "Equity value", driverValue: 10000, driverYear: LATEST_FY + 1, netDebt: 0, minorities: 0, shares: 100, intrinsicPerShare: 100 } };
+    const input = (flowKind: "FCFE" | "FCFF") =>
+      makeInput({ method: "DCF", contract: 2, units: "millions", costOfCapital: COST, dcf: { flowKind, perimeter: "", firstYear: 2026, bull: s, base: s, bear: s }, bear: equity, base: equity, bull: equity });
+    const indebted = makeExtract({
+      meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }),
+      financials: [makeFinancialsRow({ fiscalYear: LATEST_FY, netDebt: NET_DEBT, freeCashFlow: 100, dividendsPerShare: 0, sharesDiluted: 100 })],
+    });
+    const gate = (flowKind: "FCFE" | "FCFF", code: string) => checkValuationBridges(input(flowKind), 0, 90, "EUR", indebted, FACTS)!.gates.find((g) => g.code === code)!;
+    expect(gate("FCFE", "netdebt_trajectory")).toMatchObject({ status: "unavailable", detail: "equity bridge · net debt 0" });
+    expect(gate("FCFE", "fixed_inputs").detail).not.toContain("net debt");
+    // Whatever its label says, it is no EV over an EBITDA.
+    const labelled = { ...equity, bridge: { ...equity.bridge!, driver: "Equity value (EBITDA 14200)", driverValue: 2000 } };
+    const scenarios = checkValuationBridges({ ...input("FCFE"), bear: labelled, base: labelled, bull: labelled }, 0, 90, "EUR", indebted, FACTS)!.scenarios;
+    expect(scenarios.every((sc) => sc.impliedMultiple === null)).toBe(true);
+    // The same numbers on an FCFF do leave a debt out.
+    expect(gate("FCFF", "netdebt_trajectory").status).toBe("fail");
+  });
+
+  it("redoes a DCF against the driver of each bridge, whatever the driver is", () => {
+    const flows = [1000, 1000, 1000, 1000, 1000];
+    // Five flat flows at 10% and no growth are a perpetuity: 1000 / 0.10 = 10000.
+    const s = { flows, discountRate: 10, terminalGrowth: 0, enterpriseValue: 10000 };
+    const dcf = { flowKind: "FCFF" as const, perimeter: "after tax", firstYear: 2026, bull: s, base: s, bear: s };
+    const at = (driverValue: number): BridgeScenario => ({ fairValue: 1, bridge: { driver: "EBITDA", driverValue, driverYear: 2026, netDebt: 0, minorities: 0, shares: 100, intrinsicPerShare: 100 } });
+    const input = (driverValue: number) => makeInput({ method: "DCF", contract: 2, dcf, assumptions: { wacc: 10, roic: null, terminalGrowth: 0 }, bear: at(10000), base: at(driverValue), bull: at(10000) });
+    expect(levers(input(10000)).dcf_recompute.status).toBe("pass");
+    // An EBITDA as the driver of a DCF: the check fails, it does not vanish.
+    expect(levers(input(1400)).dcf_recompute).toMatchObject({ status: "fail", detail: expect.stringContaining("≠ bridge") });
   });
 });
 

@@ -1,7 +1,7 @@
 # 09d1 — Il margine di sicurezza calcolato dal codice: conto, prompt, server, lettura
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.5, proposta 4) come prima metà della 09d, divisa in 09d1 e 09d2 alla lettura adversariale (D-189); riletta in modo adversariale il 2026-11-29: 31 rilievi sulla 09d intera, 12 decisioni (D-189, D-192, T-118, T-120…T-128).
-> **Branch**: `feature/computed-margin` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, `grossUpTriple`), 09b (`readSavedResult`, `contract`, i gate di conto, `scripts/comparison-run.ts`), 09c (i campioni, `run`, `pickMedianSample`, `samplesSpread`). **La leggono**: 09d2 (la card del margine, l'affidabilità), 09e (le lenti sulla scala intrinseca), 09f, 07b.
+> **Branch**: `feature/computed-margin` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, `grossUpTriple`), 09b unita il 2026-12-24 (`readSavedResult`, `contract`, i gate di conto, `scripts/comparison-run.ts`), 09c (i campioni, `run`, `pickMedianSample`, `samplesSpread`). **La leggono**: 09d2 (la card del margine, l'affidabilità), 09e (le lenti sulla scala intrinseca), 09f, 07b.
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-177, D-178, D-185, D-189, D-192; scelte T-89, T-90, T-91, T-93, T-101, T-118, T-120, T-121, T-122, T-123…T-128; contratto C-31 (e C-12, C-26, C-28, C-30, che qui cambiano); regole § 7: 1, 8, 9 (position-blind), 13 (valute), 16, 17.
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `revisione.json`, `revisione2.json`)

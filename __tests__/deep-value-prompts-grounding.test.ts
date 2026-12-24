@@ -28,7 +28,7 @@ const LENS_GROUNDING = { ...GROUNDING, blocks: [] };
 const SYSTEM = buildValuationSystemPrompt({ language: "English", currentDate: "July 12, 2026", mosPercent: 20, grounding: GROUNDING });
 // The web update's notes (invented), as the valuation and the report read them from the row.
 const UPDATE_NOTES = "## 1. After the dataset\nH1 2026 revenue 600 (https://example.com/h1, July 1, 2026)";
-const VALUATION_USER = buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: 10, currency: "EUR", currentDate: "July 12, 2026", grounding: GROUNDING, updateNotes: UPDATE_NOTES });
+const VALUATION_USER = buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: 10, currency: "EUR", currentDate: "July 12, 2026", grounding: GROUNDING, updateNotes: UPDATE_NOTES, facts: null });
 
 function web(url: string, verified: boolean): DataSource {
   return { kind: "web", url, title: null, asOf: null, blockId: null, verified };

@@ -12,10 +12,13 @@ import {
   buildUpdateSystemPrompt,
   buildUpdateUserPrompt,
   buildValuationSystemPrompt,
+  buildValuationUserPrompt,
   UPDATE_MAX_SEARCHES,
 } from "@/lib/ai/deep-value-prompts";
 import { CRITIQUE_START_MARKER, NOTES_START_MARKER, REPORT_START_MARKER } from "@/lib/report/parse-deep-value-json";
 import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
+import { EQUITY_RISK_PREMIUM_PP } from "@/lib/ai/valuation-constants";
+import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { makeExtract, makeFinancialsRow, makeMeta } from "./grounding-test-helpers";
 
 // The output contract the routes and the parser rely on: the web notes after their sentinel
@@ -118,6 +121,45 @@ describe("Deep Value valuation prompt — no tools, a rationale, the JSON last",
     expect(valuation).toContain("- **DDM** (dividend discount model)");
   });
 
+  it("asks for the cost of capital piece by piece, the lever's origin and the flows of a DCF", () => {
+    expect(valuation).toContain('"costOfCapital": {');
+    expect(valuation).toContain('"leverBasis": {');
+    expect(valuation).toContain('"dcf": {');
+    expect(valuation).toContain("## Cost of capital — fixed inputs (MANDATORY)");
+    expect(valuation).toContain("flow i (starting at 1) by (1 + r)^i — and the terminal value is flow_n × (1 + g) / (r − g), discounted by (1 + r)^n");
+    // The shared bridge rule names the flow itself as an FCFE's driver: here it is their sum.
+    expect(valuation).toContain('On FCFE too the driverValue is that sum (the equity value), never one year\'s flow');
+    // A bridge has no field for associates or pensions, and the code redoes its last step; not in
+    // netDebt, which the trajectory and the web update's fact are compared with.
+    expect(valuation).toContain('so on FCFF add their net amount to "minorities"');
+    // The premium is the code's constant, in the rule and in the template.
+    expect(valuation).toContain(`constant of this tool (${EQUITY_RISK_PREMIUM_PP} percentage points)`);
+    expect(valuation).toContain(`"equityRiskPremium": ${EQUITY_RISK_PREMIUM_PP},`);
+    // The two instructions they replace are gone: a second one would contradict the first.
+    expect(valuation).not.toContain("Project 10 years of FCF");
+    expect(valuation).not.toContain("the company's home country");
+  });
+
+  it("gives the valuation its fixed inputs and the notes without their block, and nothing about the user's position", () => {
+    const notes = '## 3. Cost of capital\nBTP.\n\n```json\n{ "riskFree": { "value": 3.45, "asOf": "2026-10-10", "source": "https://example.com/btp" }, "beta": null }\n```';
+    const user = buildValuationUserPrompt({
+      ticker: "FNCT.MI",
+      currentPrice: 10,
+      currency: "EUR",
+      currentDate: "October 11, 2026",
+      mosPercent: 20,
+      grounding: GROUNDING,
+      updateNotes: notes,
+      facts: parseUpdateFacts(notes),
+    });
+    expect(user).toContain("FIXED INPUTS (found by the research step; you do not choose them)");
+    expect(user).toContain("- Risk-free rate: 3.45%");
+    expect(user).toContain("- Beta: not found by the research step");
+    expect(user).toContain(`- Equity risk premium: ${EQUITY_RISK_PREMIUM_PP} percentage points`);
+    expect(user).not.toContain('"riskFree"');
+    for (const word of ["position", "average cost", "PMC", "shares held", "previous estimate"]) expect(user).not.toContain(word);
+  });
+
   it("derives the current year from the date instead of hardcoding one", () => {
     expect(valuation).toContain("may be 2025 or 2024");
     expect(valuation).toContain("Never assume a different current year than 2026.");
@@ -187,7 +229,7 @@ describe("Deep Value report prompt — the fixed numbers explained, in two answe
 });
 
 describe("Deep Value web update prompt — facts with sources, never a valuation", () => {
-  const update = buildUpdateSystemPrompt({ language: "English", currentDate: "October 11, 2026" });
+  const update = buildUpdateSystemPrompt({ language: "English", currentDate: "October 11, 2026", units: "millions", reportingCurrency: "EUR" });
 
   it("forbids analyst targets, asks for restatements with their period, and caps the searches", () => {
     expect(update).toContain("Never report an analyst target price");
@@ -195,6 +237,18 @@ describe("Deep Value web update prompt — facts with sources, never a valuation
     expect(update).not.toContain("the dataset already holds");
     expect(update).toContain(`at most ${UPDATE_MAX_SEARCHES} searches`);
     expect(update).toContain(`start your answer with the exact line:\n${NOTES_START_MARKER}\n`);
+  });
+
+  it("closes with the block of the four facts, on the dataset's scale, and nothing after it", () => {
+    for (const key of ["riskFree", "beta", "netDebt", "sharesOutstanding"]) expect(update).toContain(`"${key}": { "value": <`);
+    expect(update).toContain("net debt, in millions of EUR>");
+    expect(update).toContain("net of treasury shares, in millions>");
+    expect(update).toContain("as the very LAST thing you output, repeat the four facts of heading 3 as numbers");
+    expect(update.trimEnd().endsWith("```")).toBe(true);
+    // The bond is the one of the exchange and currency the share trades in.
+    expect(update).toContain("the Italian BTP, wherever the company is incorporated");
+    const unknown = buildUpdateSystemPrompt({ language: "English", units: null, reportingCurrency: null });
+    expect(unknown).toContain("in the unit you state in the notes of the reporting currency>");
   });
 
   it("never gives the model the price", () => {
@@ -246,6 +300,7 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
     expect(lens).toContain(`"method": "<${METHODS}>"`);
     expect(lens).not.toContain('"sensitivity"');
     expect(lens).not.toContain('"dividends"');
+    for (const key of ['"costOfCapital"', '"leverBasis"', '"dcf": {']) expect(lens).not.toContain(key);
   });
 
   it("keeps Phase 1 JSON-first and Phase 2 a critique with no JSON", () => {

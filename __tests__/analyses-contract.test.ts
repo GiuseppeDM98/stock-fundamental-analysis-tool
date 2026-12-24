@@ -74,7 +74,7 @@ describe("Analysis selects", () => {
     expect("groundingJson" in ANALYSIS_LIST_SELECT).toBe(false);
   });
 
-  it("leaves out exactly the ten text blobs in the summary", () => {
+  it("leaves out exactly the eleven text blobs in the summary", () => {
     const excluded = Object.entries(ANALYSIS_SUMMARY_SELECT)
       .filter(([, v]) => v === false)
       .map(([k]) => k);

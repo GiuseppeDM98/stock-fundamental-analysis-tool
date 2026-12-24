@@ -46,6 +46,7 @@ import {
 } from "../e2e/support/fixtures";
 import type { AnalystResult, DeepValueResult } from "../components/report/types";
 import { REPORT_START_MARKER, sanitizeDeepValueResult } from "../lib/report/parse-deep-value-json";
+import { VALUATION_CONTRACT } from "../lib/ai/valuation-constants";
 import { pasteSource } from "../lib/grounding/merge";
 import { emptyRowSources, type DataSource, type FinancialDataset, type ResearchMeta } from "../types/dataset";
 import type { GroundingBlock } from "../types/grounding";
@@ -115,9 +116,27 @@ const GROUNDED_RESULT: DeepValueResult = {
   },
 };
 
-// What the save route stores in resultJson: the same block, re-sanitized — but with a
+// What the resultJson column carries: the same block, re-sanitized — but with a
 // sector the fence does not carry, so the detail spec can tell which one the page read.
 const GROUNDED_RESULT_COLUMN = { ...GROUNDED_RESULT, sector: "Regulated Utilities" };
+
+// The declared levers of the same analysis, on the column alone as the server stores them
+// (the contract is the server's stamp, which the sanitizer drops from any model block).
+// Ke = 3.5 + 1.0 × 5.5 = 9.0; WACC = 9.0 × 0.8 + 5 × (1 − 0.20) × 0.20 = 8.0; the multiple
+// starts from the 7.8x median of the history. No dcf: the method is not one.
+const GROUNDED_LEVERS: Pick<DeepValueResult, "costOfCapital" | "leverBasis"> = {
+  costOfCapital: { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: 5, taxRate: 20, debtWeight: 20, wacc: 8 },
+  leverBasis: { kind: "history", anchorValue: 7.8, roe: null, growth: null, note: "A touch above the 7.8x median: the new tariff period lifts the allowed return." },
+};
+
+// The facts block the web update closes its notes with: the inputs above, and the bridge's
+// own net debt and shares.
+const GROUNDED_UPDATE_FACTS = {
+  riskFree: { value: 3.5, asOf: "2026-09-14", source: "https://example.com/yield" },
+  beta: { value: 1, kind: "company", asOf: "2026-09-14", source: "https://example.com/beta" },
+  netDebt: { value: 300, perimeter: "financial debt net of cash, leases included", asOf: "2026-06-30", source: "https://example.com/half-year" },
+  sharesOutstanding: { value: 100, asOf: "2026-06-30", source: "https://example.com/half-year" },
+};
 
 // The Skeptic on the grounded analysis, blind-first. A lens declares neither a sensitivity
 // grid nor a dividend path. Phase 1 commits a higher base (buy target 10.5 = intrinsic
@@ -381,6 +400,13 @@ const PANEL_RESULT: DeepValueResult = {
 };
 
 // Older save of the same ticker — gives /analyses a history row and an evolution step.
+// Wider than a phone: a seven-column table and an address with nowhere to break.
+const WIDE_MARKDOWN = `| EV/EBITDA | FY2021 | FY2022 | FY2023 | FY2024 | FY2025 | Today (150.00) |
+|---|---|---|---|---|---|---|
+| Provider | 11.40x | 12.10x | 10.80x | 13.20x | 12.70x | 14.10x |
+
+Source: https://example.com/${"investor_relations_".repeat(5)}report.pdf`;
+
 const PANEL_OLDER_RESULT: DeepValueResult = {
   method: "DCF",
   sector: "Industrials",
@@ -598,13 +624,17 @@ async function seedAnalyses(db: PrismaClient, today: Date): Promise<void> {
         "",
         "## Cost of capital",
         "",
-        `- Ten-year yield at 4% (${DECOY.groundedWebUpdate}) — [source](https://example.com/yield)`,
+        `- Ten-year yield at 3.5% (${DECOY.groundedWebUpdate}) — [source](https://example.com/yield)`,
+        "",
+        "```json",
+        JSON.stringify(GROUNDED_UPDATE_FACTS, null, 2),
+        "```",
       ].join("\n"),
       reportMd: deepValueReportJsonLast(
         GROUNDED_RESULT,
         `## 1. Overview\n\nGrounded report ${DECOY.groundedReport}: regulated networks with a stable EBITDA path.\n\n## 2. Moat\n\nConcession-based moat.\n\n## 8. Summary\n\nBase case EV/EBITDA 8.0x on FY2025 EBITDA.`
       ),
-      resultJson: JSON.stringify(sanitizeDeepValueResult(GROUNDED_RESULT_COLUMN)),
+      resultJson: JSON.stringify({ ...sanitizeDeepValueResult({ ...GROUNDED_RESULT_COLUMN, ...GROUNDED_LEVERS }), contract: VALUATION_CONTRACT }),
       reviewMd: `## Skeptic\n\n${DECOY.groundedSkepticCritique}: the tariff reset is not in the base case.`,
       reviewFairValueBull: GROUNDED_REVIEW_FINAL.bull.fairValue,
       reviewFairValueBase: GROUNDED_REVIEW_FINAL.base.fairValue,
@@ -695,7 +725,7 @@ async function seedAnalyses(db: PrismaClient, today: Date): Promise<void> {
       valuationMethod: PANEL_RESULT.method,
       // Old format in the report (JSON on top, no resultJson), the column as any new save.
       currency: PANEL_RESULT.currency,
-      reportMd: deepValueReport(PANEL_RESULT, `## 1. Overview\n\nQuick-mode report ${DECOY.panelReport}.\n\n## 8. Summary\n\nDCF with a 9% WACC.`),
+      reportMd: deepValueReport(PANEL_RESULT, `## 1. Overview\n\nQuick-mode report ${DECOY.panelReport}.\n\n${WIDE_MARKDOWN}\n\n## 8. Summary\n\nDCF with a 9% WACC.`),
       // All three analyst lenses filled — the same MoS-adjusted unit as fairValue*.
       reviewMd: `## Skeptic\n\n${DECOY.skepticCritique}: margins are peak-cycle.`,
       reviewFairValueBull: 112.5,

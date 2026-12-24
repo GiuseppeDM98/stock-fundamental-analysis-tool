@@ -39,9 +39,17 @@ import type { Triple } from "@/lib/report/valuation";
 import type { GroundedFinancials } from "@/types/grounding";
 import { checkValuationBridges, type GateCode } from "@/lib/grounding/postcheck";
 
-// Lenses declare neither a sensitivity grid nor a dividend path (guide § 3.1): those two
-// gates would only ever read "unavailable" on a lens's JSON, so neither card shows them.
-const LENS_UNDECLARED_GATES: GateCode[] = ["sensitivity_center", "dividend_coverage"];
+// What a lens's JSON never declares (guide § 3.1): a sensitivity grid, a dividend path, and
+// the levers asked of the valuation alone. Their gates would only ever read "unavailable" on
+// a lens, so neither card shows them.
+const LENS_UNDECLARED_GATES: GateCode[] = [
+  "sensitivity_center",
+  "dividend_coverage",
+  "cost_of_capital",
+  "fixed_inputs",
+  "lever_basis",
+  "dcf_recompute",
+];
 // The final-JSON gates AnalystFinalCard shows: those that need no dataset.
 const FINAL_CARD_GATES: GateCode[] = [
   "kill_price",
@@ -134,7 +142,8 @@ export default function AnalystPanel({
     angle === "skeptic" ? t("analystSkepticDesc") : angle === "optimist" ? t("analystOptimistDesc") : t("analystQualityDesc");
 
   return (
-    <div className="mt-6 rounded-xl border border-violet-500/20 bg-violet-500/5 p-5 print:break-inside-avoid">
+    // print-report: the critiques print dark on white like the report, not on a dark panel.
+    <div className="print-report mt-6 rounded-xl border border-violet-500/20 bg-violet-500/5 p-5 print:break-inside-avoid">
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <h3 className="text-sm font-semibold text-violet-300">{t("analystPanelTitle")}</h3>
