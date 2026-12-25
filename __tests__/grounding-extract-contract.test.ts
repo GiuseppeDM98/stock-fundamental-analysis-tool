@@ -59,6 +59,23 @@ describe("grounding extraction prompt ↔ schema contract", () => {
     expect(keyMismatches(EXTRACTION_SCHEMA_BY_KIND[kind], exampleFor(kind), kind)).toEqual([]);
   });
 
+  // A special dividend counted as ordinary raises the payout, which can change the valuation method.
+  it.each(GROUNDING_BLOCK_KINDS)("the %s prompt asks for the ordinary dividend only where it reads dividends", (kind) => {
+    const prompt = buildGroundingExtractSystemPrompt({ kind });
+    const readsDividends = JSON.stringify(exampleFor(kind)).includes('"dividendsPerShare"');
+    for (const rule of [
+      "dividendsPerShare is the ORDINARY dividend of that fiscal year, special/extraordinary dividends excluded",
+      "states only the interim and the final dividend of a year, add the two",
+      "states that special per share, in the same currency, subtract it",
+      "with nothing saying the other row includes it, is not subtracted",
+      "its amount per share is not stated or is in another currency, or the source shows a single unlabeled dividend, use the figure as given",
+      "only a special dividend for a year, output null",
+      "the ONLY permitted sum and subtraction the two in DIVIDEND BASIS",
+    ]) {
+      expect(prompt.includes(rule), rule).toBe(readsDividends);
+    }
+  });
+
   it("states the other block's multiples basis-reconciliation columns explicitly", () => {
     const example = exampleFor("other") as { multiples: Record<string, unknown>[] };
     expect(example.multiples[0]).toHaveProperty("marketCap");

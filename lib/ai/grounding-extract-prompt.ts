@@ -12,10 +12,16 @@
  */
 import type { GroundingBlockKind } from "@/types/grounding";
 
+// The payout that sets a valuation's cross-check sums this field, and the web research collects
+// the ordinary dividend: a special one read in a paste could change the method (2026-12-25).
+const DIVIDEND_BASIS = `DIVIDEND BASIS: dividendsPerShare is the ORDINARY dividend of that fiscal year, special/extraordinary dividends excluded. When the source shows an ordinary dividend, extract it. When it states only the interim and the final dividend of a year, add the two. When its figure INCLUDES a special dividend and the source states that special per share, in the same currency, subtract it. These are the only two operations allowed. A special dividend on a row of its own, with nothing saying the other row includes it, is not subtracted: use the other row as given. When a special is included but its amount per share is not stated or is in another currency, or the source shows a single unlabeled dividend, use the figure as given. When it shows only a special dividend for a year, output null.`;
+
 type KindConfig = {
   // English label used only inside the LLM prompt (not user-facing — the UI's own
   // labels go through t(), see components/grounding-input.tsx).
   label: string;
+  // Whether the block can carry dividends: DIVIDEND_BASIS then joins its instructions.
+  hasDividends?: true;
   // Bullet list of exactly which fields to extract for this block kind.
   instructions: string;
   // Fenced-JSON example — must match the kind's Zod schema (lib/ai/grounding-extract-schema.ts) field-for-field.
@@ -25,6 +31,7 @@ type KindConfig = {
 const KIND_CONFIG: Record<GroundingBlockKind, KindConfig> = {
   income_statement: {
     label: "income statement",
+    hasDividends: true,
     instructions: `For this INCOME STATEMENT block, extract one row per fiscal year with ONLY these fields:
 - revenue, ebitda, ebit, netIncome (attributable to the parent company)
 - eps (diluted, per share)
@@ -109,6 +116,7 @@ The peer's ticker is already known from context — do not try to extract it.`,
   },
   other: {
     label: "financial data",
+    hasDividends: true,
     instructions: `This block didn't fit one of the specific categories. Extract whatever you can find into the appropriate array(s) — "financials" (income/balance/cash-flow fields, full shape below), "multiples" (valuation multiples), "estimates" (forward operating estimates). OMIT an entire array if the text has nothing for it (do not emit an empty array). Every row you DO include must state EVERY field of its shape — null for anything not present, never omit a key. In "multiples", fcfYield/dividendYield are PERCENTAGES (6.2 for 6.2%), and marketCap/enterpriseValue are transcribed only from an explicit Market Cap / Enterprise Value column (same unit as meta.units) — never computed from other columns; null otherwise.`,
     example: `{
   "meta": { "reportingCurrency": "EUR", "units": "millions", "latestPeriodLabel": "FY2025", "fiscalYearEnd": "December" },
@@ -127,24 +135,24 @@ The peer's ticker is already known from context — do not try to extract it.`,
 
 /**
  * System prompt for one block's extraction call. Transcription only — the model must
- * not calculate, infer, or complete missing values (that discretion is exactly what the
- * rest of the dataset path exists to remove from the valuation, so it can't be
- * allowed to creep back in at the transcription step).
+ * not calculate (but for the share count's scale and DIVIDEND_BASIS), infer, or complete
+ * missing values (that discretion is exactly what the rest of the dataset path exists to
+ * remove from the valuation, so it can't be allowed to creep back in at the transcription step).
  */
 export function buildGroundingExtractSystemPrompt({ kind }: { kind: GroundingBlockKind }): string {
   const cfg = KIND_CONFIG[kind];
-  return `You are a financial-data transcription assistant. Your ONLY job is to transcribe the pasted ${cfg.label} table below into structured JSON — you do NOT calculate, infer, estimate, or complete missing values.
+  return `You are a financial-data transcription assistant. Your ONLY job is to transcribe the pasted ${cfg.label} table below into structured JSON — you do NOT calculate (outside the exceptions named below), infer, estimate, or complete missing values.
 
 RULES (mandatory):
 - Transcribe ONLY what is explicitly present in the text. If a value is not stated, output null — never estimate, infer, or carry a value forward from another year.
-- Do NOT perform any arithmetic: no computing ratios, no summing, no currency conversion, and no rescaling of monetary values or multiples — copy them exactly as given in the source. The ONLY permitted conversion is the share-count rescaling described in the UNIT NOTE below.
+- Do NOT perform any arithmetic: no computing ratios, no summing, no currency conversion, and no rescaling of monetary values or multiples — copy them exactly as given in the source. The ONLY permitted conversion is the share-count rescaling described in the UNIT NOTE below${cfg.hasDividends ? ", and the ONLY permitted sum and subtraction the two in DIVIDEND BASIS" : ""}.
 - UNIT NOTE (critical): infer meta.units — the scale the table's MONETARY values are stated in ("billions" | "millions" | "thousands" | "units") — from its headers/footnotes, and copy every monetary value as shown, on that scale. Share counts must end up on that SAME scale: if the source already states them on it, copy them as-is; if it states them on a different scale (e.g. raw shares, or "in thousands" while money is "in millions"), rescale ONLY the share count to the monetary scale. Example: units "millions" and a share count of 3.15 billion shares → 3150 (not 3150000000, not 3.15). Per-share values (eps, dividendsPerShare), multiples and percentages are never rescaled.
 - meta.reportingCurrency is the currency the table is denominated in (e.g. "EUR", "USD") — infer from a header/footnote symbol or label; null if genuinely unclear.
 - meta.latestPeriodLabel is the most recent period covered by THIS block (e.g. "FY2025" or "Q1 2026"). meta.fiscalYearEnd is the month the fiscal year ends (e.g. "December"), if stated.
 - Preserve the sign shown in the source (e.g. capex is often shown as a negative outflow) — don't force a sign convention.
 - Only include rows for fiscal years actually present in the text — never fabricate a year.
 
-${cfg.instructions}
+${cfg.instructions}${cfg.hasDividends ? `\n${DIVIDEND_BASIS}` : ""}
 
 OUTPUT — your response is the JSON object in this shape (the response format enforces it):
 \`\`\`json

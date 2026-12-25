@@ -359,7 +359,8 @@ function formatWarnings(warnings: ReconciliationWarning[]): string | null {
  * extract (the derived artifact the anchors are built from), the source of each row, the
  * deterministic anchors (basis reconciliation leads, then stats/peers/grid/market-implied/
  * implied-expectations), and any reconciliation warnings. On conflict between the raw
- * text and the extract, the raw text wins: a conflict there means the extractor erred,
+ * text and the extract, the raw text wins: a conflict there means the extractor erred (but for a
+ * special dividend it took out of the DPS on purpose: the report's own rules ask for the ordinary one),
  * which is exactly why the human preview (grounding-preview.tsx) exists before this text
  * ever reaches the model. (The RULE texts — "raw text wins", what UNVERIFIED means — live
  * in the static DATASET_RULES_BLOCK, lib/ai/deep-value-prompts.ts, not here: this module
