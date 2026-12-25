@@ -59,8 +59,18 @@ describe("parseStoredExtract — Analysis.groundingJson read back", () => {
     multiples: [makeMultiplesRow({ fiscalYear: 2025, evEbitda: 6 })],
   });
 
-  it("returns the extract of a stored payload", () => {
-    expect(parseStoredExtract(JSON.stringify({ blocks: [block(1)], extract }))).toEqual(extract);
+  it("returns the extract of a stored payload, undecided on the profile it never had", () => {
+    expect(parseStoredExtract(JSON.stringify({ blocks: [block(1)], extract }))).toEqual({
+      ...extract,
+      meta: { ...extract.meta, profile: "operating", profileSource: "default", profileReason: null },
+    });
+  });
+
+  it("keeps a stored profile, and reads one off the list as no dataset", () => {
+    const withMeta = (meta: object) => parseStoredExtract(JSON.stringify({ blocks: [], extract: { ...extract, meta: { ...extract.meta, ...meta } } }));
+    const stored = { profile: "holding", profileSource: "decider", profileReason: "It owns stakes." };
+    expect(withMeta(stored)?.meta).toMatchObject(stored);
+    expect(withMeta({ ...stored, profile: "bank" })).toBeNull();
   });
 
   it("reads an extract saved before marketCap/enterpriseValue existed, with both null", () => {

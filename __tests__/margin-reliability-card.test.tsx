@@ -85,7 +85,7 @@ describe("MarginReliabilityCard", () => {
     expect(screen.getByText("Ciclicità: media · Prevedibilità: alta")).toBeInTheDocument();
     // Dispersion 26% and two methods.
     expect(screen.getByRole("heading", { name: "Affidabilità: bassa" })).toBeInTheDocument();
-    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["le valutazioni sono lontane fra loro", "le valutazioni hanno scelto metodi diversi"]);
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["le valutazioni sono lontane fra loro", "le valutazioni hanno usato metodi diversi"]);
   });
 
   it("leaves no empty line where the judgments have no note", () => {

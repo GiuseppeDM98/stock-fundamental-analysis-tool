@@ -77,6 +77,18 @@ describe("readResearchRun", () => {
     expect(run).not.toHaveProperty("statementsJson");
   });
 
+  it("reads back the statements' profile, and drops one off the list without losing the part", async () => {
+    const statementsOf = async (extra: object) => {
+      findFirst.mockResolvedValue(row({ statementsJson: JSON.stringify({ ...DONE, ...extra }) }));
+      return (await readResearchRun("u1", "run1"))!.records.statements;
+    };
+    const profile = { profile: "financial", profileSource: "decider", profileReason: "A bank." };
+    expect(await statementsOf(profile)).toMatchObject({ status: "done", ...profile });
+    const unknown = await statementsOf({ ...profile, profile: "bank" });
+    expect(unknown).toMatchObject({ status: "done" });
+    expect(unknown).not.toHaveProperty("profile");
+  });
+
   it("reads another user's run as none", async () => {
     // The mocked query answers by its where: another user's id matches no row.
     findFirst.mockImplementation(async ({ where }: { where: { userId: string } }) => (where.userId === "u1" ? row() : null));

@@ -15,5 +15,6 @@ export const isPlausibleBeta = (beta: number): boolean => beta >= PLAUSIBLE_BETA
 /** The contract a valuation is written under. The server stamps it on the result when the
  *  valuation ends, and on a lens's numbers when its first and last phase end; the model never
  *  writes it. 2 = declared levers (cost of capital, lever
- *  basis, DCF flows). A saved result without it predates them. */
-export const VALUATION_CONTRACT = 2;
+ *  basis, DCF flows); 3 = methods set by the company's profile, and dividends each scenario can
+ *  pay. A saved result without it predates them. */
+export const VALUATION_CONTRACT = 3;

@@ -2,7 +2,8 @@
  * A comparison run: one real Deep Value run on a dataset exported from an earlier one, so that
  * only the code (and the model's own variance) differs between the two.
  *
- *   npx tsx scripts/comparison-run.ts import <export.json>                    → the dataset's id
+ *   npx tsx scripts/comparison-run.ts import <export.json> [--profile <p>]    → the dataset's id
+ *   npx tsx --tsconfig <file> scripts/comparison-run.ts profile <ticker> <company name> → JSON on stdout
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> [--lenses]     → the analysis's id
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> --resume <analysisId> [--lenses]
  *   npx tsx scripts/comparison-run.ts lenses <analysisId>                     → the analysis's id
@@ -12,7 +13,10 @@
  *
  * `margin` applies the margin-of-safety rule to runs already exported (`<TICKER>-run<N>.json`),
  * with no request, no server and no database; `reliability` reads the exports it is given the
- * same way: the verdict of each at the price saved with it, and how far to trust it. The rest
+ * same way: the verdict of each at the price saved with it, and how far to trust it. `profile`
+ * asks the classifier what kind of company a ticker is (one small PAID call, no server and no
+ * database; it loads a server-only module, so it needs the tsconfig of doc/guide/collaudo.md
+ * § 6), and `import --profile` writes that answer on the dataset. The rest
  * only ever touches the isolated `file:` database (e2e/support/env.ts) and the server started
  * by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` and `lenses`
  * call PAID models: they start only with the owner's yes. `lenses` runs the three lenses of a
@@ -45,7 +49,7 @@ import { readValuation, type Reliability } from "../lib/report/valuation-read";
 import { samplesSpread, type ValuationSample } from "../lib/report/valuation-samples";
 import { getVerdict, type Verdict } from "../lib/report/verdict";
 import type { AnalystResult } from "../components/report/types";
-import type { GroundedFinancials } from "../types/grounding";
+import { VALUATION_PROFILES, type GroundedFinancials, type ValuationProfile } from "../types/grounding";
 import { parseSseEvent } from "../lib/sse-reader";
 import { DEEP_VALUE_PHASES, LENS_PHASES, isDeepValuePhase, nextDeepValuePhase, type AiRunEvent, type DeepValuePhase } from "../types/ai-run";
 import { ANALYST_ANGLES, type SavedAnalysis } from "../types/analysis";
@@ -60,13 +64,17 @@ function openDatabase(url: string, where: string): PrismaClient {
 const telemetryPath = (analysisId: string) => path.join(E2E_DIR, `comparison-${analysisId}.json`);
 
 /** Plants the `dataset` of an export as a row of fixture user A, dated now so that it is
- *  neither stale nor confused with the original. @returns its id. */
-export async function importDataset(file: string, url: string = E2E_DB_URL): Promise<string> {
+ *  neither stale nor confused with the original.
+ *  @param profile the classifier's answer, written as its own; without it the dataset keeps
+ *    what the export has (undecided, on one made before profiles). @returns its id. */
+export async function importDataset(file: string, url: string = E2E_DB_URL, profile?: ValuationProfile): Promise<string> {
   const db = openDatabase(url, "comparison-run import");
   try {
     const { dataset } = JSON.parse(fs.readFileSync(file, "utf8")) as { dataset?: Record<string, string | null> };
     if (!dataset?.dataJson || !dataset.ticker || !dataset.origin) throw new Error(`${file}: no dataset to import`);
     const createdAt = new Date();
+    const data = JSON.parse(dataset.dataJson) as GroundedFinancials;
+    const dataJson = profile ? JSON.stringify({ ...data, meta: { ...data.meta, profile, profileSource: "decider", profileReason: null } }) : dataset.dataJson;
     const row = await db.financialDataset.create({
       data: {
         userId: USER_A.id,
@@ -75,7 +83,7 @@ export async function importDataset(file: string, url: string = E2E_DB_URL): Pro
         currency: dataset.currency ?? null,
         units: dataset.units ?? null,
         coverageLabel: dataset.coverageLabel ?? null,
-        dataJson: dataset.dataJson,
+        dataJson,
         blocksJson: dataset.blocksJson ?? null,
         warningsJson: dataset.warningsJson ?? "[]",
         researchJson: dataset.researchJson ?? null,
@@ -287,8 +295,9 @@ export async function exportAnalysis(analysisId: string, outFile: string, url: s
     const read = readValuation(saved, price == null ? null : { price, currency });
     const extract = stored?.dataset ?? null;
     const postCheck =
-      hasFullTriple(result) && price != null ? checkValuationBridges(result, analysis.mosPercent, price, currency, extract, parseUpdateFacts(analysis.updateNotesMd)) : null;
+      hasFullTriple(result) && price != null ? checkValuationBridges(result, analysis.mosPercent, price, currency, extract, parseUpdateFacts(analysis.updateNotesMd), { profile: result.run?.profile ?? null }) : null;
     const derived = {
+      profile: result?.run?.profile ?? null,
       mosPercent: analysis.mosPercent,
       price,
       priceCurrency: analysis.priceCurrency,
@@ -389,7 +398,7 @@ export function reliabilityOfExports(files: string[]): ReliabilityOfRun[] {
   });
 }
 
-const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | lenses <analysisId> | export <analysisId> <out.json> [--price <n>] | margin <folder> | reliability <export.json>...";
+const USAGE = "usage: comparison-run.ts import <export.json> [--profile <p>] | profile <ticker> <company name> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | lenses <analysisId> | export <analysisId> <out.json> [--price <n>] | margin <folder> | reliability <export.json>...";
 
 async function main(argv: string[]): Promise<void> {
   const lenses = argv.includes("--lenses");
@@ -398,12 +407,20 @@ async function main(argv: string[]): Promise<void> {
   const priceAt = argv.indexOf("--price");
   const atPrice = priceAt === -1 ? undefined : Number(argv[priceAt + 1]);
   if (atPrice !== undefined && !(atPrice > 0)) throw new Error(USAGE);
-  const isFlagValue = (i: number) => (resumeAt !== -1 && i === resumeAt + 1) || (priceAt !== -1 && i === priceAt + 1);
+  const profileAt = argv.indexOf("--profile");
+  const profile = profileAt === -1 ? undefined : VALUATION_PROFILES.find((p) => p === argv[profileAt + 1]);
+  if (profileAt !== -1 && !profile) throw new Error(USAGE);
+  const isFlagValue = (i: number) => [resumeAt, priceAt, profileAt].some((at) => at !== -1 && i === at + 1);
   const [command, ...operands] = argv.filter((arg, i) => !arg.startsWith("--") && !isFlagValue(i));
   const [first, second] = operands;
   if (command === "margin" && first) return console.log(JSON.stringify(marginsOfFolder(first), null, 2));
   if (command === "reliability" && first) return console.log(JSON.stringify(reliabilityOfExports(operands), null, 2));
-  if (command === "import" && first) return console.log(await importDataset(first));
+  if (command === "import" && first) return console.log(await importDataset(first, E2E_DB_URL, profile));
+  if (command === "profile" && first && second) {
+    // Loaded here: its server-only module would stop every other command under plain tsx.
+    const { decideProfile } = await import("../lib/ai/profile-decider");
+    return console.log(JSON.stringify(await decideProfile({ ticker: first, companyName: operands.slice(1).join(" ") }), null, 2));
+  }
   if (command === "run" && first && second && (resumeAt === -1 || resume)) return console.log(await runComparison(first, second, { lenses, resume }));
   if (command === "lenses" && first) return console.log(await rerunLenses(first));
   if (command === "export" && first && second) {

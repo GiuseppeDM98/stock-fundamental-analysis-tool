@@ -1,6 +1,6 @@
 // Client-side fetch helper for the paste extraction endpoint. Thin wrapper
 // over POST /api/ai/grounding/extract — keeps components clean (mirrors lib/earnings-client.ts).
-import type { GroundingBlock, GroundedFinancials } from "@/types/grounding";
+import type { GroundingBlock, GroundedFinancials, ProfileFields } from "@/types/grounding";
 import type { MultipleStats, ValuationGrid, MarketImplied, ImpliedExpectations } from "@/lib/grounding/anchors";
 import type { BasisReconciliation } from "@/lib/grounding/basis";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
@@ -27,17 +27,18 @@ export type GroundingExtractResponse = {
  * @param blockOrder The ids of the editor's submittable blocks, in order.
  * @param opts.priorResults On a retry: the results of the blocks not sent again, merged
  *   with the new ones server-side.
+ * @param opts.profile The profile to keep; without it the route asks the classifier.
  */
 export async function extractGrounding(
   ticker: string,
   blocks: GroundingBlock[],
   blockOrder: string[],
-  opts: { priorResults?: BlockExtractResult[] } = {}
+  opts: { priorResults?: BlockExtractResult[]; profile?: ProfileFields } = {}
 ): Promise<GroundingExtractResponse> {
   const res = await fetch("/api/ai/grounding/extract", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ticker, blocks, blockOrder, ...(opts.priorResults ? { priorResults: opts.priorResults } : {}) }),
+    body: JSON.stringify({ ticker, blocks, blockOrder, ...(opts.priorResults ? { priorResults: opts.priorResults } : {}), ...(opts.profile ? { profile: opts.profile } : {}) }),
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

@@ -1,6 +1,7 @@
 "use client";
 
-// Deep Value Panel — the model picks the valuation method on the user's confirmed dataset.
+// Deep Value Panel — the valuation of the user's confirmed dataset, by the methods the company's
+// profile sets.
 // A run is four requests (2026-11-22): the web update, the valuation, and the report in two
 // halves; components/use-deep-value-run.ts chains them, and this panel shows the four
 // phases, the web notes once the update ends and the report as it streams.

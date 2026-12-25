@@ -12,8 +12,9 @@ import { makeExtract, makeFinancialsRow } from "./grounding-test-helpers";
 
 const extractMock = vi.fn();
 const createDatasetMock = vi.fn();
+const setProfileMock = vi.fn();
 vi.mock("@/lib/grounding-client", () => ({ extractGrounding: (...args: unknown[]) => extractMock(...args) }));
-vi.mock("@/lib/dataset-client", () => ({ createPasteDataset: (...args: unknown[]) => createDatasetMock(...args) }));
+vi.mock("@/lib/dataset-client", () => ({ createPasteDataset: (...args: unknown[]) => createDatasetMock(...args), setDatasetProfile: (...args: unknown[]) => setProfileMock(...args) }));
 
 const TICKER = "AAA.MI";
 const DRAFT: GroundingBlock[] = [
@@ -60,6 +61,7 @@ async function prepareWithFailedBlockTwo() {
 beforeEach(() => {
   extractMock.mockReset();
   createDatasetMock.mockReset();
+  setProfileMock.mockReset();
   window.localStorage.setItem(`sfa:grounding:${TICKER}`, JSON.stringify(DRAFT));
 });
 
@@ -169,5 +171,87 @@ describe("GroundingInput — saving the dataset", () => {
 
     expect(await screen.findByText("Could not save the dataset: boom")).toBeInTheDocument();
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("GroundingInput — the company's valuation profile", () => {
+  const DECIDED = { profile: "regulated" as const, profileSource: "decider" as const, profileReason: "A regulator sets its tariff." };
+  const CHOSEN = { profile: "financial" as const, profileSource: "user" as const, profileReason: null };
+  const decided = (failed: string[] = []) => {
+    const answer = response([R1, R3], failed);
+    return { ...answer, extract: { ...answer.extract, meta: { ...answer.extract.meta, ...DECIDED } } };
+  };
+  const prepareProfile = async () => fireEvent.change(await screen.findByRole("combobox", { name: "Profile" }), { target: { value: "financial" } });
+
+  it("keeps the choice on a paste not saved yet and saves it with it", async () => {
+    createDatasetMock.mockResolvedValue({ id: "ds1" });
+    const onConfirm = vi.fn();
+    renderEditor({ onConfirm });
+    extractMock.mockResolvedValue(decided());
+    fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
+    (await screen.findByRole("combobox", { name: "Profile" })).focus();
+    await prepareProfile();
+    expect(setProfileMock).not.toHaveBeenCalled();
+    const analyze = screen.getByRole("button", { name: "Analyze with this data →" });
+    analyze.focus();
+    fireEvent.click(analyze);
+    // While it saves the paste cannot be edited: the answer would confirm the text of before.
+    expect(screen.getByRole("button", { name: "Edit" })).toBeDisabled();
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    // The choice saved nothing, so it holds no claim on the focus of the button pressed next.
+    expect(screen.getByRole("combobox", { name: "Profile" })).not.toHaveFocus();
+    expect(createDatasetMock.mock.calls[0][1].extract.meta).toMatchObject(CHOSEN);
+    expect(onConfirm.mock.calls[0][0].extract.meta).toMatchObject(CHOSEN);
+  });
+
+  it("sends the profile back on a retry, and a chosen one on a new extraction too", async () => {
+    renderEditor();
+    extractMock.mockResolvedValue(decided(["b2"]));
+    fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Retry this block #2/ }));
+    await waitFor(() => expect(extractMock).toHaveBeenCalledTimes(2));
+    expect(extractMock.mock.calls[0][3].profile).toBeUndefined();
+    expect(extractMock.mock.calls[1][3].profile).toEqual(DECIDED);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
+    await waitFor(() => expect(extractMock).toHaveBeenCalledTimes(3));
+    expect(extractMock.mock.calls[2][3].profile).toBeUndefined();
+
+    fireEvent.change(await screen.findByRole("combobox", { name: "Profile" }), { target: { value: "financial" } });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
+    await waitFor(() => expect(extractMock).toHaveBeenCalledTimes(4));
+    expect(extractMock.mock.calls[3][3].profile).toEqual(CHOSEN);
+  });
+
+  it("on the dataset the run holds, withdraws it until the stored row has the choice", async () => {
+    createDatasetMock.mockResolvedValue({ id: "ds1" });
+    const onConfirm = vi.fn();
+    const onInvalidate = vi.fn();
+    const props = { ticker: TICKER, onConfirm, onInvalidate };
+    const { rerender } = render(createElement(GroundingInput, { ...props, valueId: null }));
+    extractMock.mockResolvedValue(decided());
+    fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Analyze with this data →" }));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
+    rerender(createElement(GroundingInput, { ...props, valueId: "ds1" }));
+
+    let answer!: () => void;
+    setProfileMock.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    fireEvent.change(screen.getByRole("combobox", { name: "Profile" }), { target: { value: "financial" } });
+    expect(setProfileMock).toHaveBeenCalledWith("ds1", "financial");
+    expect(onInvalidate).toHaveBeenCalled();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    answer();
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(2));
+    expect(onConfirm.mock.calls[1][0]).toMatchObject({ id: "ds1", extract: { meta: CHOSEN } });
+
+    // A save that fails gives the run its dataset back, on the profile the row still has.
+    setProfileMock.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Profile" }), { target: { value: "holding" } });
+    expect(await screen.findByText("The profile could not be saved. Try again.")).toBeInTheDocument();
+    expect(onConfirm.mock.calls[2][0]).toMatchObject({ id: "ds1", extract: { meta: CHOSEN } });
+    expect(screen.getByRole("combobox", { name: "Profile" })).toHaveValue("financial");
   });
 });

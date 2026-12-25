@@ -119,11 +119,28 @@ export type PeerMultiples = {
   multiples: FiscalYearMultiples[];
 };
 
+/** What kind of company this is, for the choice of the valuation methods
+ *  (lib/grounding/method-rule.ts). */
+export const VALUATION_PROFILES = ["operating", "financial", "regulated", "holding"] as const;
+export type ValuationProfile = (typeof VALUATION_PROFILES)[number];
+
+/** Who set the profile: the classifier, the user in the preview, or nobody (the default). */
+export const PROFILE_SOURCES = ["decider", "user", "default"] as const;
+export type ProfileSource = (typeof PROFILE_SOURCES)[number];
+
+/** The three fields a dataset stores about its profile. */
+export type ProfileFields = { profile: ValuationProfile; profileSource: ProfileSource; profileReason: string | null };
+
 export type GroundingMeta = {
   reportingCurrency: string | null; // e.g. "EUR" — inferred from the paste
   units: "billions" | "millions" | "thousands" | "units" | null;
   latestPeriodLabel: string | null; // e.g. "FY2025" | "Q1 2026" — the "as of" coverage
   fiscalYearEnd: string | null; // e.g. "December"
+  // Absent only on an object built by hand: a parsed dataset always has the three (the
+  // schema's defaults). Read the profile with datasetProfile (lib/grounding/method-rule.ts).
+  profile?: ValuationProfile;
+  profileSource?: ProfileSource;
+  profileReason?: string | null; // the classifier's one sentence; null once the user chose
 };
 
 export type GroundedFinancials = {

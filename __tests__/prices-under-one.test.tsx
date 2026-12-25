@@ -83,14 +83,14 @@ describe("a stock under 1 in the prompts", () => {
 
   it("the valuation grid", () => {
     const diluted = { ...DATASET_FENICOTTERO, financials: DATASET_FENICOTTERO.financials.map((row) => ({ ...row, sharesDiluted: 10_000 })) };
-    const prompt = buildValuationUserPrompt({ ...common, grounding: buildGroundingPromptContext([], diluted, PRICE, "EUR"), updateNotes: "", facts: null });
+    const prompt = buildValuationUserPrompt({ ...common, grounding: buildGroundingPromptContext([], diluted, PRICE, "EUR"), updateNotes: "", facts: null, methodRuleText: "" });
     // 6.75 × EBITDA 250 − net debt 220 − minorities 20 = 1447.5, over 10,000 shares.
     expect(prompt).toContain("Last FY (2025) [trailing]: 0.1354 | 0.1448 | 0.1541");
   });
 
   it.each<[string, () => string, string]>([
-    ["valuation", () => buildValuationUserPrompt({ ...common, updateNotes: "", facts: null }), "Current price: 0.102 EUR"],
-    ["report", () => buildReportUserPrompt({ ...common, language: "English", mosPercent: 20, updateNotes: "", resultJson: "{}", memo: "" }), "Current price: 0.102 EUR"],
+    ["valuation", () => buildValuationUserPrompt({ ...common, updateNotes: "", facts: null, methodRuleText: "" }), "Current price: 0.102 EUR"],
+    ["report", () => buildReportUserPrompt({ ...common, language: "English", mosPercent: 20, updateNotes: "", resultJson: "{}", memo: "", methodRuleText: "" }), "Current price: 0.102 EUR"],
     ["lens, single pass", () => buildAnalystUserPrompt({ facts: null, ...common, angle: "skeptic", language: "English", reportMd: report }), "0.102 EUR. Treat this as the true current price"],
     ["lens, blind", () => buildAnalystBlindUserPrompt({ facts: null, ...common, language: "English" }), "0.102 EUR. Treat this as the true current price"],
     [

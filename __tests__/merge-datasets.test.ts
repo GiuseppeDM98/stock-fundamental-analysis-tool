@@ -182,6 +182,28 @@ describe("mergeDatasets", () => {
     expect(secondaryWarningsKept(p, dataset, webWarnings)).toEqual({ warnings: [], unverifiedUrls: [] });
   });
 
+  it("keeps the user's own profile over a decided one and that over none, on a merge and when the paste stays alone", () => {
+    const chosen = { profile: "holding" as const, profileSource: "user" as const, profileReason: null };
+    const decided = { profile: "regulated" as const, profileSource: "decider" as const, profileReason: "Its tariff is set." };
+    const undecided = { profile: "operating" as const, profileSource: "default" as const, profileReason: null };
+    const otherDecided = { ...decided, profile: "financial" as const };
+    // USD merges the two; EUR leaves the paste alone.
+    for (const reportingCurrency of ["USD", "EUR"]) {
+      const merged = (onPaste: object, onWeb: object, webDate?: string) => {
+        const w = web({ meta: { ...web().meta, reportingCurrency, ...onWeb } });
+        if (webDate) w.datasetMeta = { ...w.datasetMeta, createdAt: webDate };
+        return mergeDatasets(paste({ meta: { ...paste().meta, ...onPaste } }), w).dataset.meta;
+      };
+      expect(merged(chosen, decided)).toMatchObject(chosen);
+      expect(merged(decided, chosen)).toMatchObject(chosen);
+      expect(merged(undecided, decided)).toMatchObject(decided);
+      expect(merged(decided, otherDecided, "2099-01-01T00:00:00.000Z")).toMatchObject(decided);
+      // Two choices of the user: the later dataset's.
+      expect(merged(chosen, { ...chosen, profile: "financial" }, "2099-01-01T00:00:00.000Z").profile).toBe("financial");
+      expect(merged(chosen, { ...chosen, profile: "financial" }, "2001-01-01T00:00:00.000Z").profile).toBe("holding");
+    }
+  });
+
   it("marks the result merged with both ids, and never writes into its inputs", () => {
     const p = paste();
     const before = JSON.stringify(p);

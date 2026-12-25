@@ -139,6 +139,29 @@ describe("GroundingPreview", () => {
     expect(onRetry).toHaveBeenCalledWith("blk-2");
   });
 
+  it("shows the profile with the classifier's reason, and hands up the user's choice", () => {
+    const onProfileChange = vi.fn();
+    const decided = makeExtract({ ...EXTRACT, meta: makeMeta({ ...EXTRACT.meta, profile: "regulated", profileSource: "decider", profileReason: "A regulator sets its tariff." }) });
+    render(createElement(GroundingPreview, { ticker: "AAA", result: buildResult(decided), confirmed: false, onConfirm: vi.fn(), onProfileChange }));
+    const select = screen.getByRole("combobox", { name: "Profilo" });
+    expect(select).toHaveValue("regulated");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Società operativa", "Banca o assicurazione", "Regolata", "Holding"]);
+    expect(screen.getByText("A regulator sets its tariff.")).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: "financial" } });
+    expect(onProfileChange).toHaveBeenCalledWith("financial");
+  });
+
+  it("says who chose it, or that nobody did, and is plain text where it cannot be changed", () => {
+    const at = (meta: object) => createElement(GroundingPreview, { ticker: "AAA", result: buildResult(makeExtract({ ...EXTRACT, meta: makeMeta({ ...EXTRACT.meta, ...meta }) })), confirmed: false, onConfirm: vi.fn() });
+    const { rerender } = render(at({ profile: "holding", profileSource: "user", profileReason: null }));
+    expect(screen.getByTestId("dataset-profile")).toHaveTextContent("ProfiloHoldingscelto da te");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    // A dataset saved before profiles: undecided, in amber.
+    rerender(at({}));
+    expect(screen.getByText("Non deciso: conferma il profilo prima di lanciare.")).toHaveClass("text-warning");
+    expect(screen.getByTestId("dataset-profile")).toHaveTextContent("Società operativa");
+  });
+
   it("renders no retry button without an onRetry", () => {
     renderPreview();
     expect(screen.queryByRole("button", { name: /Riprova questo blocco/ })).not.toBeInTheDocument();

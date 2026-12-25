@@ -43,9 +43,17 @@ import { checkValuationBridges, LENS_REPAIRABLE_GATES, withDeclaredKillPrice, ty
 import { sameCurrency } from "@/lib/grounding/currency";
 
 // What a lens's JSON never declares (guide § 3.1): a sensitivity grid, a dividend path, a
-// lever basis, a DCF's flows. Their gates would only ever read "unavailable" on a lens, so
-// neither card shows them.
-const LENS_UNDECLARED_GATES: GateCode[] = ["sensitivity_center", "dividend_coverage", "lever_basis", "dcf_recompute"];
+// lever basis, a DCF's flows; nor does the company's profile set its method. Their gates would
+// only ever read "unavailable" on a lens, so neither card shows them.
+const LENS_UNDECLARED_GATES: GateCode[] = [
+  "sensitivity_center",
+  "dividend_coverage",
+  "lever_basis",
+  "dcf_recompute",
+  "method_by_profile",
+  "implied_return",
+  "dividend_payable",
+];
 // The final-JSON gates AnalystFinalCard shows: those that read no row of the dataset.
 const FINAL_CARD_GATES: GateCode[] = [
   "kill_price",

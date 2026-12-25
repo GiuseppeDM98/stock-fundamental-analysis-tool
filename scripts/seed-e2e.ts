@@ -94,7 +94,7 @@ const GROUNDED_RESULT: DeepValueResult = {
     bridge: { driver: "EBITDA", driverValue: 200, driverYear: 2025, multiple: 6, netDebt: 300, minorities: 10, shares: 100, intrinsicPerShare: 8.9 },
   },
   assumptions: { wacc: 8, roic: 11.5, terminalGrowth: 1.5 },
-  crossCheck: { method: "DDM", intrinsicPerShare: 12.2, reconciliation: "The DDM sits slightly below the multiple because the payout ratio is conservative." },
+  crossCheck: { method: "DCF", intrinsicPerShare: 12.2, reconciliation: "The DCF sits slightly below the multiple because it assumes no re-rating." },
   sensitivity: {
     leverA: { name: "EV/EBITDA multiple", values: [7, 8, 9] },
     leverB: { name: "EBITDA 2025", values: [190, 200, 210] },
@@ -106,14 +106,19 @@ const GROUNDED_RESULT: DeepValueResult = {
   },
   // The dividend outlook on the detail page: forward yield 0.42 / 11.40 (the stubbed quote)
   // = 3.7%, on the two EUR lots' average cost 10.7333 = 3.9%; coverage 0.42 × 100 shares over
-  // the mean FCF of 2023–2025 (90, 100, 110) = 0.42, the dividend_coverage gate's ratio.
+  // the mean FCF of 2023–2025 (90, 100, 110) = 0.42, the dividend_coverage gate's ratio. Paid out
+  // of 2023–2025's earnings, 0.40 over 0.80, 0.85 and 0.90 is 47%: under the threshold that would
+  // ask for a DDM, so the regulated profile's own cross-check, the DCF above, is the right one
+  // and no implied return is shown. Every scenario's dividend is within its own EPS.
   dividends: {
     policy: "Pays out about 60% of net income.",
     lastDps: 0.4,
+    longTermGrowth: 1.5,
+    coverKind: "eps",
     path: [
-      { year: 2026, bull: 0.44, base: 0.42, bear: 0.38 },
-      { year: 2027, bull: 0.47, base: 0.44, bear: 0.36 },
-      { year: 2028, bull: 0.5, base: 0.46, bear: 0.34 },
+      { year: 2026, bull: 0.44, base: 0.42, bear: 0.38, cover: { bull: 1.0, base: 0.95, bear: 0.8 } },
+      { year: 2027, bull: 0.47, base: 0.44, bear: 0.36, cover: { bull: 1.08, base: 1.0, bear: 0.76 } },
+      { year: 2028, bull: 0.5, base: 0.46, bear: 0.34, cover: { bull: 1.16, base: 1.05, bear: 0.72 } },
     ],
   },
 };
@@ -142,6 +147,7 @@ const GROUNDED_RUN: RunFacts = {
     { method: "EV/EBITDA", bear: 9.7, base: 13.7, bull: 16.7 },
   ],
   failedGates: [],
+  profile: "regulated",
 };
 
 // The judgments and the margin the server computed (2026-12-25): 15 of base and 5 for scenarios
@@ -277,6 +283,7 @@ function groundedDataset(createdAt: Date): FinancialDataset {
   const v1 = groundedExtractV1();
   return {
     ...v1,
+    meta: { ...v1.meta, profile: "regulated", profileSource: "decider", profileReason: "A gas and electricity network whose allowed return is set by the regulator." },
     // A paste never carries D&A; the legacy groundingJson blob above lacks the key (read as null).
     financials: v1.financials.map((row) => ({ ...row, depreciationAmortization: null, sources: { ...emptyRowSources(), income: pasteSource("e2e-block-is") } })),
     multiples: v1.multiples.map((row) => ({ ...row, source: pasteSource("e2e-block-mult") })),

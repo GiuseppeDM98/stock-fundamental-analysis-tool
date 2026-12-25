@@ -41,8 +41,7 @@ function getStorageItem<T>(key: string, parser: (value: unknown) => T, fallback:
  * Deep-dive analysis page (route `/analyze`).
  *
  * Loads a single ticker's live quote, then hands off to the AI Deep Value panel —
- * which sources its own financials via web search and autonomously picks the
- * valuation method (DCF/DDM/EV-EBITDA/P/B). The legacy Yahoo-data valuation engine
+ * which values the confirmed dataset by the methods the company's profile sets. The legacy Yahoo-data valuation engine
  * and scenario tuning were removed: Deep Value is now the only analysis path, so
  * this component only needs the quote (price header + Deep Value reference price).
  * The margin of safety is no input either: the analysis computes its own.

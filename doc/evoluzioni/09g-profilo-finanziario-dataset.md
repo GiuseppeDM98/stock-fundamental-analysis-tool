@@ -1,8 +1,8 @@
 # 09g — Il profilo finanziario e le righe del dataset che mancano: banche e assicurazioni, RAB, azioni di fine periodo
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.7, proposta 7); riletta in modo adversariale il 2026-11-29: 36 rilievi, 15 decisioni (D-190, D-197, D-198, D-199, D-210, D-211, T-99, T-116, T-117, T-118, T-146…T-150). È la spec che D-120 rimandava a dopo la serie (D-182 la porta qui).
-> **Branch**: `feature/financial-profile` da `develop`. **Dipende da**: 09f (il profilo nel dataset, `requiredMethods`, il decisore, `run.profile`, `opts.profile`), 09b unita il 2026-12-24 (`leverBasis`, i fatti della nota web, `checkFixedInputs`, `scripts/comparison-run.ts`), 09d2 unita il 2026-12-25 (`ARITHMETIC_GATES`), 09e unita il 2026-12-25 (le lenti: `isLens`, `LENS_UNDECLARED_GATES`, `LENS_REPAIRABLE_GATES`). **La leggono**: 07b (i grafici dei fondamentali per profilo), 08b.
-> **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-99, D-120, D-182, D-190, D-197, D-198, D-199, D-210, D-211; scelte T-95, T-96, T-99, T-101, T-116, T-117, T-118, T-146…T-150; contratto C-34 (e C-29, C-32, C-33, che qui cambiano); regole § 7: 1, 8, 9, 13, 16, 17.
+> **Branch**: `feature/financial-profile` da `develop`. **Dipende da**: 09f unita il 2026-12-25 (il profilo nel dataset, `requiredMethods`, il decisore, `run.profile`, `opts.profile`), 09b unita il 2026-12-24 (`leverBasis`, i fatti della nota web, `checkFixedInputs`, `scripts/comparison-run.ts`), 09d2 unita il 2026-12-25 (`ARITHMETIC_GATES`), 09e unita il 2026-12-25 (le lenti: `isLens`, `LENS_UNDECLARED_GATES`, `LENS_REPAIRABLE_GATES`). **La leggono**: 07b (i grafici dei fondamentali per profilo), 08b.
+> **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-99, D-120, D-182, D-190, D-197, D-198, D-199, D-210, D-211; scelte T-95, T-96, T-99, T-101, T-116, T-117, T-118, T-146…T-150, T-195, T-196, T-197, T-199, T-202; contratto C-34 (e C-29, C-32, C-33, che qui cambiano); regole § 7: 1, 8, 9, 13, 16, 17.
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `confronto.json`, `revisione3.json`)
 
@@ -49,7 +49,7 @@ Già prese: D-120 (i campi, il P/TBV giustificato, il capitale in eccesso), D-18
 - **T-117**: l'estratto dei prompt tace i dieci campi nuovi quando sono nulli: un operativo non paga cinquanta chiavi vuote, e i golden che contengono l'estratto non cambiano.
 - **T-146**: nelle tabelle del dataset ogni campo nuovo sta nella tabella del suo prospetto, con la fonte di quel prospetto; una riga dei dieci campi si mostra solo se almeno un esercizio ha il valore. Nessun gruppo a parte.
 - **T-147**: su un profilo finanziario il JSON della lente dichiara anche `leverBasis` (la formula del multiplo giustificato): senza, `justified_ptbv` non avrebbe un rendimento da confrontare.
-- **T-148**: la ricerca accetta un profilo imposto (`profile` nel corpo): la parte `statements` salta il decisore e lo usa con `profileSource: "user"`. Serve a «rifai la ricerca» di D-197.
+- **T-148, superata da T-196** (09f, 2026-12-25): la ricerca parte già dal profilo che l'utente ha scelto su un dataset del ticker (`userChosenProfile`, prima del decisore). «Rifai la ricerca» di D-197 non passa niente nel corpo.
 - **T-149**: gli avvisi taciuti per profilo stanno in una costante, `WARNINGS_HIDDEN_BY_PROFILE`, letta da una funzione sola (`warningsForProfile`) nei tre punti dove gli avvisi si compongono; su un finanziario la ricerca non deriva EBITDA né flusso libero.
 - **T-150**: il seed e2e guadagna una banca di fantasia, Banca Airone (`AIRN.MI`), dataset e analisi.
 - **Unità**: i rapporti sono in punti percentuali (`cet1Ratio` 15,2; `costIncome` 48,5; `costOfRisk` 0,45; `combinedRatio` 94,1; `solvencyRatio` 212; `rote` 14,3); `tangibleBookValue`, `netInterestIncome`, `regulatedAssetBase` nell'unità del dataset; `sharesOutstanding` nella scala delle azioni.
@@ -138,7 +138,7 @@ Profili `operating` e `holding`: nessun blocco in più. L'esempio JSON della par
 Nella rotta (`app/api/ai/research/route.ts`):
 
 - Il profilo arriva al builder dal decisore, chiamato poco prima nella stessa richiesta della parte `statements` (09f).
-- **Profilo imposto** (T-148): il corpo delle due forme di richiesta (`{ ticker }` e `{ runId, part }`) accetta `profile: z.enum(VALUATION_PROFILES).optional()`. Quando c'è e la parte è `statements`, il decisore non si chiama e il record porta `profile`, `profileSource: "user"`, `profileReason: null`. `lib/dataset-client.ts`: `startResearch(ticker, aiSettings?, profile?)` e `continueResearch(runId, part, skip?, profile?)`; in `components/dataset-section.tsx`, `runResearch(paste, profile?)` lo passa alla prima richiesta e alle chiusure `retry` e `skip` della parte `statements` (una riprova dopo un taglio porta lo stesso profilo).
+- **Profilo scelto dall'utente** (T-196, in codice dalla 09f): la parte `statements` lo legge da `userChosenProfile(userId, ticker)` prima del decisore, e il blocco del profilo nel prompt segue quello; nessun campo nuovo nel corpo della richiesta.
 - **Nessuna derivazione su un finanziario**: `combineResearchParts` passa il profilo a `researchToDataset(output, seenUrls, profile)`; con `financial`, `deriveMissingEbitda` e `deriveMissingFcf` non si chiamano e gli avvisi `ebitda_derived` e `fcf_derived` non nascono.
 
 ### 4.3 La regola dei metodi e le azioni
@@ -170,7 +170,7 @@ I lettori delle azioni di oggi (T-116), ognuno con `sharesToday`:
 
 | Lettore | Oggi | Dopo |
 |---|---|---|
-| `payoutRatio` (`method-rule.ts`) | `f.sharesDiluted ?? sharesFallback` | `sharesToday(f) ?? sharesFallback` |
+| `payoutRatio` (`method-rule.ts`) | `f.sharesDiluted \|\| sharesFallback` (zero azioni vale «mancano») | `f.sharesOutstanding \|\| f.sharesDiluted \|\| sharesFallback` |
 | `dividendCoverageRatio` (`postcheck.ts:699-701`), usato dal gate e, esercizio per esercizio, da `lib/dividends/projection.ts:61` (la card dei dividendi) | `latest.sharesDiluted` | `sharesToday(latest)` |
 | `netdebt_trajectory` (`postcheck.ts:462-465`) | `latestFy.sharesDiluted` | `sharesToday(latestFy)` |
 | ancoraggi (`lib/grounding/anchors.ts:169-172`, `269-277`, `329-362`) | `latestFy.sharesDiluted` | `sharesToday(latestFy)` |
@@ -322,7 +322,7 @@ Conti dopo questa spec: 25 codici. Su un report `checkValuationBridges` calcola 
 ### 4.6 Pagine
 
 - **Tabelle del dataset** (`components/report/dataset-tables.tsx`, `<DatasetTables extract compact? />`, anteprima e pagina dell'analisi; T-146): i campi nuovi compaiono nella tabella del loro prospetto perché `buildTables` legge `STATEMENT_FIELD_KIND`. Una riga dei dieci campi si mostra solo se almeno un esercizio ha il valore; su un profilo `financial` lo stesso vale per `ebitda`, `totalDebt`, `netDebt`, `capex`, `freeCashFlow`. `TWO_DECIMALS` guadagna i sei rapporti; `FIELD_LABEL_KEY` dieci chiavi (`fieldSharesOutstanding` «Shares outstanding (period end)» / «Azioni in circolazione (fine periodo)», `fieldTangibleBookValue`, `fieldRote`, `fieldCet1Ratio`, `fieldCostIncome`, `fieldCostOfRisk`, `fieldNetInterestIncome`, `fieldCombinedRatio`, `fieldSolvencyRatio`, `fieldRegulatedAssetBase`, coi nomi correnti EN e IT della grandezza).
-- **Anteprima** (`components/report/grounding-preview.tsx`, D-197): quando `profileRowsMissing(extract)`, sotto il profilo una nota in ambra, `datasetProfileRowsMissing`: «This profile's rows are not in the dataset.» / «Le righe di questo profilo non sono nel dataset.», e, per un dataset di origine web, il pulsante `datasetRedoResearch` («Run the research again» / «Rifai la ricerca»), che in `components/dataset-section.tsx` chiama `runResearch` col profilo imposto (T-148). Per un paste, la sola nota.
+- **Anteprima** (`components/report/grounding-preview.tsx`, D-197): quando `profileRowsMissing(extract)`, sotto il profilo una nota in ambra, `datasetProfileRowsMissing` (in `<DatasetProfile>`, `components/report/dataset-profile.tsx`, che la 09f monta anche nella vista di riuso: chi corregge lì la vede), «This profile's rows are not in the dataset.» / «Le righe di questo profilo non sono nel dataset.», e, per un dataset di origine web, il pulsante `datasetRedoResearch` («Run the research again» / «Rifai la ricerca»), che in `components/dataset-section.tsx` chiama `runResearch` (il profilo scelto è già sul dataset: T-196). Per un paste, la sola nota.
 - **Card dei controlli**: solo i gate mostrati; in fondo, quando `hiddenByProfile` non è vuoto, una riga dalla chiave `gatesHiddenByProfile` (T-118): «{count} checks not relevant to this profile ({profile})» / «{count} controlli non pertinenti a questo profilo ({profile})», con `{profile}` dall'etichetta del profilo (09f) e, nell'attributo `title`, le etichette dei codici nascosti. Etichetta del gate nuovo, `groundingGateJustifiedPtbv`: «Justified multiple rests on the reported RoTE and tangible book» / «Multiplo giustificato appoggiato a RoTE e patrimonio tangibile pubblicati».
 - **Ponte sul report**: quando uno scenario ha `excessCapital`, una riga «Excess capital» / «Capitale in eccesso» (`bridgeExcessCapital`) con l'importo e la sua quota del valore per azione.
 - **Card dei dividendi**: su un finanziario `dividend_coverage` è nascosto e la card non mostra la copertura sul flusso libero (il flusso è nullo): mostra la copertura dello scenario (09f).
@@ -352,7 +352,7 @@ Cifre inventate.
 | Estratto | `formatExtract`: riga con `tangibleBookValue: null` → la chiave non c'è; con 1.000 → c'è | campi nulli stampati |
 | Ricerca | prompt `statements` con profilo finanziario contiene «BANK OR AN INSURER» e non lo contiene per `operating`; regolato contiene «REGULATED»; tutti contengono `sharesOutstanding`; le parti `market` ed `estimates` non cambiano col profilo | profilo non passato al builder |
 | Ricerca | `research-to-dataset`: `tangibleBookValue` e `sharesOutstanding` nelle righe con la fonte `balance`; profilo finanziario con EBIT e ammortamenti presenti → `ebitda` resta nullo e nessun `ebitda_derived`; profilo operativo → derivato come oggi | derivazione sempre attiva |
-| Rotta ricerca | corpo con `profile: "financial"` → `decideProfile` non chiamato, record con `profileSource: "user"`; senza → chiamato | decisore chiamato comunque |
+| Rotta ricerca | col profilo `financial` scelto dall'utente su un dataset del ticker (`userChosenProfile`, provato dalla 09f) la parte `statements` riceve il blocco della banca | blocco scelto dal decisore |
 | Estrazione | `grounding-extract-contract.test.ts` verde coi campi nuovi; `grounding-extract-route.test.ts`: un `balance_sheet` con `tangibleBookValue` arriva nell'estratto | campo dimenticato nella copia |
 | Fusione | primario in `thousands` con `tangibleBookValue` 1.000.000, secondario in `millions` → 1.000 nella scala del risultato; `cet1Ratio` invariato; primario senza `cet1Ratio`, secondario con → riempito | campo fuori da `MONETARY_FINANCIAL_FIELDS` |
 | Azioni | `sharesToday`: 500 e 520 → 500; solo diluite → 520; nessuna → `null` | ordine invertito |
@@ -377,7 +377,7 @@ Cifre inventate.
 
 - Dataset (Banca Airone, EUR, milioni, origine web, `profile: "financial"`, `profileSource: "decider"`), esercizi 2023–2025: `tangibleBookValue` 900 / 950 / 1.000; `rote` 9 / 11 / 13; `cet1Ratio` 14,5 / 15,0 / 15,2; `costIncome` 52 / 50 / 48,5; `costOfRisk` 0,60 / 0,50 / 0,45; `netInterestIncome` 300 / 330 / 350; `sharesOutstanding` e `sharesDiluted` 100; utile per azione 1,00 / 1,10 / 1,25 e dividendo 0,40 / 0,45 / 0,50 (distribuzione 40 % su 3); `ebitda`, `totalDebt`, `netDebt`, `capex`, `freeCashFlow` nulli.
 - Analisi: `contract: 4`, `run.profile: "financial"`, metodo P/B, `costOfCapital.costOfEquity` 9,0, `leverBasis { kind: "formula", roe: 12, growth: 3 }`; base: driver 1.000 (2025) × 1,50 + `excessCapital` 60, su 100 azioni = 15,60; rialzista RoTE 13 → 1,667 → 17,27; ribassista RoTE 10 → 1,167 → 12,27; controllo P/E; margine 15 senza fattori (ampiezza 0,32; giudizi `low`/`low`; capitalizzazione 1.400 milioni) → prezzi d'acquisto 13,26 / 14,68 / 10,43; dividendi col sentiero, `cover` e `longTermGrowth` della 09f.
-- Esiti attesi: sette nascosti, 16 gate mostrati più `sections_present`; `justified_ptbv` verde «RoTE assumed 12.0% · reported 9.0–13.0% over 3y · driver 1000 vs tangible book 1000 (2025)»; `lever_basis` verde a 1,50; `method_by_profile` verde (P/B, P/E); `implied_return` «under the payout threshold».
+- Esiti attesi: sette nascosti, 16 gate mostrati più `sections_present`; `justified_ptbv` verde «RoTE assumed 12.0% · reported 9.0–13.0% over 3y · driver 1000 vs tangible book 1000 (2025)»; `lever_basis` verde a 1,50; `method_by_profile` verde (P/B, P/E); `implied_return` «payout …, under the 50% threshold».
 - `GROUNDED_RESULT` (FNCT.MI) passa a `contract: 4`: le azioni del ponte sono quelle dei fatti della nota (distanza 0 %), `fixed_inputs` resta verde e il suo dettaglio guadagna la parte delle azioni; nessun gate nascosto (regolato senza RAB), 22 gate più `sections_present`.
 
 **Schermate**: cambiano `hub` e `analyses` (un ticker in più) e `analysis-grounded` con la sua stampa (il dettaglio di `fixed_inputs` guadagna la distanza delle azioni); si rigenerano con `npm run e2e:visual:update`, e il diff delle immagini si guarda prima di tenerle: ogni altra schermata deve restare identica.
@@ -391,7 +391,7 @@ DB isolato, mai la produzione.
 | A | baseline verde; un dataset vecchio (senza i campi) si legge come prima | verde |
 | B | seed nuovo: il dataset e l'analisi di Banca Airone | letti dal DB |
 | C | script Playwright: la pagina di AIRN.MI coi 17 controlli, la riga dei nascosti col suo `title`, le righe della banca con la fonte, il ponte col capitale in eccesso; l'anteprima di FNCT.MI corretta a «Bank or insurer» mostra la nota delle righe mancanti (il pulsante no: è un paste) | come dichiarato |
-| D | sotto la UI, col server finto della 09c (il decisore finto risponde `financial`): la parte `statements` riceve il blocco della banca nel prompt di sistema; il dataset salvato ha i campi e nessun `ebitda_derived`; una seconda ricerca con `profile: "regulated"` nel corpo non chiama il decisore e riceve il blocco del regolato | come dichiarato, letto dal DB e dalle richieste registrate |
+| D | sotto la UI, col server finto della 09c (il decisore finto risponde `known: true` e `financial`): la parte `statements` riceve il blocco della banca nel prompt di sistema; il dataset salvato ha i campi e nessun `ebitda_derived`; corretto il profilo del dataset a `regulated` col `PATCH`, una seconda ricerca non chiama il decisore e riceve il blocco del regolato | come dichiarato, letto dal DB e dalle richieste registrate |
 | E | il dataset di un altro utente non si legge (404) | come dichiarato |
 | **Run di confronto** | vedi sotto | vedi sotto |
 | F | **prima e dopo** (obbligo 5), a 1280 e a 390: la pagina di `e2e_an_grounded` con la card dei controlli aperta; l'anteprima di FNCT.MI corretta a «Bank or insurer» su `/analyze`; la pagina di `e2e_an_bank` (AIRN.MI, il seed nuovo), col solo «dopo»; dalla run di confronto, col solo «dopo»: l'anteprima e la pagina di CE.MI e di ENAV.MI, l'anteprima di G.MI e di ZEST.MI | sulla prima cambia solo il dettaglio di `fixed_inputs`, che guadagna la distanza delle azioni; l'anteprima corretta guadagna la nota delle righe mancanti; AIRN.MI mostra 17 controlli, la riga dei nascosti, le righe della banca e il capitale in eccesso nel ponte, e CE.MI legge allo stesso modo; ENAV.MI, G.MI e ZEST.MI mostrano le righe nuove che hanno un valore |
@@ -406,7 +406,7 @@ L'OK dell'owner si chiede una volta, con l'elenco e il costo, prima delle quattr
 
 | Cifra | Nel giro | Atteso, dichiarato prima |
 |---|---|---|
-| Profilo deciso | non esiste | CE.MI e G.MI `financial`, ENAV.MI `regulated`, ZEST.MI `holding` (come nella 09f) |
+| Profilo deciso | non esiste | CE.MI e G.MI `financial`, ENAV.MI `regulated`, ZEST.MI non deciso (il decisore non la conosce: T-195), con `holding` scelto a mano prima della ricerca |
 | Azioni nel dataset di CE.MI ed ENAV.MI | `sharesDiluted` nullo in ogni esercizio | `sharesOutstanding` presente nell'ultimo esercizio di tutti e due |
 | Azioni di ZEST.MI | 160,5 milioni (media ponderata) | `sharesOutstanding` presente e sopra `sharesDiluted` (198,1 milioni a fine periodo nel giro) |
 | Righe della banca su CE.MI | non esistono | `tangibleBookValue`, `rote`, `cet1Ratio`, `costIncome` presenti per almeno due esercizi su tre; nessun `ebitda_derived` |
@@ -429,7 +429,7 @@ Nessuna migrazione, nessuna variabile. I dataset in archivio restano validi, con
 Misure d'inizio: quelle lasciate dalla 09f; si rimisurano a inizio sessione (`wc -l`), e il tetto è 400 righe per guida.
 
 - `doc/guide/valutazione.md`: § 1 (il blocco finanziario, l'EV/RAB), § 3 (le lenti vincolate sul profilo finanziario). Saldo ≤ +5.
-- `doc/guide/dataset.md`: § 5 (le righe per profilo, le azioni di fine periodo e chi le legge), § 5.1 (`justified_ptbv`, i gate nascosti per profilo: 24 → 25 codici; la soglia sulle azioni), § 5.2 (la ricerca per profilo, il profilo imposto). Saldo ≤ +10.
+- `doc/guide/dataset.md`: § 5 (le righe per profilo, le azioni di fine periodo e chi le legge), § 5.1 (`justified_ptbv`, i gate nascosti per profilo: 24 → 25 codici; la soglia sulle azioni), § 5.2 (la ricerca per profilo). Saldo ≤ +10.
 - `AGENTS.md § Directory Structure`: `gates-by-profile.ts` e `shares.ts` nella riga di `lib/grounding/`. Saldo zero.
 - `CLAUDE.md`, per sezione: «Last Updated» sostituita (≤ 1.100 caratteri, saldo ≈ 0); «Current Features», riga dei controlli: «24 gates» → «25 gates» (0); «Not yet present»: −1 riga, l'EV/RAB dei regolati (≈ −125); la riga delle lenti della 09e riscritta, «A lens declares no `dcf`, and `leverBasis` only on a financial profile: its `dcf_recompute` gate is never computed, its `lever_basis` only there (spec 09e, 09g)» (≈ +30); +2 righe: «No risk-weighted assets, non-performing loans, fee income or contractual service margin in the dataset: the excess capital a valuation declares is added and shown, not verified (spec 09g)» (≈ +190) e «The driver of an EV/RAB valuation is not checked against the dataset's asset base (spec 09g)» (≈ +105). Saldo atteso ≈ +200.
 - Indice: stato, C-34 «in codice dal …», D-120 chiusa; la frase con l'esito della run di confronto. **Chiusura della revisione**, in questa sessione e nello stesso commit (dal 2026-12-17): `09-revisione-del-modello.md` versa nelle guide ciò che deve restare e si cancella (lo dice la sua intestazione); il saldo per guida si dichiara prima di scrivere, e una guida che passerebbe 400 righe si spezza per tema (regola 3).
@@ -458,7 +458,7 @@ Oltre ai passi del comando, questa spec chiede:
 
 Leggi la spec INTERA e, nell'indice della serie doc/evoluzioni/00-INDICE.md, D-99, D-120,
 D-182, D-190, D-197, D-198, D-199, D-210, D-211, T-95, T-96, T-99, T-101, T-116, T-117,
-T-118, T-146…T-150, C-9, C-29, C-32, C-33, C-34 e le regole 1, 8, 9, 13, 16 e 17 di § 7;
+T-118, T-146…T-150, T-195, T-196, T-197, T-199, T-202, C-9, C-29, C-32, C-33, C-34 e le regole 1, 8, 9, 13, 16 e 17 di § 7;
 del documento doc/evoluzioni/09-revisione-del-modello.md il paragrafo 2.7; nella cartella
 del giro, misure-09b.md (le distanze fra le azioni del ponte e i fatti) e misure-09f.md.
 
@@ -484,8 +484,8 @@ buildAnalystSystemPrompt, DatasetTables, GroundingPreview.
 Ordine: (1) baseline e schermate; (2) i dieci campi nel tipo, nei tre schemi, nella fusione
 e nel formatter dell'estratto, con la lettura di un estratto vecchio; (3) sharesToday e i
 suoi lettori; (4) gates-by-profile, checkJustifiedPtbv, hasRab e la soglia sulle azioni,
-coi test e le mutazioni, una alla volta; (5) il prompt della ricerca per profilo, il
-profilo imposto e research-to-dataset; (6) i prompt della valutazione e delle lenti e il
+coi test e le mutazioni, una alla volta; (5) il prompt della ricerca per profilo
+e research-to-dataset; (6) i prompt della valutazione e delle lenti e il
 golden (1), (3) e (9) più il caso (10): il diff lo leggi a mano e me lo riassumi; (2) e
 (4)-(8) devono restare identici; (7) sanificatore, conto del ponte, postcheck, lenti e
 pannello; (8) tabelle, anteprima, card dei controlli, ponte; (9) seed, e2e e schermate;

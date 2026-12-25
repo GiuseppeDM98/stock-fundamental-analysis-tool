@@ -10,8 +10,9 @@ import type { Translations } from "@/lib/i18n/translations";
 import type { GroundingExtractResponse } from "@/lib/grounding-client";
 import type { ImpliedExpectations, MultipleKey, ValuationGrid, ValuationGridRow } from "@/lib/grounding/anchors";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
-import type { FiscalYearMultiples, GroundingMeta } from "@/types/grounding";
+import type { FiscalYearMultiples, GroundingMeta, ValuationProfile } from "@/types/grounding";
 import { BasisReconciliationLine } from "@/components/report/basis-reconciliation-line";
+import { DatasetProfile } from "@/components/report/dataset-profile";
 import { DatasetTables } from "@/components/report/dataset-tables";
 
 /** The dataset's scale in words, shared with the web update's facts. */
@@ -94,6 +95,8 @@ type Props = {
   // retry button renders.
   failedBlocks?: { id: string; position: number }[];
   onRetry?: (blockId: string) => void;
+  // Corrects the company's valuation profile; without it the profile is text.
+  onProfileChange?: (profile: ValuationProfile) => void;
   // A save or a retry is in flight: the actions wait for it.
   busy?: boolean;
   // The paste editor's own preview: the EV-columns hint names a column to add to the
@@ -222,7 +225,7 @@ function ImpliedExpectationsBlock({
   );
 }
 
-export function GroundingPreview({ ticker, result, confirmed, onEdit, onConfirm, failedBlocks = [], onRetry, busy = false, showPasteHint = false }: Props) {
+export function GroundingPreview({ ticker, result, confirmed, onEdit, onConfirm, failedBlocks = [], onRetry, onProfileChange, busy = false, showPasteHint = false }: Props) {
   const { t, locale } = useLanguage();
   const { extract, basis, stats, grid, marketImplied, impliedExpectations, warnings } = result;
 
@@ -263,6 +266,8 @@ export function GroundingPreview({ ticker, result, confirmed, onEdit, onConfirm,
           </p>
         )}
       </div>
+
+      <DatasetProfile meta={extract.meta} onChange={onProfileChange} busy={busy} />
 
       <DatasetTables extract={extract} />
 
@@ -372,7 +377,8 @@ export function GroundingPreview({ ticker, result, confirmed, onEdit, onConfirm,
         {onEdit && (
           <button
             onClick={onEdit}
-            className="tap rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-400 hover:text-slate-100"
+            disabled={busy}
+            className="tap rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-400 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {t("groundingEditBtn")}
           </button>

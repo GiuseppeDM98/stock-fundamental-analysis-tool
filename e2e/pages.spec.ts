@@ -139,6 +139,9 @@ test("grounded analysis detail renders the report from its stored result and the
   // the column's, which the fence does not carry.
   await expect(page.getByText("Regulated Utilities", { exact: true })).toBeVisible();
   await expect(page.getByText("Utilities", { exact: true })).toHaveCount(0);
+  // The profile the analysis was valued under, beside them: the run's own, on the column alone.
+  expect(JSON.parse(row!.resultJson!).run.profile).toBe("regulated");
+  await expect(page.getByText("Regulated", { exact: true })).toBeVisible();
   // Neither the closing JSON block nor the start marker is printed as text.
   await expect(page.getByText('"intrinsicPerShare"')).toHaveCount(0);
   await expect(page.getByText("<!--report-->")).toHaveCount(0);
@@ -150,9 +153,10 @@ test("grounded analysis detail renders the report from its stored result and the
   await expect(page.getByText("— missing 3,4,5,6,7,9,10", { exact: true })).toBeVisible();
   await expect(page.getByText("Analyst Panel")).toBeVisible();
 
-  // Twenty gates: the sixteen that read the bridges and the report, and the four on the
-  // declared levers, judged here because the stored result carries the server's contract.
-  expect(JSON.parse(row!.resultJson!).contract).toBe(2);
+  // Twenty-three gates: the sixteen that read the bridges and the report, the four on the
+  // declared levers and the three on the profile's methods and the dividends, judged here
+  // because the stored result carries the server's contract.
+  expect(JSON.parse(row!.resultJson!).contract).toBe(3);
   const checks = page.getByRole("heading", { name: "Deterministic checks", exact: true }).locator("xpath=../..");
   // The five valuations the run weighed: (13.7 − 12.1) / 12.9 = 12.4%.
   const margin = page.getByTestId("margin-reliability");
@@ -165,17 +169,24 @@ test("grounded analysis detail renders the report from its stored result and the
   await expect(page.getByText("FV EUR 12.9 (12.1–13.7)", { exact: true })).toBeVisible();
   await expect(page.getByText("FV 12.9 (12.1–13.7)", { exact: true })).toBeVisible();
   const gates = checks.getByText("Gates", { exact: true }).locator("xpath=following-sibling::div[1]/p");
-  await expect(gates).toHaveCount(20);
+  await expect(gates).toHaveCount(23);
   await expect(gates.filter({ hasText: "✓ Cost of capital adds up" })).toContainText("WACC 9.00 × 80% + 5.00 × (1 − 20%) × 20% = 8.00 (declared 8.00, used 8.00)");
   await expect(gates.filter({ hasText: "✓ Inputs match the web update" })).toContainText("not judged, distance from the latest published: net debt 0.0%, shares 0.0%");
   await expect(gates.filter({ hasText: "✓ Multiple traced to its origin" })).toContainText("anchor 7.8x");
   await expect(gates.filter({ hasText: "— DCF redone from its flows" })).toContainText("not a DCF");
+  // 0.40 paid out of 0.80, 0.85 and 0.90 is 47%: the regulated company's own cross-check holds.
+  await expect(gates.filter({ hasText: "✓ Methods set by the company's profile" })).toContainText(
+    "regulated · payout 47% over the last 3 years · primary EV/EBITDA (rule: EV/EBITDA) · cross-check DCF (rule: DCF)"
+  );
+  await expect(gates.filter({ hasText: "— Implied return agrees with the valuation" })).toContainText("payout 47% over the last 3 years, under the 50% threshold");
+  await expect(gates.filter({ hasText: "✓ Each scenario can pay its dividend" })).toContainText("within its EPS");
   // A lens declares its cost of capital and no other lever: the first two names are on the
   // Skeptic's card too (saved before the check, so not computed), the other two are not.
   await expect(page.getByText(/^— Cost of capital adds up — saved before this check$/)).toHaveCount(1);
   await expect(page.getByText(/^— Inputs match the web update — saved before this check$/)).toHaveCount(1);
   await expect(page.getByText("Multiple traced to its origin")).toHaveCount(1);
   await expect(page.getByText("DCF redone from its flows")).toHaveCount(1);
+  await expect(page.getByText("Methods set by the company's profile")).toHaveCount(1);
 
   // The facts those checks read, from the notes' closing block, which is never printed.
   const facts = webUpdate.getByTestId("web-update-facts");
@@ -336,10 +347,14 @@ test("the grounded detail shows the dividend outlook: history, forward yield, yi
   // The coverage is the dividend_coverage gate's ratio, on the checks card above it.
   await expect(dividendTile(page, "FCF coverage")).toHaveText("0.42 ✓");
   await expect(page.getByText(/^✓ Dividend covered by FCF — .*ratio 0\.42$/)).toBeVisible();
-  // The chart: labelled as an image, its data table beside it, every year and no other.
+  // The chart: labelled as an image, its data table beside it with every reported year and no
+  // other: the projected ones are in the visible table under it.
   await expect(card.getByRole("img", { name: "Dividend per share, history and projected path" })).toBeAttached();
-  await expect(card.locator("table.sr-only tbody tr")).toHaveCount(8);
+  await expect(card.locator("table.sr-only tbody tr")).toHaveCount(5);
   await expect(card.getByTestId("source-legend")).toContainText("📋 paste");
+  // What pays each projected dividend, under it; no implied return under the payout threshold.
+  await expect(card.getByTestId("dividend-path-table").getByRole("row").nth(3)).toHaveText("20280.340EPS 0.7200.460EPS 1.050.500EPS 1.16");
+  await expect(card.getByText(/Implied return/)).toHaveCount(0);
   // Between the checks card and the dataset's tables.
   const order = await page.evaluate(() => {
     const at = (el: Element | null) => (el ? Array.from(document.querySelectorAll("*")).indexOf(el) : -1);
@@ -468,6 +483,9 @@ test("/analyze opens on A's recent dataset for the ticker, and Use confirms it w
   await expect(section.getByText(/^Dataset from .+ \(paste\)$/)).toBeVisible();
   // Compact: the three most recent years.
   await expect(section.getByTestId("dataset-table-income").getByRole("columnheader")).toHaveText(["", "2023", "2024", "2025"]);
+  // The kind of company it is, with the classifier's reason.
+  await expect(section.getByRole("combobox", { name: "Profile" })).toHaveValue("regulated");
+  await expect(section.getByText("A gas and electricity network whose allowed return is set by the regulator.")).toBeVisible();
   await section.getByRole("button", { name: "Use this dataset" }).click();
   await expect(section.getByText("✓ Ready").first()).toBeVisible();
   expect(forbiddenCalls).toEqual([]);
@@ -495,6 +513,25 @@ test("/analyze reuses a web dataset whose research skipped the estimates, saying
   await expect(section.getByText(/^Dataset from .+ \(web\)$/)).toBeVisible();
   await expect(section.getByText("⚠ Section not collected: the research step was skipped — estimates")).toBeVisible();
   await expect(section.getByRole("button", { name: "Use this dataset" })).toBeEnabled();
+  expect(forbiddenCalls).toEqual([]);
+});
+
+test("/analyze asks to confirm a profile nobody chose, and the choice is written on the dataset", async ({ page, forbiddenCalls }) => {
+  const meta = async () => JSON.parse((await queryOne<{ dataJson: string }>("SELECT dataJson FROM FinancialDataset WHERE id = ?", [IDS.datasetSkipped]))!.dataJson).meta;
+
+  await page.goto(`/analyze?ticker=${TICKERS.skipped}`);
+  const section = page.getByTestId("dataset-section");
+  await expect(section.getByText("Not decided: confirm the profile before running.")).toBeVisible();
+  // Confirmed as it is, then corrected.
+  await section.getByRole("button", { name: "Confirm" }).click();
+  await expect(section.getByText("chosen by you")).toBeVisible();
+  expect(await meta()).toMatchObject({ profile: "operating", profileSource: "user" });
+  await section.getByRole("combobox", { name: "Profile" }).selectOption({ label: "Holding" });
+  await expect(section.getByRole("combobox", { name: "Profile" })).toHaveValue("holding");
+  expect(await meta()).toMatchObject({ profile: "holding", profileSource: "user", profileReason: null });
+
+  await page.goto(`/analyze?ticker=${TICKERS.skipped}`);
+  await expect(section.getByRole("combobox", { name: "Profile" })).toHaveValue("holding");
   expect(forbiddenCalls).toEqual([]);
 });
 

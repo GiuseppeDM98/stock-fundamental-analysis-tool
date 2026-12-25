@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const runStreamMock = vi.fn();
+const chosenMock = vi.fn(async (..._args: unknown[]): Promise<unknown> => null);
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => ({ user: { id: "u1" } })) }));
 vi.mock("@/lib/yahoo-client", () => ({ getQuote: vi.fn(async () => { throw new Error("no quotes in tests"); }) }));
@@ -15,6 +16,12 @@ vi.mock("@/lib/ai/tool-loop", async (importOriginal) => ({
   runStreamWithToolLoop: (...args: unknown[]) => runStreamMock(...args),
 }));
 
+vi.mock("@/lib/datasets/store", () => ({ userChosenProfile: (...args: unknown[]) => chosenMock(...args) }));
+
+const decideMock = vi.fn();
+vi.mock("@/lib/ai/profile-decider", () => ({ decideProfile: (...args: unknown[]) => decideMock(...args) }));
+
+import { getQuote } from "@/lib/yahoo-client";
 import { POST } from "@/app/api/ai/grounding/extract/route";
 
 const META = { reportingCurrency: "EUR", units: "millions", latestPeriodLabel: "FY2025", fiscalYearEnd: "December" };
@@ -41,6 +48,11 @@ function answerWithJson() {
     return { stopReason: "end_turn", hitIterationCap: false, servedBy: null, text: "" };
   });
 }
+
+const DECIDED = { profile: "holding", profileSource: "decider", profileReason: "It owns stakes." };
+beforeEach(() => {
+  decideMock.mockReset().mockResolvedValue(DECIDED);
+});
 
 function post(body: unknown): Request {
   return new Request("http://localhost/api/ai/grounding/extract", {
@@ -157,5 +169,44 @@ describe("POST /api/ai/grounding/extract — retry of one block", () => {
 
   it("should answer 502 only when neither the prior results nor this run extracted anything", async () => {
     expect((await POST(prepare([block("b1", "OLD table")]))).status).toBe(502);
+  });
+});
+
+describe("POST /api/ai/grounding/extract — the company's valuation profile", () => {
+  beforeEach(() => {
+    runStreamMock.mockReset();
+    answerWithJson();
+  });
+  const body = { ticker: "FNCT.MI", blocks: [block("b1", "Revenue 1000")], blockOrder: ["b1"] };
+
+  it("should ask for it on a first extraction, by the quote's company name or else the ticker", async () => {
+    const res = await POST(post(body));
+    expect((await res.json()).extract.meta).toMatchObject({ ...META, ...DECIDED });
+    expect(decideMock).toHaveBeenLastCalledWith({ ticker: "FNCT.MI", companyName: "FNCT.MI" });
+    vi.mocked(getQuote).mockResolvedValueOnce({ shortName: "Fenicottero", regularMarketPrice: 10, currency: "EUR" } as never);
+    await POST(post(body));
+    expect(decideMock).toHaveBeenLastCalledWith({ ticker: "FNCT.MI", companyName: "Fenicottero" });
+  });
+
+  it("should copy the one the client holds and ask nobody", async () => {
+    const chosen = { profile: "financial", profileSource: "user", profileReason: null };
+    const res = await POST(post({ ...body, profile: chosen }));
+    expect((await res.json()).extract.meta).toMatchObject(chosen);
+    expect(decideMock).not.toHaveBeenCalled();
+  });
+
+  it("should keep the one the user chose for this ticker before, and ask nobody", async () => {
+    const chosen = { profile: "holding", profileSource: "user", profileReason: null };
+    chosenMock.mockResolvedValueOnce(chosen);
+    const res = await POST(post(body));
+    expect((await res.json()).extract.meta).toMatchObject(chosen);
+    expect(chosenMock).toHaveBeenLastCalledWith("u1", "FNCT.MI");
+    expect(decideMock).not.toHaveBeenCalled();
+  });
+
+  it("should answer 400 to a profile off the list, and ask nobody when every block failed", async () => {
+    expect((await POST(post({ ...body, profile: { profile: "bank", profileSource: "user", profileReason: null } }))).status).toBe(400);
+    expect((await POST(post({ ...body, blocks: [block("b1", "OLD table")] }))).status).toBe(502);
+    expect(decideMock).not.toHaveBeenCalled();
   });
 });

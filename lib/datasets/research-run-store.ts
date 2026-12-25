@@ -5,6 +5,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import { aiModelIdSchema } from "@/lib/ai/ai-preferences";
+import { profileFieldsSchema } from "@/lib/grounding/schema";
 import { RESEARCH_PART_SCHEMAS } from "@/lib/ai/research-schema";
 import type { ResearchPartRecord, ResearchPartRecords } from "@/lib/ai/research-parts";
 import type { AiModelId } from "@/types/ai-settings";
@@ -57,6 +58,9 @@ function parseRecord(part: ResearchPart, raw: string | null): ResearchPartRecord
   const seenUrls = Array.isArray(record.seenUrls) && record.seenUrls.every((url) => typeof url === "string");
   const servedBy = record.servedBy === null || typeof record.servedBy === "string";
   if (!output.success || !numbers || !seenUrls || !servedBy) return null;
+  // Whole or not at all, and never a reason to run the part again: without them the dataset is
+  // undecided, and the preview asks.
+  const profile = profileFieldsSchema.safeParse(record);
   return {
     status: "done",
     output: output.data,
@@ -65,6 +69,7 @@ function parseRecord(part: ResearchPart, raw: string | null): ResearchPartRecord
     fetches: record.fetches as number,
     durationMs: record.durationMs as number,
     servedBy: record.servedBy as string | null,
+    ...(profile.success ? profile.data : {}),
   };
 }
 

@@ -6,6 +6,7 @@ const runStreamMock = vi.fn();
 const userFindUnique = vi.fn();
 const datasetCreate = vi.fn();
 const datasetFindFirst = vi.fn();
+const datasetFindMany = vi.fn(async (..._args: unknown[]): Promise<unknown[]> => []);
 const getQuoteMock = vi.fn();
 const session = { user: { id: "u1" } };
 
@@ -48,6 +49,7 @@ vi.mock("@/lib/db", () => ({
     financialDataset: {
       create: (...args: unknown[]) => datasetCreate(...args),
       findFirst: (...args: unknown[]) => datasetFindFirst(...args),
+      findMany: (...args: unknown[]) => datasetFindMany(...args),
     },
     // A getter: the factory is hoisted above the in-memory store it hands out.
     get researchRun() {
@@ -65,6 +67,9 @@ vi.mock("@/lib/ai/tool-loop", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/tool-loop")>()),
   runStreamWithToolLoop: (...args: unknown[]) => runStreamMock(...args),
 }));
+
+const decideMock = vi.fn();
+vi.mock("@/lib/ai/profile-decider", () => ({ decideProfile: (...args: unknown[]) => decideMock(...args) }));
 
 import { GET, POST } from "@/app/api/ai/research/route";
 
@@ -156,7 +161,10 @@ async function continued(runId: string, part: string, output?: unknown, override
   return { res, json: await res.json() };
 }
 
+const PROFILE = { profile: "regulated", profileSource: "decider", profileReason: "A regulator sets its tariff." };
+
 beforeEach(() => {
+  decideMock.mockReset().mockResolvedValue(PROFILE);
   runStreamMock.mockReset();
   runRows = [];
   runSeq = 0;
@@ -494,5 +502,52 @@ describe("/api/ai/research — DeepSeek", () => {
     expect(res.status).toBe(503);
     expect((await res.json()).error).toBe("research requires the DeepSeek API key");
     expect(runStreamMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/ai/research — the company's valuation profile", () => {
+  it("is asked once, before the statements are searched, and reaches the saved dataset", async () => {
+    const { json } = await started();
+    expect(decideMock).toHaveBeenCalledWith({ ticker: "ORNT", companyName: "Ornitorinco Industries" });
+    expect(decideMock.mock.invocationCallOrder[0]).toBeLessThan(runStreamMock.mock.invocationCallOrder[0]);
+    expect(JSON.parse(runRows[0].statementsJson as string)).toMatchObject(PROFILE);
+
+    await continued(json.runId, "market", MARKET);
+    expect(JSON.parse(runRows[0].marketJson as string)).not.toHaveProperty("profile");
+    const { json: closed } = await continued(json.runId, "estimates", ESTIMATES);
+    expect(decideMock).toHaveBeenCalledTimes(1);
+    expect(closed.result.dataset.meta).toMatchObject(PROFILE);
+    expect(JSON.parse(datasetCreate.mock.calls[0][0].data.dataJson).meta).toMatchObject(PROFILE);
+  });
+
+  it("keeps the one the user chose on an earlier dataset of the ticker, and asks nobody", async () => {
+    // The dataset this route has just saved, as the store reads it back, with the user's choice.
+    await started();
+    await continued(runRows[0].id, "market", MARKET);
+    await continued(runRows[0].id, "estimates", ESTIMATES);
+    const saved = datasetCreate.mock.calls[0][0].data;
+    const data = JSON.parse(saved.dataJson);
+    const withMeta = (meta: object) => ({ id: "ds-old", ...saved, dataJson: JSON.stringify({ ...data, meta: { ...data.meta, ...meta } }) });
+    const chosen = { profile: "holding", profileSource: "user", profileReason: null };
+    // The one between them cannot be read, and hides nothing.
+    datasetFindMany.mockResolvedValueOnce([withMeta({}), { dataJson: "{broken" }, withMeta(chosen)]);
+    decideMock.mockClear();
+    await started();
+    expect(decideMock).not.toHaveBeenCalled();
+    expect(datasetFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { userId: "u1", ticker: "ORNT" }, orderBy: { createdAt: "desc" } }));
+    expect(JSON.parse(runRows.at(-1)!.statementsJson as string)).toMatchObject(chosen);
+  });
+
+  it("asks the classifier when the datasets cannot be read, instead of failing the part", async () => {
+    datasetFindMany.mockRejectedValueOnce(new Error("database gone"));
+    await started();
+    expect(decideMock).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(runRows[0].statementsJson as string)).toMatchObject(PROFILE);
+  });
+
+  it("asks nobody when the provider's key is missing", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    expect((await POST(post({ ticker: "ORNT" }))).status).toBe(503);
+    expect(decideMock).not.toHaveBeenCalled();
   });
 });

@@ -123,7 +123,7 @@ function buildBaseGatesText(
   // 2026-10-29); a row saved before that has none, so it is compared with nothing.
   const gateCurrency = livePrice != null ? liveCurrency : analysis.priceCurrency ?? "";
   if (gatePrice == null || !hasFullTriple(baseResult)) return undefined;
-  const postCheck = checkValuationBridges(baseResult, analysis.mosPercent, gatePrice, gateCurrency, extract, parseUpdateFacts(analysis.updateNotesMd));
+  const postCheck = checkValuationBridges(baseResult, analysis.mosPercent, gatePrice, gateCurrency, extract, parseUpdateFacts(analysis.updateNotesMd), { profile: baseResult.run?.profile ?? null });
   if (!postCheck) return undefined;
   const gatesText = formatGatesForPrompt(postCheck.gates);
   if (livePrice != null) return gatesText;

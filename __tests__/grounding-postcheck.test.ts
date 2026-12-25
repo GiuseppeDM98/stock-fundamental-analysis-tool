@@ -1209,7 +1209,7 @@ describe("without a dataset", () => {
     });
   });
 
-  it("keeps the fixed gate order: the original ones, the contract-only ones, the declared levers (sections_present lives in checkReportStructure)", () => {
+  it("keeps the fixed gate order: the original ones, the contract-only ones, the declared levers, the profile's (sections_present lives in checkReportStructure)", () => {
     const postCheck = checkValuationBridges(quickResult, 0, 14.18, "EUR", null);
     expect(postCheck!.gates.map((g) => g.code)).toEqual([
       "basis_same",
@@ -1231,12 +1231,15 @@ describe("without a dataset", () => {
       "fixed_inputs",
       "lever_basis",
       "dcf_recompute",
+      "method_by_profile",
+      "implied_return",
+      "dividend_payable",
     ]);
   });
 
-  it("puts kill_price after the declared levers on a lens", () => {
+  it("puts kill_price last on a lens", () => {
     const codes = checkValuationBridges({ ...quickResult, killPrice: 3 }, 0, 14.18, "EUR", null)!.gates.map((g) => g.code);
-    expect(codes).toHaveLength(20);
+    expect(codes).toHaveLength(23);
     expect(codes.at(-1)).toBe("kill_price");
   });
 

@@ -20,10 +20,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { useLanguage } from "@/context/language-context";
 import { GroundingInput } from "@/components/grounding-input";
+import { DatasetProfile, withChosenProfile } from "@/components/report/dataset-profile";
 import { DatasetTables } from "@/components/report/dataset-tables";
 import { GroundingPreview, warningLabelKey } from "@/components/report/grounding-preview";
 import { RESEARCH_PART_TYPICAL_SECONDS, useResearchRun, type ResearchRunState } from "@/components/use-research-run";
-import { createMergedDataset, fetchLatestDataset } from "@/lib/dataset-client";
+import { createMergedDataset, fetchLatestDataset, setDatasetProfile } from "@/lib/dataset-client";
 import { checkCurrencyMismatch } from "@/lib/grounding/reconcile";
 import { normalizeTicker } from "@/lib/ticker";
 import {
@@ -35,7 +36,7 @@ import {
   type ResearchResponse,
   type StoredDataset,
 } from "@/types/dataset";
-import type { GroundedFinancials, GroundingBlock } from "@/types/grounding";
+import type { GroundedFinancials, GroundingBlock, ValuationProfile } from "@/types/grounding";
 import type { Translations } from "@/lib/i18n/translations";
 
 type DatasetValue = { id: string; extract: GroundedFinancials };
@@ -120,6 +121,17 @@ function pasteOf(stored: StoredDataset): PasteRef | null {
   return id ? { id, seed: stored.blocks } : null;
 }
 
+/** The lookup with the profile the user chose on the dataset `id`; any other stays as it is. */
+function withProfileOf(lookup: Lookup, id: string, profile: ValuationProfile): Lookup {
+  if (lookup.status === "reuse" && lookup.stored.id === id) {
+    return { ...lookup, stored: { ...lookup.stored, dataset: withChosenProfile(lookup.stored.dataset, profile) } };
+  }
+  if (lookup.status === "preview" && lookup.bundle.datasetId === id) {
+    return { ...lookup, bundle: { ...lookup.bundle, dataset: withChosenProfile(lookup.bundle.dataset, profile) } };
+  }
+  return lookup;
+}
+
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : "");
 
 /** The three parts of a research: done, running (with its seconds), waiting, failed; the
@@ -171,10 +183,15 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
   const [editor, setEditor] = useState<{ seed: GroundingBlock[] | undefined } | null>(null);
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState(false);
   // The ticker an answer arrives for is compared with this one: a research or a merge
   // started for the previous ticker never lands on the new one (its dataset is saved, and
   // offered for reuse when the user comes back to that ticker).
   const tickerRef = useRef(ticker);
+  // Counts the profile corrections and the ticker changes: only the answer to the latest one
+  // writes anything on screen.
+  const profileTurnRef = useRef(0);
   const research = useResearchRun(ticker);
 
   // A different stock is a different dataset: drop the confirmed one and look again. The
@@ -185,6 +202,9 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
     setEditor(null);
     setMergeError(null);
     setMerging(false);
+    profileTurnRef.current++;
+    setProfileSaving(false);
+    setProfileError(false);
     setSectionOpen(false);
     setLookup({ status: "checking" });
     const controller = new AbortController();
@@ -211,7 +231,29 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticker]);
 
+  // The profile sets the methods of the next run, which reads it from the stored row: until the
+  // row has it, a dataset already confirmed is withdrawn and Generate waits.
+  async function changeProfile(id: string, profile: ValuationProfile) {
+    const confirmed = value?.id === id ? value : null;
+    const turn = ++profileTurnRef.current;
+    setProfileSaving(true);
+    setProfileError(false);
+    if (confirmed) onChange(null);
+    let saved = true;
+    try {
+      await setDatasetProfile(id, profile);
+    } catch {
+      saved = false;
+    }
+    if (profileTurnRef.current !== turn) return;
+    if (saved) setLookup((current) => withProfileOf(current, id, profile));
+    setProfileError(!saved);
+    setProfileSaving(false);
+    if (confirmed) onChange(saved ? { id, extract: withChosenProfile(confirmed.extract, profile) } : confirmed);
+  }
+
   async function runResearch(paste: PasteRef | null) {
+    setProfileError(false);
     // The confirmed dataset is being replaced: no analysis runs on it in the meantime.
     onChange(null);
     setEditor(null);
@@ -285,8 +327,13 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
       {t(label)}
     </button>
   );
+  const profileErrorLine = profileError && (
+    <p className="text-xs text-warning" role="alert">
+      {t("datasetProfileError")}
+    </p>
+  );
   const addPasteButton = (
-    <button onClick={() => setEditor({ seed: undefined })} disabled={researching || merging} className={SECONDARY_BTN}>
+    <button onClick={() => setEditor({ seed: undefined })} disabled={researching || merging || profileSaving} className={SECONDARY_BTN}>
       {t("datasetAddPasteBtn")}
     </button>
   );
@@ -358,6 +405,8 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
               <p className="text-sm text-slate-200">
                 {t("datasetFoundPrefix")} {new Date(stored.createdAt).toLocaleDateString(locale)} ({t(ORIGIN_LABEL[stored.dataset.datasetMeta.origin])})
               </p>
+              <DatasetProfile meta={stored.dataset.meta} onChange={(profile) => changeProfile(stored.id, profile)} busy={profileSaving} />
+              {profileErrorLine}
               <DatasetTables extract={stored.dataset} compact />
               {reuseWarnings.length > 0 && (
                 <ul className="space-y-1">
@@ -371,14 +420,14 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
                 </ul>
               )}
               <div className="flex flex-wrap items-center gap-2 border-t border-slate-800/60 pt-3">
-                <button onClick={() => onChange({ id: stored.id, extract: stored.dataset })} disabled={value?.id === stored.id} className={PRIMARY_BTN}>
+                <button onClick={() => onChange({ id: stored.id, extract: stored.dataset })} disabled={value?.id === stored.id || profileSaving} className={PRIMARY_BTN}>
                   {t("datasetUseBtn")}
                 </button>
-                <button onClick={() => runResearch(pasteOf(stored))} className={SECONDARY_BTN}>
+                <button onClick={() => runResearch(pasteOf(stored))} disabled={profileSaving} className={SECONDARY_BTN}>
                   {t("datasetRefreshBtn")}
                 </button>
                 {stored.blocks.length > 0 ? (
-                  <button onClick={() => setEditor({ seed: stored.blocks })} className={SECONDARY_BTN}>
+                  <button onClick={() => setEditor({ seed: stored.blocks })} disabled={profileSaving} className={SECONDARY_BTN}>
                     {t("datasetEditPasteBtn")}
                   </button>
                 ) : (
@@ -401,11 +450,14 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
                   {lookup.mergeError && ` — ${lookup.mergeError}`}
                 </p>
               )}
+              {profileErrorLine}
               <GroundingPreview
                 ticker={ticker}
                 result={{ ...lookup.bundle, extract: lookup.bundle.dataset, blockResults: [], failedBlockIds: [] }}
                 confirmed={value?.id === lookup.bundle.datasetId}
                 onConfirm={() => onChange({ id: lookup.bundle.datasetId, extract: lookup.bundle.dataset })}
+                onProfileChange={(profile) => changeProfile(lookup.bundle.datasetId, profile)}
+                busy={profileSaving}
               />
               {(lookup.bundle.research?.unverifiedSources.length ?? 0) > 0 && (
                 <div data-testid="dataset-unverified-sources">
@@ -420,11 +472,11 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
                 </div>
               )}
               <div className="flex flex-wrap items-center gap-2">
-                <button onClick={() => runResearch(lookup.paste)} disabled={researching || merging} className={SECONDARY_BTN}>
+                <button onClick={() => runResearch(lookup.paste)} disabled={researching || merging || profileSaving} className={SECONDARY_BTN}>
                   {t("datasetRefreshBtn")}
                 </button>
                 {lookup.origin === "merged" ? (
-                  <button onClick={() => setEditor({ seed: lookup.paste?.seed })} disabled={researching || merging} className={SECONDARY_BTN}>
+                  <button onClick={() => setEditor({ seed: lookup.paste?.seed })} disabled={researching || merging || profileSaving} className={SECONDARY_BTN}>
                     {t("datasetEditPasteBtn")}
                   </button>
                 ) : (

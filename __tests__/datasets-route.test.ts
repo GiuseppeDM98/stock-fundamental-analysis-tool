@@ -6,6 +6,7 @@ import { emptyRowSources, type DataSource } from "@/types/dataset";
 
 const createMock = vi.fn();
 const findFirstMock = vi.fn();
+const updateManyMock = vi.fn();
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => ({ user: { id: "u1" } })) }));
 vi.mock("@/lib/yahoo-client", () => ({ getQuote: vi.fn(async () => ({ regularMarketPrice: 150, currency: "USD" })) }));
 vi.mock("@/lib/db", () => ({
@@ -13,13 +14,14 @@ vi.mock("@/lib/db", () => ({
     financialDataset: {
       create: (...args: unknown[]) => createMock(...args),
       findFirst: (...args: unknown[]) => findFirstMock(...args),
+      updateMany: (...args: unknown[]) => updateManyMock(...args),
     },
   },
 }));
 
 import { POST } from "@/app/api/datasets/route";
 import { GET as GET_LATEST } from "@/app/api/datasets/latest/route";
-import { GET as GET_ONE } from "@/app/api/datasets/[id]/route";
+import { GET as GET_ONE, PATCH as PATCH_ONE } from "@/app/api/datasets/[id]/route";
 
 // Invented, round figures.
 const EXTRACT = makeExtract({ financials: [makeFinancialsRow({ fiscalYear: 2025, revenue: 1000 })] });
@@ -51,6 +53,7 @@ const latest = (query: string) => GET_LATEST(new Request(`http://localhost/api/d
 beforeEach(() => {
   createMock.mockReset().mockResolvedValue({ id: "ds1" });
   findFirstMock.mockReset().mockResolvedValue(null);
+  updateManyMock.mockReset().mockResolvedValue({ count: 1 });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
 });
@@ -132,6 +135,36 @@ describe("GET /api/datasets/:id", () => {
     const res = await getOne("ds1");
     expect(res.status).toBe(200);
     expect((await res.json()).dataset.datasetMeta.ticker).toBe("FNCT.MI");
+  });
+});
+
+describe("PATCH /api/datasets/:id — the valuation profile", () => {
+  const patchOne = (id: string, body: unknown) =>
+    PATCH_ONE(new Request(`http://localhost/api/datasets/${id}`, { method: "PATCH", body: typeof body === "string" ? body : JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+
+  it("writes the user's choice on their own row, and nothing else of it", async () => {
+    const row = storedRow("ds1");
+    const data = JSON.parse(row.dataJson);
+    findFirstMock.mockResolvedValue({ ...row, dataJson: JSON.stringify({ ...data, meta: { ...data.meta, profile: "regulated", profileSource: "decider", profileReason: "Its tariff is set." } }) });
+    const res = await patchOne("ds1", { profile: "financial" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ profile: "financial" });
+    const { where, data: written } = updateManyMock.mock.calls[0][0];
+    expect(where).toEqual({ id: "ds1", userId: "u1" });
+    expect(Object.keys(written)).toEqual(["dataJson"]);
+    expect(JSON.parse(written.dataJson)).toEqual({ ...data, meta: { ...data.meta, profile: "financial", profileSource: "user", profileReason: null } });
+  });
+
+  it("answers 404 for another user's dataset and writes nothing", async () => {
+    expect((await patchOne("ds-foreign", { profile: "financial" })).status).toBe(404);
+    expect(findFirstMock).toHaveBeenCalledWith({ where: { id: "ds-foreign", userId: "u1" } });
+    expect(updateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("answers 400 to a profile off the list, another field or a body that is not JSON", async () => {
+    findFirstMock.mockResolvedValue(storedRow("ds1"));
+    for (const body of [{ profile: "bank" }, {}, { profile: "financial", units: "units" }, "not json"]) expect((await patchOne("ds1", body)).status).toBe(400);
+    expect(updateManyMock).not.toHaveBeenCalled();
   });
 });
 

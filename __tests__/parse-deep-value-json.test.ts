@@ -311,6 +311,17 @@ describe("sensitivity and dividends — drop, never repair", () => {
     expect(sanitizeDividends({ ...valid, path: [{ ...PATH[0], year: 2026.5 }, PATH[1], PATH[2]] })).toBeUndefined();
     expect(sanitizeDividends({ ...valid, policy: 3 })).toBeUndefined();
   });
+
+  it("keeps the growth, the kind and each year's cover, below zero too, and drops a malformed one alone", () => {
+    const cover = { bull: 1, base: 0.9, bear: -0.2 };
+    const valid = { policy: "None stated.", lastDps: 0.4, longTermGrowth: 1.5, coverKind: "eps", path: PATH.map((y) => ({ ...y, cover })) };
+    expect(sanitizeDividends(valid)).toEqual(valid);
+    const broken = sanitizeDividends({ ...valid, longTermGrowth: "1.5", coverKind: "ebitda", path: valid.path.map((y, i) => (i === 1 ? { ...y, cover: { bull: 1, base: "0.9", bear: 0.5 } } : y)) })!;
+    expect(broken).not.toHaveProperty("longTermGrowth");
+    expect(broken).not.toHaveProperty("coverKind");
+    expect(broken.path.map((y) => y.cover)).toEqual([cover, undefined, cover]);
+    expect(broken.path[1].base).toBe(PATH[1].base);
+  });
 });
 
 describe("the declared levers — kept whole or dropped, never repaired", () => {
@@ -376,6 +387,11 @@ describe("the facts of the run, written by the server beside the valuation", () 
     expect(readSavedResult(JSON.stringify(base))).not.toHaveProperty("run");
   });
 
+  it("reads the run's profile back, and an unknown one costs the profile alone", () => {
+    expect(saved({ ...run, profile: "regulated" })?.run).toEqual({ ...run, profile: "regulated" });
+    expect(saved({ ...run, profile: "bank" })?.run).toEqual(run);
+  });
+
   it.each([
     ["a sample without a numeric base", { samples: [...samples.slice(0, 4), { ...samples[4], base: "14" }], failedGates: [] }],
     ["a sample without a method", { samples: [{ bear: 1, base: 2, bull: 3 }], failedGates: [] }],
@@ -392,9 +408,19 @@ describe("the facts of the run, written by the server beside the valuation", () 
 
   it("leaves the run out of what the report's prompt carries, and nothing else", () => {
     expect(JSON.parse(resultJsonForPrompt(JSON.stringify({ ...base, contract: 2, run })))).toEqual({ ...base, contract: 2 });
-    const without = JSON.stringify(base, null, 2);
-    expect(resultJsonForPrompt(without)).toBe(without);
+    expect(JSON.parse(resultJsonForPrompt(JSON.stringify(base)))).toEqual(base);
     expect(resultJsonForPrompt("not json")).toBe("not json");
+  });
+
+  it("names what pays a dividend as an amount per share, with the part of it paid out", () => {
+    const year = (cover?: object) => ({ year: 2027, bull: 0.32, base: 0.31, bear: 0.29, ...(cover && { cover }) });
+    const dividends = (path: object[]) => JSON.parse(resultJsonForPrompt(JSON.stringify({ method: "EV/EBITDA", dividends: { coverKind: "fcf", path } }))).dividends.path;
+    expect(dividends([year({ bull: 0.46, base: 0.41, bear: 0.33 }), year({ bull: 0.16, base: 0, bear: -0.1 }), year()])).toEqual([
+      // The bear pays out most of what it has: read as shares, 33% looked the safest.
+      { ...year(), coverPerShare: { bull: 0.46, base: 0.41, bear: 0.33 }, paidOutPercentOfCover: { bull: 70, base: 76, bear: 88 } },
+      { ...year(), coverPerShare: { bull: 0.16, base: 0, bear: -0.1 }, paidOutPercentOfCover: { bull: 200, base: null, bear: null } },
+      year(),
+    ]);
   });
 });
 

@@ -46,9 +46,9 @@ describe("computeReliability", () => {
   it("counts the gates that redo a sum, and no other", () => {
     const failing = (code: GateCode) => computeReliability(input({ failedGates: [code] })).reasons;
     for (const code of ARITHMETIC_GATES) expect(failing(code)).toEqual(["gate_failed"]);
-    for (const code of ["cross_check", "fixed_inputs", "multiple_vs_market", "sections_present"] as GateCode[]) expect(failing(code)).toEqual([]);
+    for (const code of ["cross_check", "fixed_inputs", "multiple_vs_market", "sections_present", "method_by_profile", "implied_return"] as GateCode[]) expect(failing(code)).toEqual([]);
     expect([...ARITHMETIC_GATES].sort()).toEqual(
-      ["basis_same", "cost_of_capital", "cross_check_basis", "dcf_recompute", "lever_basis", "probabilities", "scenario_order", "sensitivity_center", "units_match"]
+      ["basis_same", "cost_of_capital", "cross_check_basis", "dcf_recompute", "dividend_payable", "lever_basis", "probabilities", "scenario_order", "sensitivity_center", "units_match"]
     );
   });
 
@@ -85,6 +85,9 @@ describe("computeReliability", () => {
   it("tells methods apart by family, not by wording", () => {
     const named = (...methods: string[]) => computeReliability(input({ samples: samplesAt(99, 100, 101).map((s, i) => ({ ...s, method: methods[i] })) })).reasons;
     expect(named("EV/EBITDA", "EV/EBITDA (peers)", "ev/ebitda")).toEqual([]);
+    // The rule of a holding offers either name for the sum of what it owns.
+    expect(named("NAV", "SOTP", "NAV")).toEqual([]);
+    expect(named("NAV", "P/B")).toEqual(["methods_differ"]);
     expect(named("P/E", "P/B", "P/E")).toEqual(["methods_differ"]);
     // Outside the known families the name itself decides.
     expect(named("Liquidation", "liquidation ", "Liquidation")).toEqual([]);

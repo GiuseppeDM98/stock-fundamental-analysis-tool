@@ -1,6 +1,6 @@
 // Client-side fetch helpers for the financial dataset routes (/api/datasets, /api/ai/research). Thin wrappers
 // that keep components clean (mirrors lib/grounding-client.ts).
-import type { GroundingPayload } from "@/types/grounding";
+import type { GroundingPayload, ValuationProfile } from "@/types/grounding";
 import type { MergedDatasetResponse, ResearchPart, ResearchResponse, StoredDataset } from "@/types/dataset";
 import type { AiSettings } from "@/types/ai-settings";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
@@ -36,6 +36,16 @@ export async function fetchDataset(id: string): Promise<StoredDataset> {
   const res = await fetch(`/api/datasets/${encodeURIComponent(id)}`);
   if (!res.ok) throw await errorOf(res, "Dataset not found.");
   return res.json();
+}
+
+/** Writes the profile the user chose on a stored dataset. */
+export async function setDatasetProfile(id: string, profile: ValuationProfile): Promise<void> {
+  const res = await fetch(`/api/datasets/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ profile }),
+  });
+  if (!res.ok) throw await errorOf(res, "Could not save the profile.");
 }
 
 /** One answer of the web research: the part that ran, the part to ask next (null once the run

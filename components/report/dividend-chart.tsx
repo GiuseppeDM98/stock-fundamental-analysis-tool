@@ -67,9 +67,12 @@ type Props = {
   path: DividendPathYear[] | null;
   extract: GroundedFinancials | null;
   currency: string;
+  // The projected path is written in a table of its own beside the chart: the chart's hidden
+  // table then keeps the reported years alone, or a screen reader hears the path twice.
+  hasPathTable?: boolean;
 };
 
-export function DividendChart({ stats, path, extract, currency }: Props) {
+export function DividendChart({ stats, path, extract, currency, hasPathTable = false }: Props) {
   const { t, locale } = useLanguage();
   const data = buildDividendChartData(stats, path, extract);
   if (data.length === 0) return null;
@@ -84,6 +87,8 @@ export function DividendChart({ stats, path, extract, currency }: Props) {
   const top = Math.max(...data.flatMap((p) => [p.dps ?? 0, p.bull ?? 0, p.base ?? 0, p.bear ?? 0]));
   const hasPath = data.some((p) => p.base != null);
   const hasHistory = data.some((p) => p.dps != null);
+  const tableScenarios = hasPathTable ? [] : SCENARIOS;
+  const tableRows = hasPathTable ? data.filter((p) => p.dps != null) : data;
 
   return (
     <figure className="space-y-2">
@@ -123,33 +128,35 @@ export function DividendChart({ stats, path, extract, currency }: Props) {
         </ResponsiveContainer>
       </div>
 
-      <table className="sr-only">
-        <caption>{t("dividendChartAria")}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{t("dividendChartYear")}</th>
-            <th scope="col">
-              {t("dividendChartReported")} ({currency})
-            </th>
-            {SCENARIOS.map(({ key }) => (
-              <th key={key} scope="col">
-                {scenarioLabel(key)}
+      {tableRows.length > 0 && (
+        <table className="sr-only">
+          <caption>{hasPathTable ? t("dividendChartReported") : t("dividendChartAria")}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{t("dividendChartYear")}</th>
+              <th scope="col">
+                {t("dividendChartReported")} ({currency})
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.map((p) => (
-            <tr key={p.fiscalYear}>
-              <th scope="row">{p.fiscalYear}</th>
-              <td>{format(p.dps)}</td>
-              {SCENARIOS.map(({ key }) => (
-                <td key={key}>{formatPath(p[key])}</td>
+              {tableScenarios.map(({ key }) => (
+                <th key={key} scope="col">
+                  {scenarioLabel(key)}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {tableRows.map((p) => (
+              <tr key={p.fiscalYear}>
+                <th scope="row">{p.fiscalYear}</th>
+                <td>{format(p.dps)}</td>
+                {tableScenarios.map(({ key }) => (
+                  <td key={key}>{formatPath(p[key])}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
 
       {/* The legend: identity is never colour alone (a swatch or a dash sample beside each
           name). Hidden from screen readers, which read the same names in the table. */}

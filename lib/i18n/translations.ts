@@ -604,6 +604,15 @@ export type Translations = {
   datasetEditPasteBtn: string;
   datasetOriginWeb: string;
   datasetOriginMerged: string;
+  datasetProfileLabel: string;
+  profileOperating: string;
+  profileFinancial: string;
+  profileRegulated: string;
+  profileHolding: string;
+  datasetProfileUserChosen: string;
+  datasetProfileConfirm: string;
+  datasetProfileConfirmBtn: string;
+  datasetProfileError: string;
   datasetResearchError: string;
   datasetRetryResearch: string;
   datasetUnverifiedSources: string;
@@ -641,6 +650,9 @@ export type Translations = {
   groundingGateFixedInputs: string;
   groundingGateLeverBasis: string;
   groundingGateDcfRecompute: string;
+  groundingGateMethodByProfile: string;
+  groundingGateImpliedReturn: string;
+  groundingGateDividendPayable: string;
   groundingGateSectionsPresent: string;
   valuationChecksTitle: string;
   valuationChecksGatesSubtitle: string;
@@ -748,6 +760,7 @@ export type Translations = {
   dividendCagr3y: string;
   dividendCagr5y: string;
   dividendPayout: string;
+  dividendPayoutCumulative: string;
   dividendCoverage: string;
   dividendCoverageUnavailable: string;
   dividendTrailing: string;
@@ -760,6 +773,10 @@ export type Translations = {
   dividendYieldOnCostTrailing: string;
   dividendYieldCurrencyMismatch: string;
   dividendYocCurrencyMismatch: string;
+  impliedReturnLine: string;
+  dividendPathTableTitle: string;
+  dividendCoverEps: string;
+  dividendCoverFcf: string;
   dividendNonPayer: string;
   dividendChartAria: string;
   dividendChartReported: string;
@@ -947,7 +964,7 @@ const en: Translations = {
   analyzingState: "Analyzing…",
   signInToAnalyze: "to generate AI analyses and save your reports.",
   deepValueTitle: "Deep Value Analysis",
-  deepValueDesc: "Claude picks the valuation method on the dataset above, searching the web only for what is newer",
+  deepValueDesc: "Claude values the dataset above by the methods the company's profile sets, searching the web only for what is newer",
   deepAnalysisBtn: "Deep Analysis (AI)",
   deepValueCut: "The run was cut before the end.",
   deepValueRetry: "Retry",
@@ -1356,6 +1373,15 @@ const en: Translations = {
   datasetEditPasteBtn: "Edit the pasted data",
   datasetOriginWeb: "web",
   datasetOriginMerged: "web + paste",
+  datasetProfileLabel: "Profile",
+  profileOperating: "Operating company",
+  profileFinancial: "Bank or insurer",
+  profileRegulated: "Regulated",
+  profileHolding: "Holding",
+  datasetProfileUserChosen: "chosen by you",
+  datasetProfileConfirm: "Not decided: confirm the profile before running.",
+  datasetProfileConfirmBtn: "Confirm",
+  datasetProfileError: "The profile could not be saved. Try again.",
   datasetResearchError: "Research failed",
   datasetRetryResearch: "Retry the research",
   datasetUnverifiedSources: "Sources not opened during research",
@@ -1393,6 +1419,9 @@ const en: Translations = {
   groundingGateFixedInputs: "Inputs match the web update",
   groundingGateLeverBasis: "Multiple traced to its origin",
   groundingGateDcfRecompute: "DCF redone from its flows",
+  groundingGateMethodByProfile: "Methods set by the company's profile",
+  groundingGateImpliedReturn: "Implied return agrees with the valuation",
+  groundingGateDividendPayable: "Each scenario can pay its dividend",
   groundingGateSectionsPresent: "All 10 report sections present",
   valuationChecksTitle: "Deterministic checks",
   valuationChecksGatesSubtitle: "Gates",
@@ -1420,7 +1449,7 @@ const en: Translations = {
   reliabilityBadge: "{level} reliability",
   reliabilityNoReasons: "no warning sign",
   reliabilityReasonSamplesSpread: "the valuations are far apart",
-  reliabilityReasonMethodsDiffer: "the valuations chose different methods",
+  reliabilityReasonMethodsDiffer: "the valuations used different methods",
   reliabilityReasonCrossCheckFar: "the cross-check is far from the base",
   reliabilityReasonLensOutside: "a lens is outside the valuations' range",
   reliabilityReasonGateFailed: "an arithmetic check failed",
@@ -1496,6 +1525,7 @@ const en: Translations = {
   dividendCagr3y: "3-yr DPS CAGR",
   dividendCagr5y: "5-yr DPS CAGR",
   dividendPayout: "Payout (EPS)",
+  dividendPayoutCumulative: "Cumulative payout ({years}y)",
   dividendCoverage: "FCF coverage",
   dividendCoverageUnavailable: "unavailable",
   dividendTrailing: "trailing",
@@ -1508,6 +1538,10 @@ const en: Translations = {
   dividendYieldOnCostTrailing: "Trailing yield on cost",
   dividendYieldCurrencyMismatch: "Yield not shown: quote and dividend currencies differ",
   dividendYocCurrencyMismatch: "Yield on cost not shown: position and dividend currencies differ",
+  impliedReturnLine: "Implied return {implied}% (yield {yield}% + long-term growth {growth}%) · cost of equity {ke}%",
+  dividendPathTableTitle: "Projected dividend per share and, below it, what pays it",
+  dividendCoverEps: "EPS {value}",
+  dividendCoverFcf: "FCF {value}",
   dividendNonPayer: "No dividend",
   dividendChartAria: "Dividend per share, history and projected path",
   dividendChartReported: "Reported DPS",
@@ -1695,7 +1729,7 @@ const it: Translations = {
   analyzingState: "Analisi…",
   signInToAnalyze: "per generare analisi AI e salvare i report.",
   deepValueTitle: "Analisi Deep Value",
-  deepValueDesc: "Claude sceglie il metodo di valutazione sul dataset qui sopra e cerca sul web solo ciò che è più recente",
+  deepValueDesc: "Claude valuta il dataset qui sopra con i metodi fissati dal profilo della società e cerca sul web solo ciò che è più recente",
   deepAnalysisBtn: "Analisi Profonda (AI)",
   deepValueCut: "La corsa si è interrotta prima della fine.",
   deepValueRetry: "Riprova",
@@ -2105,6 +2139,15 @@ const it: Translations = {
   datasetEditPasteBtn: "Modifica il paste",
   datasetOriginWeb: "web",
   datasetOriginMerged: "web + paste",
+  datasetProfileLabel: "Profilo",
+  profileOperating: "Società operativa",
+  profileFinancial: "Banca o assicurazione",
+  profileRegulated: "Regolata",
+  profileHolding: "Holding",
+  datasetProfileUserChosen: "scelto da te",
+  datasetProfileConfirm: "Non deciso: conferma il profilo prima di lanciare.",
+  datasetProfileConfirmBtn: "Conferma",
+  datasetProfileError: "Il profilo non è stato salvato. Riprova.",
   datasetResearchError: "Ricerca fallita",
   datasetRetryResearch: "Riprova la ricerca",
   datasetUnverifiedSources: "Fonti non aperte durante la ricerca",
@@ -2142,6 +2185,9 @@ const it: Translations = {
   groundingGateFixedInputs: "Dati fissati dall'aggiornamento web rispettati",
   groundingGateLeverBasis: "Origine del multiplo verificata",
   groundingGateDcfRecompute: "DCF rifatto dai suoi flussi",
+  groundingGateMethodByProfile: "Metodi fissati dal profilo della società",
+  groundingGateImpliedReturn: "Rendimento implicito coerente con la valutazione",
+  groundingGateDividendPayable: "Ogni scenario può pagare il suo dividendo",
   groundingGateSectionsPresent: "Tutte le 10 sezioni del report presenti",
   valuationChecksTitle: "Verifiche deterministiche",
   valuationChecksGatesSubtitle: "Gate",
@@ -2169,7 +2215,7 @@ const it: Translations = {
   reliabilityBadge: "affidabilità {level}",
   reliabilityNoReasons: "nessun segnale d'allarme",
   reliabilityReasonSamplesSpread: "le valutazioni sono lontane fra loro",
-  reliabilityReasonMethodsDiffer: "le valutazioni hanno scelto metodi diversi",
+  reliabilityReasonMethodsDiffer: "le valutazioni hanno usato metodi diversi",
   reliabilityReasonCrossCheckFar: "il metodo di controllo è lontano dalla base",
   reliabilityReasonLensOutside: "una lente è fuori dall'intervallo delle valutazioni",
   reliabilityReasonGateFailed: "un controllo di conto è fallito",
@@ -2245,6 +2291,7 @@ const it: Translations = {
   dividendCagr3y: "CAGR DPS 3 anni",
   dividendCagr5y: "CAGR DPS 5 anni",
   dividendPayout: "Payout (su EPS)",
+  dividendPayoutCumulative: "Payout cumulato ({years}a)",
   dividendCoverage: "Copertura FCF",
   dividendCoverageUnavailable: "non disponibile",
   dividendTrailing: "storico",
@@ -2257,6 +2304,10 @@ const it: Translations = {
   dividendYieldOnCostTrailing: "Yield storico sul prezzo di carico",
   dividendYieldCurrencyMismatch: "Yield non mostrato: valuta della quotazione e del dividendo diverse",
   dividendYocCurrencyMismatch: "Yield sul carico non mostrato: valuta della posizione e del dividendo diverse",
+  impliedReturnLine: "Rendimento implicito {implied}\u00a0% (rendimento {yield}\u00a0% + crescita di lungo periodo {growth}\u00a0%) · costo del capitale proprio {ke}\u00a0%",
+  dividendPathTableTitle: "Dividendo per azione previsto e, sotto, ciò che lo paga",
+  dividendCoverEps: "EPS {value}",
+  dividendCoverFcf: "FCF {value}",
   dividendNonPayer: "Nessun dividendo",
   dividendChartAria: "Dividendo per azione, storico e sentiero previsto",
   dividendChartReported: "DPS riportato",

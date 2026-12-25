@@ -2,6 +2,7 @@
 // reports carry it at the top instead), either live (deep-value-panel), from the sanitized
 // Analysis.resultJson column, or reconstructed from a saved Analysis.reportMd.
 
+import type { ValuationProfile } from "@/types/grounding";
 import type { GateCode } from "@/lib/grounding/gate-codes";
 import type { MarginOfSafety, ValuationJudgments } from "@/lib/report/margin-of-safety";
 import type { ValuationSample } from "@/lib/report/valuation-samples";
@@ -91,13 +92,23 @@ export type Sensitivity = {
   intrinsicPerShare: [[number, number, number], [number, number, number], [number, number, number]];
 };
 
-export type DividendPathYear = { year: number; bull: number; base: number; bear: number };
+export type DividendPathYear = {
+  year: number;
+  bull: number;
+  base: number;
+  bear: number;
+  /** What pays each scenario's dividend: its earnings (or free cash flow, `coverKind`) per
+   *  share, below zero for a scenario in loss. Absent on a report saved before 2026-12-25. */
+  cover?: { bull: number; base: number; bear: number };
+};
 
 /** The model's dividend outlook. null when the company pays no dividend. */
 export type DividendPath = {
   policy: string; // one sentence: stated payout policy, or "none stated"
   lastDps: number; // total ORDINARY DPS of the latest COMPLETE fiscal year (interim + final, specials excluded)
   path: [DividendPathYear, DividendPathYear, DividendPathYear]; // next 3 fiscal years, annual totals on the same basis; year = the fiscal year's END year
+  longTermGrowth?: number; // percentage points: the dividend's growth after the third year
+  coverKind?: "eps" | "fcf"; // what every `cover` of the path is
 };
 
 /** The scale of every monetary figure inside the bridges (shares on the same scale). */
@@ -147,8 +158,9 @@ export type DcfDeclaration = {
 
 /** What the server recorded of the run that fixed the numbers (2026-12-25): every valid
  *  valuation it weighed, sorted by base intrinsic value (the result is the median one), and
- *  the gates the chosen one failed at the price of the run. */
-export type RunFacts = { samples: ValuationSample[]; failedGates: GateCode[] };
+ *  the gates the chosen one failed at the price of the run. `profile` is the one the methods were
+ *  set by: the dataset's can be corrected later, and this analysis is still judged by its own. */
+export type RunFacts = { samples: ValuationSample[]; failedGates: GateCode[]; profile?: ValuationProfile };
 
 export type DeepValueResult = {
   method: string;

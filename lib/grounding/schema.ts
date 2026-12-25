@@ -10,6 +10,8 @@ import {
   GROUNDING_MAX_BLOCK_CHARS,
   GROUNDING_MAX_BLOCKS,
   GROUNDING_MAX_TOTAL_CHARS,
+  PROFILE_SOURCES,
+  VALUATION_PROFILES,
 } from "@/types/grounding";
 
 // Re-exported so server code that already imports the schema can take the caps from the
@@ -36,11 +38,26 @@ const rowSourcesSchema = z.object({
   mixed: z.object({ income: z.boolean(), balance: z.boolean(), cashFlow: z.boolean() }),
 });
 
+/** The longest reason of a classification a dataset keeps. */
+export const PROFILE_REASON_MAX_CHARS = 200;
+
+/** The three fields as a client sends them back (the retry of a pasted block). */
+export const profileFieldsSchema = z.object({
+  profile: z.enum(VALUATION_PROFILES),
+  profileSource: z.enum(PROFILE_SOURCES),
+  profileReason: z.string().max(PROFILE_REASON_MAX_CHARS).nullable(),
+});
+
 export const groundingMetaSchema = z.object({
   reportingCurrency: z.string().nullable(),
   units: z.enum(["billions", "millions", "thousands", "units"]).nullable(),
   latestPeriodLabel: z.string().nullable(),
   fiscalYearEnd: z.string().nullable(),
+  // Added 2026-12-25: a dataset saved before reads as an operating company nobody classified,
+  // and the preview asks the user to confirm it.
+  profile: profileFieldsSchema.shape.profile.default("operating"),
+  profileSource: profileFieldsSchema.shape.profileSource.default("default"),
+  profileReason: profileFieldsSchema.shape.profileReason.default(null),
 });
 
 // The provenance defaults below make an extract saved before rows carried sources parse with

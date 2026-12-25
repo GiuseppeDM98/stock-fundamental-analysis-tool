@@ -30,7 +30,8 @@ describe("parseStoredDataset", () => {
   it("reads a valid row into a StoredDataset", () => {
     expect(parseStoredDataset(row())).toEqual({
       id: "ds1",
-      dataset: DATASET,
+      // A row saved before profiles reads as undecided.
+      dataset: { ...DATASET, meta: { ...DATASET.meta, profile: "operating", profileSource: "default", profileReason: null } },
       blocks: BLOCKS,
       warnings: WARNINGS,
       research: null,
