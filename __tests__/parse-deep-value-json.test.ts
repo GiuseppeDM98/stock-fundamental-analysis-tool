@@ -417,10 +417,12 @@ describe("the facts of the run, written by the server beside the valuation", () 
     const dividends = (path: object[]) => JSON.parse(resultJsonForPrompt(JSON.stringify({ method: "EV/EBITDA", dividends: { coverKind: "fcf", path } }))).dividends.path;
     expect(dividends([year({ bull: 0.46, base: 0.41, bear: 0.33 }), year({ bull: 0.16, base: 0, bear: -0.1 }), year()])).toEqual([
       // The bear pays out most of what it has: read as shares, 33% looked the safest.
-      { ...year(), coverPerShare: { bull: 0.46, base: 0.41, bear: 0.33 }, paidOutPercentOfCover: { bull: 70, base: 76, bear: 88 } },
+      { ...year(), coverPerShare: { bull: 0.46, base: 0.41, bear: 0.33 }, paidOutPercentOfCover: { bull: 69.57, base: 75.61, bear: 87.88 } },
       { ...year(), coverPerShare: { bull: 0.16, base: 0, bear: -0.1 }, paidOutPercentOfCover: { bull: 200, base: null, bear: null } },
       year(),
     ]);
+    // Over the check's 1%, and said so: rounded to 101 it read as payable.
+    expect(dividends([{ year: 2027, bull: 0.507, base: 1, bear: 0.507, cover: { bull: 0.5, base: 0.99, bear: 0.5 } }])[0].paidOutPercentOfCover).toMatchObject({ bull: 101.4, base: 101.01 });
   });
 });
 

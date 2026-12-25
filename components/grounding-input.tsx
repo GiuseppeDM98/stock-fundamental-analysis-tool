@@ -339,8 +339,13 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
     setExtractError(null);
     try {
       const result = await extractGrounding(ticker, sent, sent.map((b) => b.id), { profile: chosen });
+      // Another ticker by now: the page's confirmed dataset is no longer this editor's to withdraw.
+      if (!mountedRef.current) return;
       setFailedBlockIds(new Set(result.failedBlockIds));
       showResult(result, sent);
+      // The dataset confirmed before is another extraction, and can carry another profile: left
+      // to the run, it would value the company by methods the preview no longer shows.
+      invalidateConfirmed();
       setExtractStatus("idle");
     } catch (err) {
       setExtractError(err instanceof Error ? err.message : "Extraction failed.");
@@ -363,6 +368,7 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
         priorResults: Object.values(blockResults).filter((r) => blockOrder.includes(r.blockId)),
         profile: extractResult ? profileOf(extractResult.extract) : undefined,
       });
+      if (!mountedRef.current) return;
       setFailedBlockIds(new Set([...[...failedBlockIds].filter((id) => !sentIds.has(id) && blockOrder.includes(id)), ...result.failedBlockIds]));
       // The route reports only this request's failures. A block that failed before and was
       // not sent again keeps its warning from here, or a retry that fixed one of two failed

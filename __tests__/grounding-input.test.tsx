@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { GroundingInput } from "@/components/grounding-input";
 import type { GroundingExtractResponse } from "@/lib/grounding-client";
@@ -223,6 +223,46 @@ describe("GroundingInput — the company's valuation profile", () => {
     fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
     await waitFor(() => expect(extractMock).toHaveBeenCalledTimes(4));
     expect(extractMock.mock.calls[3][3].profile).toEqual(CHOSEN);
+  });
+
+  it("withdraws the confirmed dataset when the same paste is extracted again", async () => {
+    createDatasetMock.mockResolvedValue({ id: "ds1" });
+    const onInvalidate = vi.fn();
+    const props = { ticker: TICKER, onConfirm: vi.fn(), onInvalidate };
+    const { rerender } = render(createElement(GroundingInput, { ...props, valueId: null }));
+    extractMock.mockResolvedValue(decided());
+    fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Analyze with this data →" }));
+    await waitFor(() => expect(props.onConfirm).toHaveBeenCalledTimes(1));
+    rerender(createElement(GroundingInput, { ...props, valueId: "ds1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(onInvalidate).not.toHaveBeenCalled();
+    // The classifier can answer otherwise this time: the row the run holds is the first one.
+    fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
+    await waitFor(() => expect(onInvalidate).toHaveBeenCalledTimes(1));
+  });
+
+  it("leaves the page alone when the extraction answers after the editor is gone", async () => {
+    createDatasetMock.mockResolvedValue({ id: "ds1" });
+    const onInvalidate = vi.fn();
+    const props = { ticker: TICKER, onConfirm: vi.fn(), onInvalidate };
+    for (const again of ["Prepare data", /Retry this block #2/]) {
+      const { rerender, unmount } = render(createElement(GroundingInput, { ...props, valueId: null }));
+      extractMock.mockResolvedValueOnce(decided(["b2"]));
+      fireEvent.click(screen.getByRole("button", { name: "Prepare data" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Analyze with this data →" }));
+      await waitFor(() => expect(props.onConfirm).toHaveBeenCalled());
+      rerender(createElement(GroundingInput, { ...props, valueId: "ds1" }));
+      if (again === "Prepare data") fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      let answer!: (value: ReturnType<typeof decided>) => void;
+      extractMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      fireEvent.click(screen.getByRole("button", { name: again }));
+      // The user has moved to another ticker, whose dataset the page now holds.
+      unmount();
+      await act(async () => answer(decided()));
+      expect(onInvalidate).not.toHaveBeenCalled();
+      props.onConfirm.mockClear();
+    }
   });
 
   it("on the dataset the run holds, withdraws it until the stored row has the choice", async () => {

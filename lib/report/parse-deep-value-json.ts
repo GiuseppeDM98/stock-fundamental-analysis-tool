@@ -549,7 +549,7 @@ function describeCover(year: unknown): unknown {
   const paidOut = (scenario: "bull" | "base" | "bear") => {
     const dps = year[scenario];
     const amount = cover[scenario];
-    return typeof dps === "number" && typeof amount === "number" && amount > 0 ? Math.round((dps / amount) * 100) : null;
+    return typeof dps === "number" && typeof amount === "number" && amount > 0 ? Math.round((dps / amount) * 10_000) / 100 : null;
   };
   return { ...rest, coverPerShare: cover, paidOutPercentOfCover: { bull: paidOut("bull"), base: paidOut("base"), bear: paidOut("bear") } };
 }

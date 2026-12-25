@@ -77,7 +77,7 @@ describe("method_by_profile", () => {
   });
 
   it("takes the web update's shares where the dataset has none", () => {
-    const bare = makeExtract({ financials: [makeFinancialsRow({ fiscalYear: 2025, dividendsPerShare: 0.3, netIncome: 100 })] });
+    const bare = makeExtract({ meta: makeMeta({ units: "millions" }), financials: [makeFinancialsRow({ fiscalYear: 2025, dividendsPerShare: 0.3, netIncome: 100 })] });
     const facts: UpdateFacts = { riskFree: null, beta: null, netDebt: null, sharesOutstanding: { value: 500, asOf: null, source: null } };
     expect(methods("EV/EBITDA", "DDM", { extract: bare }).detail).toContain("payout not computable");
     expect(methods("EV/EBITDA", "DDM", { extract: bare, facts })).toMatchObject({ status: "pass", detail: expect.stringContaining("payout 150% on 1 of the last 3 years") });

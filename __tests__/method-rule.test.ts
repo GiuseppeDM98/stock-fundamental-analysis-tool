@@ -6,7 +6,7 @@ import { makeExtract, makeFinancialsRow, makeMeta } from "./grounding-test-helpe
 
 // Invented, round figures.
 type Row = Partial<Omit<FiscalYearFinancials, "fiscalYear">>;
-const dataset = (...rows: Row[]) => makeExtract({ financials: rows.map((row, i) => makeFinancialsRow({ fiscalYear: 2026 - rows.length + i, ...row })) });
+const dataset = (...rows: Row[]) => makeExtract({ meta: makeMeta({ units: "millions" }), financials: rows.map((row, i) => makeFinancialsRow({ fiscalYear: 2026 - rows.length + i, ...row })) });
 /** Three years that each pay out this share of an EPS of 1. */
 const paying = (ratio: number) => dataset(...[1, 2, 3].map(() => ({ dividendsPerShare: ratio, eps: 1 })));
 
@@ -40,6 +40,19 @@ describe("payoutRatio", () => {
     expect(payoutRatio(dataset(row))).toBeNull();
     expect(payoutRatio(dataset(row), 500)).toEqual({ ratio: 1.5, years: 1 });
     expect(payoutRatio(dataset({ ...row, sharesDiluted: 100 }), 500)).toEqual({ ratio: 0.3, years: 1 });
+  });
+
+  it("counts three fiscal years back from the last one, not three rows", () => {
+    const year = (fiscalYear: number, dividendsPerShare: number) => makeFinancialsRow({ fiscalYear, dividendsPerShare, eps: 1 });
+    // 0.65 over 2; with the row of 2019 in it, 1.55 over 3 would ask for the DDM.
+    expect(payoutRatio(makeExtract({ financials: [year(2019, 0.9), year(2024, 0.3), year(2025, 0.35)] }))).toEqual({ ratio: 0.325, years: 2 });
+  });
+
+  it("never divides by the web update's shares on a dataset that does not say its unit", () => {
+    const row = makeFinancialsRow({ fiscalYear: 2025, dividendsPerShare: 0.27, netIncome: 900 });
+    expect(payoutRatio(makeExtract({ financials: [row] }), 541_744_385)).toBeNull();
+    // The row's own count is in the row's own unit.
+    expect(payoutRatio(makeExtract({ financials: [{ ...row, sharesDiluted: 1000 }] }), 541_744_385)).toEqual({ ratio: 0.3, years: 1 });
   });
 
   it("never reads a year in loss on its cash flow, however it is written", () => {

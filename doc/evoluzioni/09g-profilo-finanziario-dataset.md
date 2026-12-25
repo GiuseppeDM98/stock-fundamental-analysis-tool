@@ -170,7 +170,7 @@ I lettori delle azioni di oggi (T-116), ognuno con `sharesToday`:
 
 | Lettore | Oggi | Dopo |
 |---|---|---|
-| `payoutRatio` (`method-rule.ts`) | `f.sharesDiluted \|\| sharesFallback` (zero azioni vale «mancano») | `f.sharesOutstanding \|\| f.sharesDiluted \|\| sharesFallback` |
+| `payoutRatio` (`method-rule.ts`) | `f.sharesDiluted \|\| fallback` (zero azioni vale «mancano»; `fallback` è `sharesFallback` solo se il dataset dice la sua unità) | `f.sharesOutstanding \|\| f.sharesDiluted \|\| fallback` |
 | `dividendCoverageRatio` (`postcheck.ts:699-701`), usato dal gate e, esercizio per esercizio, da `lib/dividends/projection.ts:61` (la card dei dividendi) | `latest.sharesDiluted` | `sharesToday(latest)` |
 | `netdebt_trajectory` (`postcheck.ts:462-465`) | `latestFy.sharesDiluted` | `sharesToday(latestFy)` |
 | ancoraggi (`lib/grounding/anchors.ts:169-172`, `269-277`, `329-362`) | `latestFy.sharesDiluted` | `sharesToday(latestFy)` |

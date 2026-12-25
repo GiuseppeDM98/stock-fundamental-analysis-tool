@@ -27,8 +27,9 @@ export function datasetProfile(extract: GroundedFinancials | null): ValuationPro
 export type Payout = { ratio: number; years: number };
 
 /**
- * Dividends over earnings, each summed on the years among the last three rows that allow the
- * comparison: an average of the yearly ratios let one year of nearly no earnings decide the
+ * Dividends over earnings, each summed on the years among the last three fiscal years that
+ * allow the comparison (counted back from the last reported one, a missing year never
+ * replaced by an older one): an average of the yearly ratios let one year of nearly no earnings decide the
  * method (30%, 30% and 1,500% averaged 520%, when the company had paid out 45% of what it
  * earned; owner, 2026-12-25). Per share, so that years written differently add up: a year's
  * earnings are its EPS; without one, net income over the shares; with neither in the dataset,
@@ -37,15 +38,17 @@ export type Payout = { ratio: number; years: number };
  * `years` says how many were used.
  * @param dataset its rows ascending by fiscal year.
  * @param sharesFallback the web update's share count, in the dataset's own share unit: used
- *   for a row that has none.
+ *   for a row that has none, and never on a dataset that does not say its unit.
  * @returns null when no year allows it; ratio 0 for a company that paid nothing.
  */
 export function payoutRatio(dataset: GroundedFinancials, sharesFallback: number | null = null): Payout | null {
   let [paid, earned, years] = [0, 0, 0];
-  for (const f of dataset.financials.slice(-PAYOUT_YEARS)) {
+  const fallback = dataset.meta.units ? sharesFallback : null;
+  const lastYear = dataset.financials.at(-1)?.fiscalYear ?? 0;
+  for (const f of dataset.financials.filter((row) => row.fiscalYear > lastYear - PAYOUT_YEARS)) {
     const dps = f.dividendsPerShare;
     if (dps == null || dps < 0) continue;
-    const shares = f.sharesDiluted || sharesFallback;
+    const shares = f.sharesDiluted || fallback;
     const total = f.netIncome ?? f.freeCashFlow;
     const perShare = f.eps ?? (shares && total != null ? total / shares : null);
     // A year in loss is left out with its dividend, never read on its cash flow, which would
