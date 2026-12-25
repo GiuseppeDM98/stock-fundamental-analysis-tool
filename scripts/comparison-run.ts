@@ -266,7 +266,7 @@ export async function exportAnalysis(analysisId: string, outFile: string, url: s
   }
 }
 
-type ExportedRun = { derived: { price: number; result: AnalystResult } };
+type ExportedRun = { dataset?: { units?: string | null } | null; derived: { price: number; result: AnalystResult } };
 export type MarginOfRun = { run: number; margin: MarginOfSafety; verdictAt25: Verdict; verdict: Verdict };
 
 /** The margin the rule gives each exported run of a folder, by ticker, and the verdict at that
@@ -294,11 +294,13 @@ export function marginsOfFolder(folder: string): Record<string, MarginOfRun[]> {
       const rows = runs.map(({ run, exported }, i): MarginOfRun => {
         const { price, result } = exported.derived;
         const { bear, base, bull } = samples[i];
+        // The dataset's scale before the model's, as the server reads the size.
+        const units = (exported.dataset?.units ?? result.units) as keyof typeof UNIT_SCALE | undefined;
         const margin = computeMarginOfSafety({
           intrinsic: { bear, base, bull },
           crossCheckIntrinsic: result.crossCheck?.intrinsicPerShare ?? null,
           samples,
-          marketCap: result.units ? price * result.base.bridge!.shares * UNIT_SCALE[result.units] : null,
+          marketCap: units ? price * result.base.bridge!.shares * UNIT_SCALE[units] : null,
           judgments: null,
         });
         const verdictAt = (percent: number) => getVerdict(price, withoutFloatNoise(base * (1 - percent / 100)), base);

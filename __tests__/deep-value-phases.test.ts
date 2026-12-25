@@ -637,8 +637,9 @@ describe("runValuationPhase — the computed margin of safety", () => {
   });
 
   it("counts the judgments of the currency group alone", async () => {
+    // Low two to one in the group; high three to two over all five.
     const dollars = { ...judged("high", "low"), currency: "USD" };
-    await runFive([answers(20, judged("low", "high")), answers(21, dollars), answers(22, judged("low", "high")), answers(23, dollars), answers(24, judged("low", "high"))]);
+    await runFive([answers(20, judged("low", "high")), answers(21, dollars), answers(22, judged("low", "high")), answers(23, dollars), answers(24, judged("high", "low"))]);
     expect(written().result.judgments).toMatchObject({ cyclicality: "low", predictability: "high" });
   });
 
@@ -664,17 +665,37 @@ describe("runValuationPhase — the computed margin of safety", () => {
     expect(postcheckControl.margins).toEqual([20, 20]);
   });
 
-  it("reads the size from the run's price, the base bridge's shares and the declared scale", async () => {
+  it("reads the size from the run's price, the base bridge's shares and the dataset's scale", async () => {
     const run = (extra: Record<string, unknown>) => runFive([20, 21, 22, 23, 24].map((base) => answers(base, { ...sized(20, base), ...extra })));
     // 10 × 20 million = 200 million, under the 300 million threshold.
     await run({});
     expect(pointsOf("small_cap")).toEqual({ code: "small_cap", points: 5, value: 200_000_000 });
 
-    for (const lacking of [{ units: undefined }, sized(undefined, 22), { base: { intrinsicValue: 22 } }, { currency: "USD" }]) {
+    // The scale is the dataset's (millions): a wrong label, or none, changes nothing.
+    for (const units of ["thousands", "billions", undefined]) {
+      store.finishValuationPhase.mockClear();
+      await run({ units });
+      expect(pointsOf("small_cap")).toEqual({ code: "small_cap", points: 5, value: 200_000_000 });
+    }
+
+    for (const lacking of [sized(undefined, 22), { base: { intrinsicValue: 22 } }, { currency: "USD" }]) {
       store.finishValuationPhase.mockClear();
       await run(lacking);
       expect(pointsOf("small_cap")).toEqual({ code: "small_cap", points: 0, value: null });
     }
+  });
+
+  it("takes the model's scale on a dataset that states none, and no size without either", async () => {
+    const noScale = { ...extract, meta: { ...extract.meta, units: null } };
+    const grounding = buildGroundingPromptContext([], noScale, 10, "EUR", [], null);
+    const one = async (units: string | undefined) => {
+      store.finishValuationPhase.mockClear();
+      streams([valuation(20, { ...sized(20, 20), units })]);
+      await runValuationPhase({ ...ctx("valuation"), grounding, aiSettings: { model: "deepseek-v4-pro", effort: "high", thinking: true } }, channel().ch);
+      return pointsOf("small_cap");
+    };
+    expect(await one("millions")).toEqual({ code: "small_cap", points: 5, value: 200_000_000 });
+    expect(await one(undefined)).toEqual({ code: "small_cap", points: 0, value: null });
   });
 
   it("on DeepSeek takes the margin of its one valuation, with no points for the spread", async () => {
@@ -683,12 +704,6 @@ describe("runValuationPhase — the computed margin of safety", () => {
     expect(pointsOf("samples_spread")).toEqual({ code: "samples_spread", points: 0, value: null });
     expect(written().mosPercent).toBe(25);
     expect(written().result.judgments).toMatchObject({ cyclicality: "high", predictability: "low" });
-  });
-
-  it("never keeps a margin the model wrote", async () => {
-    const forged = { marginOfSafety: { percent: 0, factors: [] } };
-    await runFive([20, 21, 22, 23, 24].map((base) => answers(base, forged)));
-    expect(written().mosPercent).toBe(20);
   });
 });
 

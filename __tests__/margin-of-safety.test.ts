@@ -59,6 +59,11 @@ describe("computeMarginOfSafety", () => {
     expect(percentOf({ judgments: judged("medium", "low") })).toBe(20);
   });
 
+  it("measures the width of scenarios written out of order as of the same three in order", () => {
+    expect(factorOf({ intrinsic: { bear: 130, base: 100, bull: 60 } }, "scenario_width")).toEqual({ code: "scenario_width", points: 5, value: 0.7 });
+    expect(factorOf({ intrinsic: { bear: 60, base: 100, bull: 130 } }, "scenario_width")).toEqual({ code: "scenario_width", points: 5, value: 0.7 });
+  });
+
   it("gives no points for the reassuring levels", () => {
     expect(percentOf({ judgments: judged("low", "high") })).toBe(15);
   });

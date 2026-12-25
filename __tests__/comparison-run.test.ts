@@ -52,7 +52,7 @@ describe("comparison-run margin", () => {
     const scenario = (intrinsicPerShare: number) => ({ fairValue: 0, bridge: { shares: 10, intrinsicPerShare } });
     // Invented: worth 100 and 120 (20 / 110 = 18% apart), 10 million shares at 80.
     const write = (name: string, base: number) =>
-      fs.writeFileSync(path.join(folder, name), JSON.stringify({ derived: { price: 80, result: { method: "DCF", units: "millions", bull: scenario(base + 20), base: scenario(base), bear: scenario(base - 20) } } }));
+      fs.writeFileSync(path.join(folder, name), JSON.stringify({ dataset: { units: "millions" }, derived: { price: 80, result: { method: "DCF", units: "thousands", bull: scenario(base + 20), base: scenario(base), bear: scenario(base - 20) } } }));
     write("QKKA-run2.json", 120);
     write("QKKA-run1.json", 100);
     fs.writeFileSync(path.join(folder, "QKKA-research.json"), "{}");
@@ -60,7 +60,7 @@ describe("comparison-run margin", () => {
     const { QKKA } = marginsOfFolder(folder);
     fs.rmSync(folder, { recursive: true });
     expect(QKKA.map((r) => r.run)).toEqual([1, 2]);
-    // 15, and 5 for the spread; 800 million is no small cap.
+    // 15, and 5 for the spread; 800 million on the dataset's scale is no small cap.
     expect(QKKA.map((r) => r.margin.percent)).toEqual([20, 20]);
     // Run 1 buys at 75 with 25% and at 80 with 20%.
     expect([QKKA[0].verdictAt25, QKKA[0].verdict]).toEqual(["watch", "buy"]);

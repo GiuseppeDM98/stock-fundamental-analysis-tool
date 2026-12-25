@@ -177,6 +177,24 @@ describe("DeepValuePanel — a run in four requests written by the server", () =
     expect(inputs.closest("p")!.textContent).toContain("beta 1.00 vs 1.40");
   });
 
+  it("shows the finished run with the margin of the row the server wrote", async () => {
+    // Intrinsic 16 / 20 / 25, bought at 25% less.
+    const scenario = (intrinsic: number) => ({
+      intrinsic, fairValue: intrinsic * 0.75,
+      bridge: { driver: "FCF", driverValue: intrinsic * 100, driverYear: 2026, netDebt: 0, minorities: 0, shares: 100, intrinsicPerShare: intrinsic },
+    });
+    mockWholeRun(fetchMock, row({
+      runStatus: "done", runPhase: null, runStartedAt: null, reportMd: "# Report", priceAtAnalysis: 10, priceCurrency: "USD",
+      resultJson: JSON.stringify({ method: "NAV", sector: "S", currency: "USD", bull: scenario(25), base: scenario(20), bear: scenario(16), assumptions: {}, contract: 2 }),
+    }));
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+
+    expect(await screen.findByText(`USD ${en.recapBuyTarget} (-25%)`)).toBeInTheDocument();
+    // The checks gross the buy prices up with the same margin, or no scenario would match.
+    expect(screen.getAllByText(new RegExp(`✓ ${en.groundingCardMosLabel}`))).toHaveLength(3);
+  });
+
   it("sends the user's default effort once it arrives, with no floor lifting it", async () => {
     vi.mocked(fetchAiSettings).mockResolvedValueOnce({ model: "claude-opus-4-8", effort: "medium", thinking: true });
     fetchMock.mockReturnValueOnce(pending());

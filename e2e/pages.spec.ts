@@ -269,6 +269,8 @@ test("the grounded detail shows the dividend outlook: history, forward yield, yi
   const wac = lots.reduce((s, l) => s + l.shares * l.purchasePrice, 0) / lots.reduce((s, l) => s + l.shares, 0);
 
   await page.goto(`/analyses/${IDS.analysisGrounded}`);
+  // The margin computed for this analysis, on its buy prices.
+  await expect(page.getByText("EUR Buy Target (-20%)", { exact: true })).toBeVisible();
   const card = page.getByTestId("dividend-outlook");
   await expect(card.getByRole("heading", { name: "Dividend outlook" })).toBeVisible();
   await expect(dividendTile(page, "Last DPS")).toHaveText("0.40");

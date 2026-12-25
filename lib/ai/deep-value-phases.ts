@@ -366,11 +366,15 @@ function judgmentsOf(group: Candidate[], chosen: Candidate): ValuationJudgments 
 }
 
 /** Price × shares in the analysis's currency, or null when the pieces do not allow it: a price
- *  in another currency (never converted), no declared scale, no share count. */
+ *  in another currency (never converted), no scale, no share count. The scale is the dataset's,
+ *  the one the prompt asks the figures in: a wrong label from the model fails the units gate,
+ *  and must not move the margin too (figures really converted would be misread, against the
+ *  prompt's own rule). The model's own serves a dataset that states none. */
 function marketCapOf(ctx: PhaseContext, result: AnalystResult): number | null {
   const shares = result.base.bridge?.shares;
-  if (shares == null || !result.units || !sameCurrency(ctx.currency, result.currency)) return null;
-  const marketCap = ctx.currentPrice * shares * UNIT_SCALE[result.units];
+  const units = ctx.grounding.extract?.meta.units ?? result.units;
+  if (shares == null || !units || !sameCurrency(ctx.currency, result.currency)) return null;
+  const marketCap = ctx.currentPrice * shares * UNIT_SCALE[units];
   return Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null;
 }
 

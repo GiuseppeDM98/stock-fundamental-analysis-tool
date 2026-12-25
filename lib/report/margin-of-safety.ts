@@ -32,7 +32,7 @@ export type MarginOfSafety = { percent: number; factors: MosFactor[] };
 
 export const MOS_BASE = 15;
 export const MOS_CAP = 40;
-const WIDE = 0.5; // (bull − bear) / base
+const WIDE = 0.5; // (highest − lowest scenario) / base
 const VERY_WIDE = 0.8;
 const CROSS_CHECK_FAR = 0.25; // the cross_check gate's own tolerance
 const SPREAD_HIGH = 0.15;
@@ -55,7 +55,9 @@ export type MosInput = {
 export function computeMarginOfSafety(input: MosInput): MarginOfSafety {
   const { intrinsic, crossCheckIntrinsic, samples, marketCap, judgments } = input;
   // Without the noise, or 1.5 against 1.2 (exactly 25%) would read as over 25%.
-  const width = intrinsic.base > 0 ? withoutFloatNoise((intrinsic.bull - intrinsic.bear) / intrinsic.base) : null;
+  // Highest minus lowest: three scenarios written out of order are no less wide.
+  const values = [intrinsic.bear, intrinsic.base, intrinsic.bull];
+  const width = intrinsic.base > 0 ? withoutFloatNoise((Math.max(...values) - Math.min(...values)) / intrinsic.base) : null;
   const cross = crossCheckIntrinsic != null && intrinsic.base > 0 ? withoutFloatNoise(Math.abs(crossCheckIntrinsic - intrinsic.base) / intrinsic.base) : null;
   const rawSpread = samplesSpread(samples);
   const spread = rawSpread == null ? null : withoutFloatNoise(rawSpread);

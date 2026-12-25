@@ -20,7 +20,7 @@ This tool helps investors and analysts perform fundamental stock valuation throu
 - **Streamed report, structured valuation** — the report streams as it is written and closes with the valuation block (bull/base/bear with their bridges, a sensitivity grid, the dividend outlook), saved with the analysis as structured data
 - **Real-time market data** from Yahoo Finance (quotes, up to 10-year financials, ratios)
 - **Interactive visualizations** comparing fair value vs. current price
-- **Margin of safety** computed for each analysis (15-40%) from the width of its scenarios, its cross-check, the spread of its valuations, the company's size and how cyclical and predictable the business is
+- **Margin of safety** computed for each analysis (15-40%) from the width of its scenarios, its cross-check, the spread of its valuations when there are several, the company's size and how cyclical and predictable the business is
 - **Client-side persistence** with localStorage for scenario configurations
 - **Deep Value Analysis** — two stages: first a financial dataset, researched from primary documents on the web with a verified source per row (or pasted, and merged with the research), previewed before you run anything; then Claude picks the valuation method on it, searching the web only for what is newer. Works for any global ticker; includes MOAT analysis, quality metrics, and near-term catalysts. Reports render in a clean, equity-research style and can be exported as a **PDF** with one click.
 - **Analyst Panel** — on a saved analysis, run up to three independent second-opinion passes through distinct lenses: **Skeptic** (adversarial by design — builds a **kill price**, the price below which the thesis is dead, or says explicitly it can't), **Optimist** (constructive bull case), and **Quality** (moat/durability). No lens opens with praise; each spot-checks figures via web search and **proposes its own Bull/Base/Bear valuation**. Each lens first commits to its valuation on the analysis's financial dataset **before** it ever sees your report, then reconciles against it — a "blind vs. final" card shows the drift between the two, so you can see whether the opinion is genuinely independent. Results are saved with the analysis, shown in a distinct panel with a **✓ Reviewed** badge, and included in the PDF export. On the saved-analyses card every lens that ran sits beside the base analysis with an N-way **consensus** (average of the base + every lens run) per scenario
@@ -193,7 +193,7 @@ docker run -p 3000:3000 stock-analysis-tool
 
 ### Margin of Safety
 
-The analysis computes its own margin: 15%, plus 5 or 10 points for each thing that makes the estimate less sure (wide scenarios, a distant cross-check, valuations that disagree, a market cap under 300 million, a cyclical or unpredictable business), up to 40%. The report's last section names the points that apply.
+The analysis computes its own margin: 15%, plus 5 points for each thing that makes the estimate less sure (wide scenarios, which count 10 when very wide, a distant cross-check, valuations that disagree, a market cap under 300 million, a cyclical or unpredictable business), up to 40%. The report's last section names the points that apply.
 
 ```
 Buy Target = Intrinsic Value × (1 - MOS%)
