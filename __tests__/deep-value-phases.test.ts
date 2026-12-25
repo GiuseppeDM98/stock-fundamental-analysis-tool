@@ -364,7 +364,9 @@ describe("runValuationPhase — five valuations, the median one kept", () => {
     expect(store.finishValuationPhase).toHaveBeenCalledTimes(1);
   });
 
-  it("writes its own facts over the ones a model wrote", async () => {
+  // The parser already drops a model's `run` (parse-deep-value-json.test.ts): this holds the
+  // whole path, and goes red when the phase stops writing its own.
+  it("saves its own facts when a model wrote some", async () => {
     const fake = { run: { samples: [{ method: "X", bear: 1, base: 1, bull: 1 }], failedGates: [] } };
     await runFive([20, 21, 22, 23, 24].map((base) => answers(base, fake)));
     expect(savedRun().samples).toHaveLength(5);
@@ -492,6 +494,7 @@ describe("runValuationPhase — five valuations, the median one kept", () => {
     ["3 EUR and 2 USD", ["EUR", "USD", "EUR", "USD", "EUR"], 22],
     // Pence are not pounds: the same letters in another case are another currency.
     ["3 GBP and 2 GBp", ["GBP", "GBp", "GBP", "GBp", "GBP"], 22],
+    // Dropped before the ranking; the rule itself is held by the test on a single valuation, below.
     ["one without a currency", ["", "EUR", "EUR", "EUR", "EUR"], 22],
   ])("ranks only the largest currency group: %s", async (_what, currencies, median) => {
     await runFive([20, 21, 22, 23, 24].map((base, i) => answers(base, { currency: currencies[i] })));

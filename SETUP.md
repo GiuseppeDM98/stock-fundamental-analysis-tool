@@ -193,7 +193,7 @@ A `PortfolioSnapshot` row is written for each user with an open position that ca
 
 ### ⚠️ Vercel Hobby plan: long AI runs stop at 300 seconds
 
-The AI routes call the model with a high reasoning effort plus web search. A Deep Value run (`/api/ai/deep-value`) or an analyst lens (`/api/ai/deep-value/verify`, one request per phase: blind, critique, final numbers) takes minutes, split since 2026-11-22 into requests that fit the ceiling (per phase, at `high`, the highest effort since: the Deep Value's four 41-187 s, a lens's three 8-151 s; the guide, § 2.9); the Advisor and the earnings lookup usually fit. On Vercel every API route is a function whose `maxDuration` is capped by the plan (Fluid Compute, Vercel's default — checked against Vercel's docs on 2026-10-20):
+The AI routes call the model with a high reasoning effort plus web search. A Deep Value run (`/api/ai/deep-value`) or an analyst lens (`/api/ai/deep-value/verify`, one request per phase: blind, critique, final numbers) takes minutes, split since 2026-11-22 into requests that fit the ceiling (per phase, at `high`, the highest effort since: the Deep Value's four 36-187 s, a lens's three 7-168 s; the guide, § 2.9); the Advisor and the earnings lookup usually fit. On Vercel every API route is a function whose `maxDuration` is capped by the plan (Fluid Compute, Vercel's default — checked against Vercel's docs on 2026-10-20):
 
 | Plan | Default | Max `maxDuration` |
 |---|---|---|
