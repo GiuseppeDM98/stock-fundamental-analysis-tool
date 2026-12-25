@@ -33,4 +33,10 @@ describe("getSignalStrength", () => {
     expect(getSignalStrength(0, { bear: 10, base: 20, bull: 30 })).toBe("clear");
     expect(getSignalStrength(20, { bear: 0, base: 0, bull: 0 })).toBe("clear");
   });
+
+  it("reads an edge of exactly 0.15 of the cone as moderate, whatever the binary noise", () => {
+    // On paper (0.4 / 4) / (2.4 / 3.6) and (0.3 / 3) / (1.8 / 2.7) are 0.15; in binary a hair less.
+    expect(getSignalStrength(4, { bear: 2.4, base: 3.6, bull: 4.8 })).toBe("moderate");
+    expect(getSignalStrength(3, { bear: 1.8, base: 2.7, bull: 3.6 })).toBe("moderate");
+  });
 });

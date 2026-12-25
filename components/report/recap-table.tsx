@@ -1,4 +1,9 @@
+"use client";
+
 import type { DeepValueResult } from "./types";
+import { useLanguage } from "@/context/language-context";
+import { formatBarePrice } from "@/lib/format";
+import { formatEstimate, formatEstimateRange } from "@/lib/format-estimate";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
 
 type Props = {
@@ -15,6 +20,8 @@ type Props = {
   buyTargetHeader: string;
   fairValueHeader: string;
   fvShort: string;
+  // The run's valuations, lowest and highest intrinsic base: beside the base row's FV only.
+  samplesRange?: { low: number; high: number } | null;
 };
 
 // Recap table — quick at-a-glance summary of all three scenarios vs. the live
@@ -35,7 +42,9 @@ export default function RecapTable({
   buyTargetHeader,
   fairValueHeader,
   fvShort,
+  samplesRange,
 }: Props) {
+  const { locale } = useLanguage();
   // Upside vs. the live price, computed deterministically from the displayed value.
   // The AI's JSON `upside` field is unreliable (it sometimes returns the ratio unscaled,
   // e.g. 1.4 instead of 143), so we recompute. null when there's no price to compare to.
@@ -49,8 +58,8 @@ export default function RecapTable({
 
   const valueColumnLabel = `${result.currency} ${mosPercent > 0 ? `${buyTargetHeader} (-${mosPercent}%)` : fairValueHeader}`;
 
-  const rows: { label: string; value: number | null; intrinsic?: number | null; upside: number | null; highlight?: "base" }[] = [
-    ...(currentPrice != null ? [{ label: currentPriceLabel, value: currentPrice, upside: null as null }] : []),
+  const rows: { label: string; value: number | null; intrinsic?: number | null; upside: number | null; highlight?: "base"; isPrice?: true }[] = [
+    ...(currentPrice != null ? [{ label: currentPriceLabel, value: currentPrice, upside: null as null, isPrice: true as const }] : []),
     { label: bearLabel, value: result.bear.fairValue, intrinsic: intrinsicOf(result.bear.fairValue), upside: computeUpside(result.bear.fairValue) },
     { label: baseLabel, value: result.base.fairValue, intrinsic: intrinsicOf(result.base.fairValue), upside: computeUpside(result.base.fairValue), highlight: "base" as const },
     { label: bullLabel, value: result.bull.fairValue, intrinsic: intrinsicOf(result.bull.fairValue), upside: computeUpside(result.bull.fairValue) },
@@ -71,6 +80,7 @@ export default function RecapTable({
           {rows.map((row) => {
             const isBase = row.highlight === "base";
             const isCurrentPrice = row.upside === null;
+            const range = isBase && samplesRange ? formatEstimateRange(samplesRange.low, samplesRange.high, locale) : null;
             return (
               <tr
                 key={row.label}
@@ -90,9 +100,12 @@ export default function RecapTable({
                   {row.label}
                 </td>
                 <td className="py-2.5 text-right text-slate-200 print:text-slate-900" data-label={valueColumnLabel}>
-                  {row.value != null ? row.value.toFixed(2) : "—"}
-                  {row.intrinsic != null && (
-                    <span className="block text-xs font-normal text-slate-500 print:text-slate-600">{`${fvShort} ${row.intrinsic.toFixed(2)}`}</span>
+                  {/* The price is a fact, in its own format; the scenarios are estimates. */}
+                  {row.value == null ? "—" : row.isPrice ? formatBarePrice(row.value) : formatEstimate(row.value, locale)}
+                  {(row.intrinsic != null || range) && (
+                    <span className="block text-xs font-normal text-slate-500 print:text-slate-600">
+                      {[row.intrinsic != null && `${fvShort} ${formatEstimate(row.intrinsic, locale)}`, range && `(${range})`].filter(Boolean).join(" ")}
+                    </span>
                   )}
                 </td>
                 <td className="py-2.5 pl-2 text-right sm:pl-4" data-label={vsPriceHeader}>

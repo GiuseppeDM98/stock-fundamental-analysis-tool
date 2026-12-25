@@ -22,6 +22,7 @@ function item(ticker: string): DigestItem {
     adjustedBase: 80,
     upside: (60 - 80) / 80,
     status: "under",
+    reliability: null,
     analysisDate: "2026-10-01T00:00:00.000Z",
     holdingShares: null,
     holdingWeightedAvgCost: null,

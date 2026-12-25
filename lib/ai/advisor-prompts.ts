@@ -2,6 +2,7 @@
 // The advisor receives a snapshot of the user's portfolio and one deterministic summary
 // line per ticker (lib/stocks/ticker-summary.ts) as context, enabling cross-portfolio
 // reasoning and stock discovery.
+import { formatBarePrice } from "@/lib/format";
 import { formatTickerSummaryForPrompt, type TickerSummary } from "@/lib/stocks/ticker-summary";
 
 // Only the fields actually used in the prompt — avoids a full Position import.
@@ -48,7 +49,7 @@ const GROUNDING_RULES_BLOCK = `GROUNDING RULES (mandatory):
 
 /** Summarise one live price into a compact authoritative line. */
 function formatLivePrice(lp: LivePrice): string {
-  const base = `- ${lp.ticker}: ${lp.price.toFixed(2)} ${lp.currency}`;
+  const base = `- ${lp.ticker}: ${formatBarePrice(lp.price)} ${lp.currency}`;
   if (lp.changePercent == null) return base;
   const sign = lp.changePercent >= 0 ? "+" : "";
   return `${base} (today ${sign}${lp.changePercent.toFixed(2)}%)`;
@@ -57,7 +58,7 @@ function formatLivePrice(lp: LivePrice): string {
 /** Summarise one position into a compact line for the system prompt. */
 function formatPosition(p: PositionSnippet): string {
   const shares = p.shares;
-  const price = p.purchasePrice.toFixed(2);
+  const price = formatBarePrice(p.purchasePrice);
   const currency = p.currency;
   const ticker = p.ticker;
   const name = p.companyName;
@@ -95,7 +96,7 @@ ${livePricesSection}
 
 TICKER SUMMARIES (deterministic, from saved analyses):
 ${summariesSection}
-How to read a line: every figure is computed in code from the user's latest saved analysis with values and the live price — quote it as given, do not recompute it. "verdict" is BUY (price at or below the buy target), WATCH (between the buy target and fair value) or OVER (above fair value), measured on the consensus of the analyst lenses when any ran, else on the analysis alone. "signal low" means the verdict sits inside the model's own bull-bear range: treat it as no clear call. "on watchlist" marks a ticker the user is watching for an entry. A line without a verdict has no comparable live price.
+How to read a line: every figure is computed in code from the user's latest saved analysis with values and the live price — quote it as given, do not recompute it. "verdict" is BUY (price at or below the buy target), WATCH (between the buy target and fair value) or OVER (above fair value), measured on the consensus of the analyst lenses when any ran, else on the analysis alone. "reliability" says how far the verdict can be trusted — high, medium or low — with its reasons in brackets: samples spread (the run's valuations are far apart), methods differ (they chose different methods), cross-check far, lens outside (a lens is outside the valuations' range), gate failed (an arithmetic check failed), weak signal (the price is too close to the base fair value for a bull-bear range this wide). A line without it was saved before the measure existed, or has no comparable price. Never recommend buying or adding on a verdict whose reliability is low without saying so and naming the reasons; on medium, name the reason. "on watchlist" marks a ticker the user is watching for an entry. A line without a verdict has no comparable live price.
 
 ${GROUNDING_RULES_BLOCK}
 

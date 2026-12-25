@@ -14,7 +14,11 @@ import {
   closePosition,
   fetchDividendTotals,
 } from "@/lib/portfolio";
+import { ReliabilityBadge } from "@/components/report/reliability-badge";
+import { formatEstimate } from "@/lib/format-estimate";
 import { getExitSignal } from "@/lib/report/latest-analysis";
+import { readLatestValuation } from "@/lib/report/valuation-read";
+import { VERDICT_BADGE } from "@/lib/report/verdict";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
 import { fetchAnalyses } from "@/lib/analyses";
 import { isDone } from "@/lib/report/run-status";
@@ -95,7 +99,8 @@ const inputClass =
 
 // ─── Ticker Analyses Inline ───────────────────────────────────────────────────
 
-// Collapsible list of saved analyses for a ticker, shown inside each portfolio row.
+// Collapsible list of saved analyses for a ticker, shown inside each portfolio row: open, it
+// starts with the verdict of the newest valued one and how far it can be trusted.
 // When the current price has reached the base fair value of the most recent analysis,
 // an exit signal banner is shown inside the collapse prompting a review.
 function TickerAnalysesInline({
@@ -110,10 +115,13 @@ function TickerAnalysesInline({
   quoteCurrency?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   if (analyses.length === 0) return null;
 
   const exitSignal = getExitSignal(currentPrice, quoteCurrency, analyses);
+  // The verdict every other page shows for the ticker, of its newest valued analysis.
+  const read = readLatestValuation(analyses, { price: currentPrice, currency: quoteCurrency });
+  const verdict = read?.verdict ?? null;
 
   return (
     <div className="mt-1.5">
@@ -131,7 +139,7 @@ function TickerAnalysesInline({
               <p className="text-xs text-amber-300">
                 {t("exitSignalReviewReached")}
                 {exitSignal.fairValueBase != null && (
-                  <span className="ml-1 font-mono">({exitSignal.fairValueBase.toFixed(2)})</span>
+                  <span className="ml-1 font-mono">({formatEstimate(exitSignal.fairValueBase, locale)})</span>
                 )}
                 {". "}{t("exitSignalReviewConsider")}
               </p>
@@ -148,8 +156,16 @@ function TickerAnalysesInline({
               </button>
             </div>
           )}
+          {verdict && (
+            <p className="mb-1.5 flex flex-wrap items-center gap-1.5">
+              <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_BADGE[verdict]}`}>
+                {verdict === "buy" ? t("verdictBuy") : verdict === "watch" ? t("verdictWatch") : t("verdictOver")}
+              </span>
+              <ReliabilityBadge reliability={read?.reliability ?? null} />
+            </p>
+          )}
           {/* A history, one line per analysis: each report's own base in its own currency,
-              never a verdict (that is the exit signal above, on the newest valued one). */}
+              never a verdict (that is the badge above, on the newest valued one). */}
           <ul className="space-y-1 pl-2 border-l border-slate-700">
             {analyses.map((a) => {
               // A no-break space: the currency never parts from its figure at a line end.
@@ -163,8 +179,8 @@ function TickerAnalysesInline({
                     {formatDate(a.createdAt)} · MoS {a.mosPercent}%
                     {a.fairValueBase != null && (
                       a.mosPercent > 0
-                        ? ` · Buy Target ${unit}${a.fairValueBase.toFixed(2)} · FV ${unit}${grossUpToIntrinsic(a.fairValueBase, a.mosPercent / 100).toFixed(2)}`
-                        : ` · FV base ${unit}${a.fairValueBase.toFixed(2)}`
+                        ? ` · Buy Target ${unit}${formatEstimate(a.fairValueBase, locale)} · FV ${unit}${formatEstimate(grossUpToIntrinsic(a.fairValueBase, a.mosPercent / 100), locale)}`
+                        : ` · FV base ${unit}${formatEstimate(a.fairValueBase, locale)}`
                     )}
                   </a>
                 </li>

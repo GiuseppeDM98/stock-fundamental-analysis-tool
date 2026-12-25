@@ -98,7 +98,8 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
   const markdown = stripJsonBlock(analysis.reportMd);
 
   // The row as the valuation read wants it: the numeric columns, the currency, the margin,
-  // the run's state, and the result column, which says who chose the margin. No other text blob
+  // the run's state, and the result column, which carries the margin with its factors and the
+  // facts of the run (its valuations, the gates it failed). No other text blob
   // crosses to the client a second time (the report goes as `markdown`, the lenses' texts as
   // the panel's own props).
   const savedRow: SavedAnalysis = {

@@ -4,6 +4,7 @@
 // transcribed or the research found (the dataset tables, each row with its source) + the
 // deterministic anchors computed from it, BEFORE the user spends a Deep Value run (minutes
 // of Opus) on possibly-mistranscribed data. A block whose extraction failed can be retried alone.
+import { formatBarePrice } from "@/lib/format";
 import { useLanguage } from "@/context/language-context";
 import type { Translations } from "@/lib/i18n/translations";
 import type { GroundingExtractResponse } from "@/lib/grounding-client";
@@ -152,7 +153,7 @@ function ValuationGridTable({ grid, t }: { grid: ValuationGrid; t: T }) {
               </td>
               {grid.cells[ri].map((c, ci) => (
                 <td key={ci} className="py-1 pl-2 text-right font-mono">
-                  {c ? c.perShare.toFixed(2) : "—"}
+                  {c ? formatBarePrice(c.perShare) : "—"}
                 </td>
               ))}
             </tr>

@@ -12,6 +12,8 @@
 // high-conviction, low-dispersion names (it only speaks up when dispersion swamps signal),
 // so it is safe to apply to every stock, not just commodity cyclicals.
 
+import { withoutFloatNoise } from "@/lib/report/valuation";
+
 export type SignalStrength = "low" | "moderate" | "clear";
 
 // signal / dispersion below this → the actionable edge is a rounding error next to the
@@ -46,7 +48,8 @@ export function getSignalStrength(
   // No meaningful cone (point estimate, or bull ≤ bear) → the edge stands on its own.
   if (dispersion <= 0) return "clear";
 
-  const ratio = signal / dispersion;
+  // Without the noise, or an edge of exactly 0.15 of the cone could read as under it.
+  const ratio = withoutFloatNoise(signal / dispersion);
   if (ratio < LOW_RATIO) return "low";
   if (ratio < MODERATE_RATIO) return "moderate";
   return "clear";

@@ -100,4 +100,45 @@ describe("AnalysesList — the Under FV filter keeps what the card calls a buy",
     await waitFor(() => expect(screen.queryByRole("link", { name: "ZERO" })).not.toBeInTheDocument());
     expect(screen.queryByRole("link", { name: "SUSP" })).not.toBeInTheDocument();
   });
+
+  it("shows the reliability beside the verdict, closed and open, and never a weak-signal pill", async () => {
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.8, intrinsic });
+    const resultJson = (currency: string) =>
+      JSON.stringify({
+        method: "DCF", sector: "Test", currency, bear: scenario(75), base: scenario(100), bull: scenario(120),
+        run: { samples: [80, 100, 120].map((base) => ({ method: "DCF", bear: base - 10, base, bull: base + 10 })), failedGates: [] },
+      });
+    // NEWR has its run, OLDR was saved before, PNCE is quoted in another currency. At 98 the
+    // price is lost in the cone: until 2026-12-25 every one of them read «weak signal».
+    fetchAnalysesMock.mockResolvedValue([analysis("NEWR", { resultJson: resultJson("EUR") }), analysis("OLDR"), analysis("PNCE", { resultJson: resultJson("EUR") })]);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => ({ regularMarketPrice: 98, currency: String(url).endsWith("PNCE") ? "USD" : "EUR" }) })));
+    render(<AnalysesList />);
+
+    await waitFor(() => expect(screen.getAllByText(/^WATCH/)).toHaveLength(2));
+    // The spread and the price lost in the cone: two reasons.
+    const badge = screen.getByText("low reliability");
+    expect(badge.parentElement).toHaveTextContent(/WATCH \+\d+%low reliability/);
+    expect(screen.queryByText(/weak signal/i)).not.toBeInTheDocument();
+
+    for (const button of screen.getAllByRole("button", { name: "Expand" })) fireEvent.click(button);
+    expect(screen.getByText("low reliability").parentElement).toHaveTextContent(/^WATCH · \d+% above buy target/);
+  });
+
+  it("writes the evolution and the older saves to three figures", async () => {
+    // Worth 160.4 then 100.
+    fetchAnalysesMock.mockResolvedValue([analysis("EVOL"), analysis("EVOL", { id: "older", fairValueBear: 100.3, fairValueBase: 128.32, fairValueBull: 150.7, createdAt: "2026-09-01T00:00:00.000Z" })]);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({}) })));
+    render(<AnalysesList />);
+    fireEvent.click(await screen.findByRole("button", { name: "Expand" }));
+    expect(screen.getByText((_, el) => el?.tagName === "SPAN" && /^160 → 100/.test(el.textContent ?? ""))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /1 older analysis/ }));
+    for (const text of ["Bear 100", "Base 128", "Bull 151"]) expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it("writes a price under 1 with up to four decimals", async () => {
+    fetchAnalysesMock.mockResolvedValue([analysis("PENY")]);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ regularMarketPrice: 0.102, currency: "EUR" }) })));
+    render(<AnalysesList />);
+    expect(await screen.findByText(/0[.,]102/)).toBeInTheDocument();
+  });
 });

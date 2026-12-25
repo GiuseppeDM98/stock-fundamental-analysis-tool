@@ -167,11 +167,44 @@ describe("formatTickerSummaryForPrompt", () => {
 
     expect(line).not.toContain("\n");
     expect(line).toBe(
-      `- TEST [DCF, 2 analyses, saved Mar 1, 2026] intrinsic bear/base/bull 75.00/100.00/125.00 · buy target (−20%) 60.00/80.00/100.00 · consensus base 90.00 (1 lens) · verdict WATCH (consensus) · signal low · price 85.00 USD · next earnings 2099-01-15 (confirmed) · on watchlist · held 10 sh @ 50.00 (+70.0%)`
+      `- TEST [DCF, 2 analyses, saved Mar 1, 2026] intrinsic bear/base/bull 75.0/100/125 · buy target (−20%) 60.0/80.0/100 · consensus base 90.0 (1 lens) · verdict WATCH (consensus) · price 85.00 USD · next earnings 2099-01-15 (confirmed) · on watchlist · held 10 sh @ 50.00 (+70.0%)`
     );
   });
 
-  it("should leave out verdict, signal and P&L without a price, and a past earnings date", () => {
+  it("should name the reliability and its reasons after the verdict, and only beside one", () => {
+    // Samples 70 to 130 around 100 (60% apart), a cross-check 30% away, by one method; at
+    // 60 the price is far from the base for this cone.
+    const sample = (base: number) => ({ method: "DCF", bear: base - 10, base, bull: base + 10 });
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.8, intrinsic });
+    const withRun = (bases: number[], crossCheck: number) =>
+      makeAnalysis({
+        ...VALUED,
+        resultJson: JSON.stringify({
+          method: "DCF", sector: "Test", currency: "USD",
+          bear: scenario(75), base: scenario(100), bull: scenario(125),
+          crossCheck: { method: "DDM", intrinsicPerShare: crossCheck, reconciliation: "x" },
+          run: { samples: bases.map(sample), failedGates: [] },
+        }),
+      });
+    const lineOf = (a: SavedAnalysis, price: number | null) => formatTickerSummaryForPrompt(buildTickerSummary(input({ analyses: [a], price, currency: price == null ? null : "USD" })));
+
+    expect(lineOf(withRun([70, 100, 130], 130), 60)).toContain("verdict BUY (analysis) · reliability low (samples spread, cross-check far) · price 60.00 USD");
+    expect(lineOf(withRun([98, 100, 102], 110), 60)).toContain("verdict BUY (analysis) · reliability high · price");
+    // The price lost in the cone is a reason; no other word says «signal».
+    expect(lineOf(withRun([98, 100, 102], 110), 98)).toContain("reliability medium (weak signal)");
+    expect(lineOf(withRun([70, 100, 130], 130), null)).not.toContain("reliability");
+    expect(buildTickerSummary(input({ analyses: [withRun([70, 100, 130], 130)], price: null, currency: null })).reliability).toBeNull();
+    // Saved before the measure existed.
+    expect(lineOf(newest, 60)).not.toContain("reliability");
+  });
+
+  it("should write a price and a cost under 1 with up to four decimals", () => {
+    const line = formatTickerSummaryForPrompt(buildTickerSummary(input({ price: 0.102, positions: [{ shares: 10, purchasePrice: 0.0985 }], positionCurrency: "USD" })));
+    expect(line).toContain("price 0.102 USD");
+    expect(line).toContain("held 10 sh @ 0.0985");
+  });
+
+  it("should leave out verdict, reliability and P&L without a price, and a past earnings date", () => {
     const s = buildTickerSummary(
       input({
         price: null,
@@ -185,7 +218,7 @@ describe("formatTickerSummaryForPrompt", () => {
     const line = formatTickerSummaryForPrompt(s);
 
     expect(line).not.toContain("verdict");
-    expect(line).not.toContain("signal");
+    expect(line).not.toContain("reliability");
     expect(line).not.toContain("price");
     expect(line).not.toContain("next earnings");
     expect(line).not.toContain("watchlist target");
@@ -197,7 +230,7 @@ describe("formatTickerSummaryForPrompt", () => {
 
     const line = formatTickerSummaryForPrompt(buildTickerSummary(input({ analyses: [flat] })));
 
-    expect(line).toContain("[DCF, 1 analysis, saved Mar 1, 2026] fair value bear/base/bull 60.00/80.00/100.00");
+    expect(line).toContain("[DCF, 1 analysis, saved Mar 1, 2026] fair value bear/base/bull 60.0/80.0/100");
     expect(line).not.toContain("buy target");
     expect(line).not.toContain("intrinsic");
     expect(line).not.toContain("next earnings");

@@ -21,7 +21,7 @@ vi.mock("@/e2e/support/env", async (importOriginal) => ({
   E2E_DB_URL: "libsql://example.turso.io",
 }));
 
-import { exportAnalysis, importDataset, marginsOfFolder, runComparison } from "@/scripts/comparison-run";
+import { exportAnalysis, importDataset, marginsOfFolder, reliabilityOfExports, runComparison } from "@/scripts/comparison-run";
 
 const REMOTE = "libsql://example.turso.io";
 
@@ -64,6 +64,25 @@ describe("comparison-run margin", () => {
     expect(QKKA.map((r) => r.margin.percent)).toEqual([20, 20]);
     // Run 1 buys at 75 with 25% and at 80 with 20%.
     expect([QKKA[0].verdictAt25, QKKA[0].verdict]).toEqual(["watch", "buy"]);
+    expect(opened).not.toHaveBeenCalled();
+  });
+});
+describe("comparison-run reliability", () => {
+  it("reads each export at the price saved with it, opening no database", () => {
+    opened.mockReset();
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "reliability-"));
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.8, intrinsic });
+    const file = path.join(folder, "QKKA-1.json");
+    const analysis = {
+      id: "a", mosPercent: 20, currency: "EUR", priceAtAnalysis: 60, priceCurrency: "EUR", runStatus: "done", fairValueBear: 60, fairValueBase: 80, fairValueBull: 100,
+      resultJson: JSON.stringify({ method: "DCF", sector: "Test", currency: "EUR", bear: scenario(75), base: scenario(100), bull: scenario(125), run: { samples: [80, 100, 120].map((base) => ({ method: "DCF", bear: 1, base, bull: 200 })), failedGates: [] } }),
+    };
+    fs.writeFileSync(file, JSON.stringify({ analysis }));
+    const rows = reliabilityOfExports([file]);
+    fs.writeFileSync(file, JSON.stringify({ analysis: { ...analysis, runStatus: "failed" } }));
+    expect(() => reliabilityOfExports([file])).toThrow("no finished valuation to read");
+    fs.rmSync(folder, { recursive: true });
+    expect(rows).toEqual([{ file: "QKKA-1.json", price: 60, currency: "EUR", verdict: "buy", reliability: { level: "medium", reasons: ["samples_spread"] } }]);
     expect(opened).not.toHaveBeenCalled();
   });
 });

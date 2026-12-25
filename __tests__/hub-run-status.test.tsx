@@ -78,4 +78,20 @@ describe("HubClient — recent analyses", () => {
     expect(screen.getByRole("link", { name: "CCC" })).toHaveAttribute("href", "/stocks/CCC");
     expect(screen.queryByText("DDD")).not.toBeInTheDocument();
   });
+
+  it("puts the reliability after the verdict, and none without a verdict or on an analysis saved before", async () => {
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.8, intrinsic });
+    const resultJson = JSON.stringify({
+      method: "DCF", sector: "Test", currency: "USD", bear: scenario(75), base: scenario(100), bull: scenario(125),
+      run: { samples: [80, 100, 120].map((base) => ({ method: "DCF", bear: base - 10, base, bull: base + 10 })), failedGates: [] },
+    });
+    const valued = { fairValueBear: 60, fairValueBase: 80, fairValueBull: 100, mosPercent: 20, currency: "USD" };
+    fetchAnalysesMock.mockResolvedValue([{ ...analysis("a1", "AAA"), ...valued, resultJson }, { ...analysis("b1", "BBB"), ...valued }, { ...analysis("c1", "CCC"), ...valued, resultJson }]);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => (url.includes("/api/quote/") ? { regularMarketPrice: 60, currency: url.endsWith("CCC") ? "EUR" : "USD" } : { items: [] }) })));
+    render(<HubClient isAuthed />);
+
+    await waitFor(() => expect(screen.getByRole("link", { name: /AAA/ })).toHaveTextContent("AAABUYmedium reliability"));
+    await waitFor(() => expect(screen.getByRole("link", { name: /BBB/ })).toHaveTextContent(/^BBBBUY$/));
+    expect(screen.getByRole("link", { name: /CCC/ })).toHaveTextContent(/^CCC$/);
+  });
 });

@@ -145,9 +145,6 @@ export type Translations = {
   aboveBuyTargetPhrase: string;
   belowBuyTargetConsensusPhrase: string;
   aboveBuyTargetConsensusPhrase: string;
-  // Signal-reliability flag: shown when the bull↔bear cone dwarfs the price-vs-FV edge.
-  weakSignalLabel: string;
-  weakSignalHint: string;
   priceShort: string;
   priceNa: string;
   totalsExcludeNoQuote: string;
@@ -639,6 +636,31 @@ export type Translations = {
   runSamplesLine: string;
   runSamplesOneMethod: string;
   runSamplesMethodCount: string;
+  // The margin's factors, the verdict's reliability and its reasons. The levels are feminine in
+  // Italian: each follows «affidabilità», «ciclicità» or «prevedibilità».
+  mosCardTitle: string;
+  mosCardUserChosen: string;
+  mosFactorBase: string;
+  mosFactorScenarioWidth: string;
+  mosFactorCrossCheckFar: string;
+  mosFactorSamplesSpread: string;
+  mosFactorSmallCap: string;
+  mosFactorCyclical: string;
+  mosFactorUnpredictable: string;
+  mosStopsAt: string;
+  judgmentsLine: string;
+  levelLow: string;
+  levelMedium: string;
+  levelHigh: string;
+  reliabilityLabel: string;
+  reliabilityBadge: string;
+  reliabilityNoReasons: string;
+  reliabilityReasonSamplesSpread: string;
+  reliabilityReasonMethodsDiffer: string;
+  reliabilityReasonCrossCheckFar: string;
+  reliabilityReasonLensOutside: string;
+  reliabilityReasonGateFailed: string;
+  reliabilityReasonWeakSignal: string;
   valuationChecksNoPrice: string;
   analystFinalCardTitle: string;
   groundingCrossCheckBridgeLabel: string;
@@ -871,8 +893,6 @@ const en: Translations = {
   aboveBuyTargetPhrase: "above buy target (analysis)",
   belowBuyTargetConsensusPhrase: "below buy target (consensus)",
   aboveBuyTargetConsensusPhrase: "above buy target (consensus)",
-  weakSignalLabel: "weak signal",
-  weakSignalHint: "The bull–bear range dwarfs the gap between price and fair value: the verdict is inside the model's own uncertainty. Treat it as low-confidence.",
   priceShort: "Price",
   priceNa: "Price n/a",
   totalsExcludeNoQuote: "Not in these totals, no quote today: {tickers}",
@@ -1357,9 +1377,32 @@ const en: Translations = {
   valuationChecksPriceLive: "checks against the live price",
   valuationChecksPriceAtAnalysis: "checks against the price at analysis (live quote unavailable)",
   valuationChecksNoDataset: "No dataset: basis, market-implied and net-debt gates unavailable",
-  runSamplesLine: "{count} valuations, {methods} · base intrinsic value {low} to {high} {currency} (spread {pct}) · the median is the one shown above",
+  runSamplesLine: "{count} valuations, {methods} · base intrinsic value {low} to {high} {currency} (spread {pct}) · the base FV in the table is the median",
   runSamplesOneMethod: "all by {method}",
   runSamplesMethodCount: "{n} by {method}",
+  mosCardTitle: "Margin of safety {percent}%",
+  mosCardUserChosen: "chosen by the user",
+  mosFactorBase: "starting point",
+  mosFactorScenarioWidth: "wide scenarios ({value} of the base)",
+  mosFactorCrossCheckFar: "cross-check {value} away",
+  mosFactorSamplesSpread: "valuations {value} apart",
+  mosFactorSmallCap: "market cap under 300 million",
+  mosFactorCyclical: "cyclical business",
+  mosFactorUnpredictable: "hard to predict",
+  mosStopsAt: "it stops at {percent}",
+  judgmentsLine: "Cyclicality: {cyclicality} · Predictability: {predictability}",
+  levelLow: "low",
+  levelMedium: "medium",
+  levelHigh: "high",
+  reliabilityLabel: "Reliability: {level}",
+  reliabilityBadge: "{level} reliability",
+  reliabilityNoReasons: "no warning sign",
+  reliabilityReasonSamplesSpread: "the valuations are far apart",
+  reliabilityReasonMethodsDiffer: "the valuations chose different methods",
+  reliabilityReasonCrossCheckFar: "the cross-check is far from the base",
+  reliabilityReasonLensOutside: "a lens is outside the valuations' range",
+  reliabilityReasonGateFailed: "an arithmetic check failed",
+  reliabilityReasonWeakSignal: "the price is too close to the base for scenarios this wide",
   valuationChecksNoPrice: "Deterministic checks need a price: no live quote and no price saved with this analysis.",
   analystFinalCardTitle: "Final valuation checks",
   groundingCrossCheckBridgeLabel: "Cross-check bridge",
@@ -1590,8 +1633,6 @@ const it: Translations = {
   aboveBuyTargetPhrase: "sopra il buy target (analisi)",
   belowBuyTargetConsensusPhrase: "sotto il buy target (consenso)",
   aboveBuyTargetConsensusPhrase: "sopra il buy target (consenso)",
-  weakSignalLabel: "segnale debole",
-  weakSignalHint: "La forbice bull–bear è molto più ampia del divario tra prezzo e fair value: il verdetto è dentro l'incertezza stessa del modello. Consideralo a bassa affidabilità.",
   priceShort: "Prezzo",
   priceNa: "Prezzo n/d",
   totalsExcludeNoQuote: "Fuori da questi totali, senza quotazione oggi: {tickers}",
@@ -2077,9 +2118,32 @@ const it: Translations = {
   valuationChecksPriceLive: "verifiche sul prezzo live",
   valuationChecksPriceAtAnalysis: "verifiche sul prezzo all'epoca dell'analisi (quotazione live non disponibile)",
   valuationChecksNoDataset: "Nessun dataset: i gate su base contabile, multiplo implicito e debito netto non sono verificabili",
-  runSamplesLine: "{count} valutazioni, {methods} · valore intrinseco base da {low} a {high} {currency} (scarto {pct}) · qui sopra c'è la mediana",
+  runSamplesLine: "{count} valutazioni, {methods} · valore intrinseco base da {low} a {high} {currency} (scarto {pct}) · in tabella l'FV base è la mediana",
   runSamplesOneMethod: "tutte con {method}",
   runSamplesMethodCount: "{n} con {method}",
+  mosCardTitle: "Margine di sicurezza {percent} %",
+  mosCardUserChosen: "scelto dall'utente",
+  mosFactorBase: "partenza",
+  mosFactorScenarioWidth: "scenari larghi ({value} del base)",
+  mosFactorCrossCheckFar: "metodo di controllo distante {value}",
+  mosFactorSamplesSpread: "valutazioni disperse del {value}",
+  mosFactorSmallCap: "capitalizzazione sotto 300 milioni",
+  mosFactorCyclical: "business ciclico",
+  mosFactorUnpredictable: "poco prevedibile",
+  mosStopsAt: "si ferma a {percent}",
+  judgmentsLine: "Ciclicità: {cyclicality} · Prevedibilità: {predictability}",
+  levelLow: "bassa",
+  levelMedium: "media",
+  levelHigh: "alta",
+  reliabilityLabel: "Affidabilità: {level}",
+  reliabilityBadge: "affidabilità {level}",
+  reliabilityNoReasons: "nessun segnale d'allarme",
+  reliabilityReasonSamplesSpread: "le valutazioni sono lontane fra loro",
+  reliabilityReasonMethodsDiffer: "le valutazioni hanno scelto metodi diversi",
+  reliabilityReasonCrossCheckFar: "il metodo di controllo è lontano dalla base",
+  reliabilityReasonLensOutside: "una lente è fuori dall'intervallo delle valutazioni",
+  reliabilityReasonGateFailed: "un controllo di conto è fallito",
+  reliabilityReasonWeakSignal: "il prezzo è troppo vicino alla base per scenari così larghi",
   valuationChecksNoPrice: "Le verifiche deterministiche richiedono un prezzo: nessuna quotazione live e nessun prezzo salvato con questa analisi.",
   analystFinalCardTitle: "Verifiche sulla valutazione finale",
   groundingCrossCheckBridgeLabel: "Ponte del cross-check",

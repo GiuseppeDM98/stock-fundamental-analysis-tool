@@ -154,7 +154,15 @@ test("grounded analysis detail renders the report from its stored result and the
   expect(JSON.parse(row!.resultJson!).contract).toBe(2);
   const checks = page.getByRole("heading", { name: "Deterministic checks", exact: true }).locator("xpath=../..");
   // The five valuations the run weighed: (13.7 − 12.1) / 12.9 = 12.4%.
-  await expect(checks.getByText("5 valuations, all by EV/EBITDA · base intrinsic value 12.10 to 13.70 EUR (spread 12.4%) · the median is the one shown above")).toBeVisible();
+  const margin = page.getByTestId("margin-reliability");
+  await expect(margin.getByText("5 valuations, all by EV/EBITDA · base intrinsic value 12.1 to 13.7 EUR (spread 12.4%) · the base FV in the table is the median")).toBeVisible();
+  // The margin and the points it is made of: 7 wide on a base of 12.9 is 54%.
+  await expect(margin.getByRole("heading", { name: "Margin of safety 20%" })).toBeVisible();
+  await expect(margin.getByText("starting point 15 · wide scenarios (54% of the base) +5", { exact: true })).toBeVisible();
+  await expect(margin.getByText("Cyclicality: medium · Predictability: medium")).toBeVisible();
+  // The range of those valuations beside the base's intrinsic value: its card and its row.
+  await expect(page.getByText("FV EUR 12.9 (12.1–13.7)", { exact: true })).toBeVisible();
+  await expect(page.getByText("FV 12.9 (12.1–13.7)", { exact: true })).toBeVisible();
   const gates = checks.getByText("Gates", { exact: true }).locator("xpath=following-sibling::div[1]/p");
   await expect(gates).toHaveCount(20);
   await expect(gates.filter({ hasText: "✓ Cost of capital adds up" })).toContainText("WACC 9.00 × 80% + 5.00 × (1 − 20%) × 20% = 8.00 (declared 8.00, used 8.00)");
@@ -498,7 +506,7 @@ test("when the live quote fails, the saved page reads the price at analysis ever
   // On the recap's price row and beside the verdict: 135 < 142 ≤ 180 on the report alone,
   // 112.50 < 142 ≤ 150 on the consensus the verdict reads.
   await expect(page.getByText("Price at analysis", { exact: true })).toHaveCount(2);
-  await expect(page.getByText("26.2% above buy target (consensus)")).toBeVisible();
+  await expect(page.getByText("26.2% above buy target (consensus): USD 113")).toBeVisible();
   await expect(page.getByText("Current Price", { exact: true })).toHaveCount(0);
   // The banner keeps the shares and the cost, with no P&L made up from an old price.
   const banner = page.getByText("Open position:").locator("..");
@@ -549,9 +557,58 @@ test("the panel ticker reads the same verdict, on the consensus, on every surfac
   await page.goto(`/analyses/${IDS.analysisPanel}`);
   const report = page.locator(".print-report").first();
   await expect(report.getByText(verdictWord)).toHaveText("WATCH");
-  await expect(report.getByText("6.7% above buy target (consensus)")).toBeVisible();
+  await expect(report.getByText("6.7% above buy target (consensus): USD 113")).toBeVisible();
   // A live quote: nothing says the verdict is read on the price at analysis.
   await expect(report.getByText("Price at analysis", { exact: true })).toHaveCount(0);
+});
+
+test("the grounded ticker shows one reliability on every surface, the ones saved before show none", async ({ page }) => {
+  await fixClock(page);
+  const runOf = (id: string) =>
+    queryOne<{ run: string | null }>("SELECT json_extract(resultJson, '$.run') AS run FROM Analysis WHERE id = ?", [id]);
+  expect((await runOf(IDS.analysisGrounded))!.run).not.toBeNull();
+  expect((await runOf(IDS.analysisPanel))!.run).toBeNull();
+
+  /** The level on each surface, read where that surface writes its verdict. */
+  const surfaces = async (level: string) => {
+    const badge = `${level} reliability`;
+    await page.goto(`/analyses/${IDS.analysisGrounded}`);
+    await expect(page.locator(".print-report").filter({ has: page.getByRole("heading", { name: DECOY.groundedCompany }) }).getByText(badge, { exact: true })).toBeVisible();
+    await expect(page.getByTestId("margin-reliability").getByRole("heading", { name: `Reliability: ${level}` })).toBeVisible();
+    for (const url of ["/analyses", "/watchlist"]) {
+      await page.goto(url);
+      await expect(page.locator(".card").filter({ hasText: DECOY.groundedCompany }).getByText(badge, { exact: true })).toBeVisible();
+      await expect(page.locator(".card").filter({ hasText: DECOY.panelCompany }).getByText(/^WATCH/)).toBeVisible();
+      await expect(page.getByText(/reliability$/)).toHaveCount(1);
+    }
+    await page.goto("/");
+    const strip = page.locator(".card").filter({ hasText: "Recent analyses" });
+    await expect(strip.locator(stockHref(TICKERS.grounded))).toContainText(badge);
+    await expect(strip.locator(stockHref(TICKERS.panel))).toContainText("WATCH");
+    await expect(strip.locator(stockHref(TICKERS.panel))).not.toContainText("reliability");
+    await page.goto("/portfolio");
+    for (const [company, count] of [[DECOY.groundedCompany, 1], [DECOY.panelCompany, 0]] as const) {
+      const card = page.locator("li.card").filter({ hasText: company });
+      await card.getByRole("button", { name: /saved analyses/ }).click();
+      await expect(card.getByText("WATCH", { exact: true })).toBeVisible();
+      await expect(card.getByText(badge, { exact: true })).toHaveCount(count);
+    }
+  };
+
+  await surfaces("high");
+  // 12.60 on a value of 12.90: the edge is lost inside scenarios that go from 8.90 to 15.90.
+  await page.route(`**/api/quote/${TICKERS.grounded}`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: { ticker: TICKERS.grounded, shortName: TICKERS.grounded, currency: "EUR", exchange: "E2E", region: "EU", regularMarketPrice: 12.6, regularMarketChange: 0, regularMarketChangePercent: 0, marketCap: null, sharesOutstanding: null, fetchedAt: "2026-01-01T00:00:00.000Z" },
+    })
+  );
+  await surfaces("medium");
+  await page.goto(`/analyses/${IDS.analysisGrounded}`);
+  await expect(page.getByTestId("margin-reliability").getByText("the price is too close to the base for scenarios this wide", { exact: true })).toBeVisible();
+
+  await page.goto(`/analyses/${IDS.analysisPanel}`);
+  await expect(page.getByTestId("margin-reliability")).toHaveText("Margin of safety 25% — chosen by the user");
 });
 
 test("analysis with all three lenses shows every stored critique", async ({ page }) => {

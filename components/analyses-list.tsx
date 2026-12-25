@@ -17,6 +17,9 @@ import type { Position } from "@/types/portfolio";
 import { useLanguage } from "@/context/language-context";
 import { ValuationRuler, ComparisonTable } from "@/components/report/valuation-ruler";
 import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
+import { priceDigits } from "@/lib/format";
+import { formatEstimate } from "@/lib/format-estimate";
+import { ReliabilityBadge } from "@/components/report/reliability-badge";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
 import { presentAnalysts, consensusTriple } from "@/lib/report/consensus";
 import { readLatestValuation } from "@/lib/report/valuation-read";
@@ -45,14 +48,10 @@ function formatPrice(price: number, currency?: string): string {
     return new Intl.NumberFormat(undefined, {
       style: "currency",
       currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      ...priceDigits(price),
     }).format(price);
   }
-  return price.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return price.toLocaleString(undefined, priceDigits(price));
 }
 
 // Groups analyses by ticker, with each group sorted newest-first.
@@ -176,8 +175,9 @@ function AnalysisRow({
   bullLabel: string;
   deleteLabel: string;
 }) {
+  const { locale } = useLanguage();
   const dash = "—";
-  const fmtFv = (v?: number | null) => (v != null ? formatPrice(v) : dash);
+  const fmtFv = (v?: number | null) => (v != null ? formatEstimate(v, locale) : dash);
 
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-700/40 bg-slate-800/50 px-3 py-2">
@@ -223,9 +223,10 @@ function deltaBadgeClass(pctDelta: number): string {
 
 /** One "prev → curr  Δ%" figure, shared by the base and consensus lines of a step. */
 function DeltaFigure({ delta }: { delta: SourceDelta }) {
+  const { locale } = useLanguage();
   return (
     <span className="flex items-center gap-1.5 font-mono text-slate-300">
-      {delta.prev.toFixed(2)} → {delta.curr.toFixed(2)}
+      {formatEstimate(delta.prev, locale)} → {formatEstimate(delta.curr, locale)}
       <span className={`rounded-sm px-1.5 py-0.5 font-sans font-semibold ${deltaBadgeClass(delta.pctDelta)}`}>
         {delta.pctDelta >= 0 ? "+" : ""}
         {(delta.pctDelta * 100).toFixed(1)}%
@@ -321,7 +322,7 @@ function TickerGroup({
   const [level, setLevel] = useState<"intrinsic" | "buyTarget">("intrinsic");
 
   // The newest save drives the header, the link, the history, the earnings nudge and the
-  // sorts; the valuation (ruler, verdict, marks, table, weak signal, percentage) comes from
+  // sorts; the valuation (ruler, verdict, marks, table, reliability, percentage) comes from
   // one read of the newest save WITH fair values against the quote — the same read as the
   // watchlist, the digest and the portfolio exit signal (lib/report/valuation-read.ts).
   const latest = analyses[0];
@@ -371,11 +372,6 @@ function TickerGroup({
   const verdict = read?.verdict ?? null;
   // Distance of the price from the buy target (the actionable reference).
   const buyTargetPct = read?.distanceToBuyPct ?? null;
-
-  // Is the verdict actually meaningful, or is the base fair value ~on the price inside a
-  // huge bull↔bear cone (assumption variance > signal)? When "low", we say so instead of
-  // dressing a null result as a confident buy/watch/over. Deterministic, no AI.
-  const weakSignal = read?.signal === "low";
 
   const verdictLabel = (v: Verdict) =>
     v === "buy" ? t("verdictBuy") : v === "watch" ? t("verdictWatch") : t("verdictOver");
@@ -455,14 +451,7 @@ function TickerGroup({
                     : verdictLabel(verdict)}
                 </span>
               )}
-              {weakSignal && (
-                <span
-                  className="rounded-sm bg-slate-700/60 px-1.5 py-0.5 text-[10px] font-medium text-slate-300"
-                  title={t("weakSignalHint")}
-                >
-                  {t("weakSignalLabel")}
-                </span>
-              )}
+              {verdict && <ReliabilityBadge reliability={read?.reliability ?? null} />}
             </div>
           )}
 
@@ -534,7 +523,8 @@ function TickerGroup({
                         ? t("belowBuyTargetPhrase")
                         : t("aboveBuyTargetPhrase")}
                   </span>
-                  )}
+                  )}{" "}
+                  <ReliabilityBadge reliability={read?.reliability ?? null} />
                 </p>
               )}
 
@@ -542,12 +532,6 @@ function TickerGroup({
                 <p className="mb-3 text-xs text-slate-500">
                   {t("verdictCurrencyMismatch")} ({quoteCurrency || "?"} · {valued.currency || "?"})
                 </p>
-              )}
-
-              {/* When the scenario cone dwarfs the price-vs-fair-value edge, the verdict is
-                  noise — say so instead of implying a confident call. */}
-              {weakSignal && (
-                <p className="mb-3 -mt-2 text-[11px] text-slate-500">{t("weakSignalHint")}</p>
               )}
 
               <ValuationRuler

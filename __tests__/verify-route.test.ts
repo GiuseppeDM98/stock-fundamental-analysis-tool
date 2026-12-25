@@ -618,6 +618,14 @@ describe("POST /api/ai/deep-value/verify — effort, row and gates", () => {
     );
   });
 
+  it("writes a price at analysis under 1 with up to four decimals", async () => {
+    vi.mocked(getQuote).mockRejectedValueOnce(new Error("429 Too Many Requests"));
+    analysisFindFirst.mockResolvedValue(analysisRow({ priceAtAnalysis: 0.102 }));
+    reconcileTurn(["<!--critique-->Critique"]);
+    await events(await POST(reconcilePhase()));
+    expect(userPromptOf(0)).toContain("the price at analysis (0.102 EUR, saved");
+  });
+
   it("a price at analysis without its currency is compared with nothing: the price gates read currency mismatch", async () => {
     vi.mocked(getQuote).mockRejectedValueOnce(new Error("429 Too Many Requests"));
     analysisFindFirst.mockResolvedValue(analysisRow({ priceCurrency: null }));

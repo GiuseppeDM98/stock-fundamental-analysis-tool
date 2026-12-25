@@ -32,8 +32,10 @@ import { AiSettingsControl } from "@/components/ai-settings-control";
 import { fetchAiSettings } from "@/lib/ai-settings-client";
 import { DEFAULT_AI_SETTINGS, type AiSettings } from "@/types/ai-settings";
 import type { GroundedFinancials } from "@/types/grounding";
+import { MarginReliabilityCard } from "@/components/report/margin-reliability-card";
 import { ValuationChecksCard } from "@/components/report/valuation-checks-card";
 import type { DeepValueRunInputs } from "@/lib/report/deep-value-run";
+import { readValuation } from "@/lib/report/valuation-read";
 import { canRetry, isDone, RUN_RETRY_AFTER_MS } from "@/lib/report/run-status";
 import { DEEP_VALUE_PHASES, type DeepValuePhase } from "@/types/ai-run";
 import type { SavedAnalysis } from "@/types/analysis";
@@ -258,6 +260,8 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
   // The price the valuation was run against, as the server stored it with the row.
   const runPrice = row?.priceAtAnalysis ?? null;
   const runCurrency = row?.priceCurrency ?? null;
+  // The verdict of the run just ended, from its saved row, at the price it was valued at.
+  const read = view === "done" && row ? readValuation(row, { price: runPrice, currency: runCurrency }) : null;
   const markdownContent = view === "done" ? stripJsonBlock(report) : stripJsonBlock(stripTrailingOpenJsonFence(report));
   const reportDate = new Date().toLocaleDateString(undefined, {
     year: "numeric",
@@ -409,6 +413,13 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
           priceCurrency={runCurrency ?? undefined}
           // The margin the server computed with the numbers, on the row it wrote.
           mosPercent={row?.mosPercent ?? 0}
+          read={read}
+          verdictLabels={{
+            verdict: { buy: t("verdictBuy"), watch: t("verdictWatch"), over: t("verdictOver") },
+            below: read?.source === "consensus" ? t("belowBuyTargetConsensusPhrase") : t("belowBuyTargetPhrase"),
+            above: read?.source === "consensus" ? t("aboveBuyTargetConsensusPhrase") : t("aboveBuyTargetPhrase"),
+            priceNote: t("recapPriceAtAnalysis"),
+          }}
           labels={{
             recapTableTitle: t("recapTableTitle"),
             recapCurrentPrice: t("recapPriceAtAnalysis"),
@@ -425,6 +436,8 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
           }}
         />
       )}
+
+      {view === "done" && hasFullTriple(result) && read && <MarginReliabilityCard read={read} result={result} />}
 
       {/* Deterministic checks card — every run with a complete block and a stored price.
           Recomputes the model's own declared bridge from the extract this run used (not the

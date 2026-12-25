@@ -24,6 +24,7 @@
 // unverifiable gate that silently passed would be worse than no gate at all. A price and a
 // value in different currencies are never compared either (sameCurrency): that gate reads
 // "unavailable — currency mismatch".
+import { formatBarePrice } from "@/lib/format";
 import type { GroundedFinancials, FiscalYearFinancials } from "@/types/grounding";
 import type { Scenario, ValuationBridge, AnalystResult } from "@/components/report/types";
 import { grossUpToIntrinsic, withoutFloatNoise } from "@/lib/report/valuation";
@@ -34,6 +35,7 @@ import { checkCostOfCapital, checkDcfRecompute, checkFixedInputs, checkLeverBasi
 import { computeBasisReconciliation, bridgeToProviderMultiple, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
 import type { GateCode } from "@/lib/grounding/gate-codes";
+import { methodFamily, type MethodFamily } from "@/lib/grounding/method-family";
 
 // Re-exported because this module's tests/callers import these names from here — the
 // canonical definitions live on the Deep Value JSON contract (components/report/types.ts).
@@ -202,31 +204,6 @@ function buildDatasetContext(extract: GroundedFinancials | null): DatasetContext
 
 function unavailableNoDataset(code: GateCode): Gate {
   return { code, status: "unavailable", detail: NO_DATASET };
-}
-
-// The method families of METHOD_LIST (deep-value-prompts.ts), each anchored at the start of
-// the declared method and closed by a word boundary: "EV/EBITDA (peers)" and "P/E fwd"
-// belong to their family, "Peer EV/EBITDA" to none. A prefix match on the squashed string
-// once read "Peer EV/EBITDA" as P/E, and method_distinct passed it against an EV/EBITDA
-// primary (2026-10-29).
-const METHOD_FAMILIES = [
-  ["evebitda", /^ev\s*[/\-_.]?\s*ebitda\b/],
-  ["evrab", /^ev\s*[/\-_.]?\s*rab\b/],
-  ["residualincome", /^residual[\s\-_]*income\b/],
-  ["dcf", /^dcf\b/],
-  ["ddm", /^ddm\b/],
-  ["sotp", /^sotp\b/],
-  ["nav", /^nav\b/],
-  ["pe", /^p\s*[/\-_.]?\s*e\b/],
-  ["pb", /^p\s*[/\-_.]?\s*b\b/],
-] as const;
-
-type MethodFamily = (typeof METHOD_FAMILIES)[number][0];
-
-/** The family a declared method belongs to, or null when it names none of METHOD_FAMILIES. */
-function methodFamily(method: string): MethodFamily | null {
-  const normalized = method.trim().toLowerCase();
-  return METHOD_FAMILIES.find(([, pattern]) => pattern.test(normalized))?.[0] ?? null;
 }
 
 /** true when the bridge subtracts net debt from an enterprise value; false for the
@@ -413,7 +390,7 @@ function checkBearBreaksPrice(bearStatedIntrinsic: number | null, price: number,
     return { code: "bear_breaks_price", status: "unavailable", detail: "bear scenario or price unavailable" };
   }
   const status: Gate["status"] = bearStatedIntrinsic < price ? "pass" : "fail";
-  return { code: "bear_breaks_price", status, detail: `bear ${bearStatedIntrinsic.toFixed(2)} · price ${price.toFixed(2)}` };
+  return { code: "bear_breaks_price", status, detail: `bear ${formatBarePrice(bearStatedIntrinsic)} · price ${formatBarePrice(price)}` };
 }
 
 function checkTrailingForward(baseCheck: BridgeCheck, base: Scenario | undefined, { dataset, latestFy }: DatasetContext, baseOffEbitda: boolean): Gate {
@@ -521,7 +498,7 @@ function checkCrossCheck(result: ParsedAnalystResult, baseIntrinsic: number | nu
   // Without the noise, as the margin's cross_check_far factor: at exactly 25% the two must agree.
   const delta = withoutFloatNoise((result.crossCheck.intrinsicPerShare - baseIntrinsic) / (Math.abs(baseIntrinsic) || 1));
   const status: Gate["status"] = Math.abs(delta) <= CROSS_CHECK_DELTA_TOLERANCE ? "pass" : "fail";
-  const detail = `${result.method} ${baseIntrinsic.toFixed(2)} · ${result.crossCheck.method} ${result.crossCheck.intrinsicPerShare.toFixed(2)} · delta ${(delta * 100).toFixed(0)}%`;
+  const detail = `${result.method} ${formatBarePrice(baseIntrinsic)} · ${result.crossCheck.method} ${formatBarePrice(result.crossCheck.intrinsicPerShare)} · delta ${(delta * 100).toFixed(0)}%`;
   return { code: "cross_check", status, detail };
 }
 
@@ -604,7 +581,7 @@ const KILL_PRICE_NOTE_MAX_CHARS = 200;
  *  not on the bull/base/bear scenario set this module otherwise checks. */
 export function checkKillPrice(killPrice: number | null | undefined, killPriceNote?: string | null): Gate {
   if (isFiniteNumber(killPrice)) {
-    return { code: "kill_price", status: "pass", detail: killPrice.toFixed(2) };
+    return { code: "kill_price", status: "pass", detail: formatBarePrice(killPrice) };
   }
   const note = typeof killPriceNote === "string" ? killPriceNote.trim() : "";
   if (note) {
@@ -632,7 +609,7 @@ function checkScenarioOrder(scenarios: BridgeCheck[]): Gate {
   return {
     code: "scenario_order",
     status: isOrdered ? "pass" : "fail",
-    detail: `bear ${bear.toFixed(2)} · base ${base.toFixed(2)} · bull ${bull.toFixed(2)}`,
+    detail: `bear ${formatBarePrice(bear)} · base ${formatBarePrice(base)} · bull ${formatBarePrice(bull)}`,
   };
 }
 
@@ -662,7 +639,7 @@ function checkSensitivityCenter(result: ParsedAnalystResult, base: Scenario | un
   }
   const grid = sensitivity.intrinsicPerShare;
   const centre = grid[1][1];
-  const detail = `centre ${centre.toFixed(2)} · base ${baseIntrinsic.toFixed(2)}`;
+  const detail = `centre ${formatBarePrice(centre)} · base ${formatBarePrice(baseIntrinsic)}`;
   if (relDiff(centre, baseIntrinsic) >= ARITHMETIC_TOLERANCE) return { code: "sensitivity_center", status: "fail", detail };
   if (!isMonotonic(grid[1]) || !isMonotonic(grid.map((row) => row[1]))) {
     return { code: "sensitivity_center", status: "fail", detail: `${detail} · non-monotonic` };
@@ -714,7 +691,7 @@ function checkDividendCoverage(result: ParsedAnalystResult, dataset: GroundedFin
   return {
     code: "dividend_coverage",
     status: ratio <= 1 ? "pass" : "fail",
-    detail: `DPS ${path[0].base.toFixed(2)} × shares ${shares.toFixed(0)} = ${total.toFixed(0)} · mean FCF(${years}y) ${meanFcf.toFixed(0)} · ratio ${ratio.toFixed(2)}`,
+    detail: `DPS ${formatBarePrice(path[0].base)} × shares ${shares.toFixed(0)} = ${total.toFixed(0)} · mean FCF(${years}y) ${meanFcf.toFixed(0)} · ratio ${ratio.toFixed(2)}`,
   };
 }
 

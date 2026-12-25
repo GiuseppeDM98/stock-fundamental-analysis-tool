@@ -230,6 +230,8 @@ describe("checkDcfRecompute", () => {
     const gate = checkDcfRecompute(DCF, true, { ...BRIDGES, base: { ...BRIDGE, intrinsicPerShare: 12 } }, 10, NEW);
     expect(gate.status).toBe("fail");
     expect(gate.detail).toContain("per share 12.00 vs 10.00 from the bridge");
+    const cents = { ...BRIDGE, shares: BRIDGE.shares * 80, intrinsicPerShare: 0.1562 };
+    expect(checkDcfRecompute(DCF, true, { ...BRIDGES, base: cents }, 10, NEW).detail).toContain("per share 0.1562 vs 0.125 from the bridge");
     expect(checkDcfRecompute(DCF, true, { ...BRIDGES, base: { ...BRIDGE, shares: 0 } }, 10, NEW).status).toBe("fail");
   });
 
@@ -240,6 +242,51 @@ describe("checkDcfRecompute", () => {
     const wiped = { ...BRIDGE, netDebt: 1600, minorities: 0, intrinsicPerShare: 0 };
     expect(checkDcfRecompute(DCF, true, { ...BRIDGES, bear: wiped }, 10, NEW).status).toBe("pass");
     expect(checkDcfRecompute(DCF, true, { ...BRIDGES, bear: { ...wiped, intrinsicPerShare: 2 } }, 10, NEW).status).toBe("fail");
+  });
+
+  // What the bridge gives is 1000 / shares; the tolerance is what rounding can explain.
+  it.each([
+    ["0.1125 on 0.1080 is not a rounding, 4% away", 0.1125, 1000 / 0.108, "fail"],
+    ["0.153 on 0.1575, 3% away", 0.153, 1000 / 0.1575, "fail"],
+    ["0.15 on 0.1546 may be one", 0.15, 1000 / 0.1546, "pass"],
+    ["0.10, which JSON writes 0.1, allows half a cent and no more", 0.1, 1000 / 0.104, "pass"],
+    ["0.10 on 0.106", 0.1, 1000 / 0.106, "fail"],
+    ["a whole 1 allows half a cent too, not half a unit", 1, 1000 / 1.02, "fail"],
+    ["0.004 on 0.0043", 0.004, 1000 / 0.0043, "pass"],
+    ["0.004 on 0.0047: half of the last decimal, not a whole one", 0.004, 1000 / 0.0047, "fail"],
+    ["within 1% always passes, however many decimals", 0.1125, 1000 / 0.1134, "pass"],
+  ])("a value per share may differ from its bridge by its own rounding: %s", (_name, intrinsicPerShare, shares, status) => {
+    expect(checkDcfRecompute(DCF, true, { ...BRIDGES, bear: { ...BRIDGE, shares, intrinsicPerShare } }, 10, NEW).status).toBe(status);
+  });
+
+  it("a bridge written in whole millions does not fail the exact value it was rounded from", () => {
+    // EV 24.6 − 7.2 over 160 shares = 0.10875; the rounded bridge gives (25 − 7) / 160 = 0.1125.
+    const coarse = { ...BRIDGE, driverValue: 25, netDebt: 7, minorities: 0, shares: 160, intrinsicPerShare: 0.1088 };
+    const dcf: DcfDeclaration = { ...DCF, bear: { ...FLOWS, flows: FLOWS.flows.map((f) => (f * 25) / FLOWS.enterpriseValue), enterpriseValue: 25 } };
+    const gate = checkDcfRecompute(dcf, true, { ...BRIDGES, bear: coarse }, 10, NEW);
+    expect(gate.status).toBe("pass");
+    // Not in silence: only rounding explains it.
+    expect(gate.detail).toContain("per share 0.1088 vs 0.1125 from the bridge, within rounding");
+    // The minorities are a figure of the bridge as much as the debt.
+    const minorities = { ...coarse, netDebt: 0, minorities: 7 };
+    expect(checkDcfRecompute(dcf, true, { ...BRIDGES, bear: minorities }, 10, NEW).status).toBe("pass");
+    // The same gap with the bridge to two decimals is an error.
+    const fine = { ...coarse, driverValue: 25.01, netDebt: 7.01 };
+    expect(checkDcfRecompute(dcf, true, { ...BRIDGES, bear: fine }, 10, NEW).status).toBe("fail");
+    // Shares in billions are coarse too: 21.4 written 21 moves 4.01 / 21.4 = 0.1874 by 1.9%.
+    const billions = { ...coarse, driverValue: 4.01, netDebt: 0, shares: 21, intrinsicPerShare: 0.1874 };
+    const small: DcfDeclaration = { ...DCF, bear: { ...FLOWS, flows: FLOWS.flows.map((f) => (f * 4.01) / FLOWS.enterpriseValue), enterpriseValue: 4.01 } };
+    expect(checkDcfRecompute(small, true, { ...BRIDGES, bear: billions }, 10, NEW).status).toBe("pass");
+    // No debt is an exact zero, not a rounded one: 0.104 on 4.01 / 40 = 0.1003 is an error.
+    const noDebt = { ...billions, shares: 40.05, intrinsicPerShare: 0.104 };
+    expect(checkDcfRecompute(small, true, { ...BRIDGES, bear: noDebt }, 10, NEW).status).toBe("fail");
+    // An exact match says nothing of rounding.
+    expect(checkDcfRecompute(DCF, true, BRIDGES, 10, NEW).detail).not.toContain("within rounding");
+  });
+
+  it("a value declared at zero stands on a bridge under half a cent, not under a whole one", () => {
+    const zero = (perShare: number) => checkDcfRecompute(DCF, true, { ...BRIDGES, bear: { ...BRIDGE, shares: 1000 / perShare, intrinsicPerShare: 0 } }, 10, NEW).status;
+    expect([zero(0.004), zero(0.008)]).toEqual(["pass", "fail"]);
   });
 
   it("fails an equity value (FCFE) with debt taken off it again", () => {

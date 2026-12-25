@@ -1,8 +1,13 @@
+"use client";
+
 import type { DeepValueResult } from "./types";
+import { useLanguage } from "@/context/language-context";
+import { formatEstimate } from "@/lib/format-estimate";
 import { comparablePrice, currencyMismatch } from "@/lib/report/latest-analysis";
 import type { ValuationRead } from "@/lib/report/valuation-read";
 import { VERDICT_BADGE, type Verdict } from "@/lib/report/verdict";
 import MethodBadges from "./method-badges";
+import { ReliabilityBadge } from "./reliability-badge";
 import FairValueCards from "./fair-value-cards";
 import RecapTable from "./recap-table";
 import ReportBody from "./report-body";
@@ -37,8 +42,11 @@ type Props = {
   mosPercent?: number;
   labels: Labels;
   // The saved analysis read against the page's price, and the words for it: with both, the
-  // verdict and the distance from the buy target sit beside the method badges. Only a page
-  // with a saved row has a read; the strings arrive translated (this component does not).
+  // verdict, its reliability and the distance from the buy target sit beside the method
+  // badges. The read alone puts the range of the run's valuations beside the base's intrinsic
+  // value. Only a page
+  // with a saved row has a read; the strings arrive translated, the figures are written here
+  // in the page's language.
   read?: ValuationRead | null;
   verdictLabels?: VerdictLabels;
 };
@@ -48,7 +56,7 @@ export type VerdictLabels = {
   // After the distance: "below buy target (analysis)", "above buy target (consensus)"…
   below: string;
   above: string;
-  // Said beside the verdict when the price is not a live quote; null on a live one.
+  // Said between the verdict and the distance when the price is not a live quote; null on a live one.
   priceNote: string | null;
 };
 
@@ -56,7 +64,7 @@ export type VerdictLabels = {
 // fair-value cards, the AI's Markdown body, the recap table, and a disclaimer
 // footer. Used identically by the live streaming panel (once analysis
 // completes) and the saved-analysis detail page, so both surfaces render the
-// same report; the saved page alone adds its verdict beside the badges. The `.print-report` wrapper is the scoping class the
+// same report, each with the verdict of its saved row. The `.print-report` wrapper is the scoping class the
 // print stylesheet (app/print.css) targets — everything inside it is what
 // ends up in the "Download PDF" output; app chrome around it stays hidden.
 export default function ReportShell({
@@ -73,8 +81,9 @@ export default function ReportShell({
   read,
   verdictLabels,
 }: Props) {
+  const { locale } = useLanguage();
   // The cards and the recap weigh the price against the REPORT's values (the result block),
-  // which the live panel has before any row is saved.
+  // never the consensus the read may be measured on.
   const weighablePrice = comparablePrice(currentPrice, priceCurrency, result);
   const isCurrencyMismatch = currencyMismatch(currentPrice, priceCurrency, result);
   const verdict = verdictLabels ? (read?.verdict ?? null) : null;
@@ -105,12 +114,17 @@ export default function ReportShell({
             >
               {verdictLabels.verdict[verdict]}
             </span>
+            <ReliabilityBadge reliability={read?.reliability ?? null} />
+            {/* Before the distance: after it, it would read as the name of the buy target. */}
+            {verdictLabels.priceNote && <span className="text-[10px] text-slate-500">{verdictLabels.priceNote}</span>}
             {distance != null && (
               <span className="text-slate-400">
                 {Math.abs(distance).toFixed(1)}% {distance <= 0 ? verdictLabels.below : verdictLabels.above}
+                {/* The price the distance is measured on: with a lens it is the consensus's,
+                    which no card of the report shows. */}
+                {read && `: ${read.analysis.currency}\u00a0${formatEstimate(read.buyTarget.base, locale)}`}
               </span>
             )}
-            {verdictLabels.priceNote && <span className="text-[10px] text-slate-500">{verdictLabels.priceNote}</span>}
           </p>
         )}
       </div>
@@ -121,6 +135,7 @@ export default function ReportShell({
         mosPercent={mosPercent}
         scenarioLabels={{ bull: labels.bullLabel, base: labels.baseLabel, bear: labels.bearLabel }}
         fvShort={labels.fvShort}
+        samplesRange={read?.samplesRange}
       />
 
       <div className="card break-inside-avoid print:border print:border-slate-300 print:bg-white print:shadow-none">
@@ -141,6 +156,7 @@ export default function ReportShell({
         buyTargetHeader={labels.buyTargetHeader}
         fairValueHeader={labels.fairValueHeader}
         fvShort={labels.fvShort}
+        samplesRange={read?.samplesRange}
       />
       {isCurrencyMismatch && (
         <p className="text-xs text-muted">

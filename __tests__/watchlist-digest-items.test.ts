@@ -102,4 +102,23 @@ describe("the watchlist digest's rows", () => {
     expect(item.upside).toBeNull();
     expect(item.currencyMismatch).toBe(false);
   });
+
+  it("carries the reliability of the verdict, and none without a price to give one", async () => {
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.75, intrinsic });
+    // The lenses' bases (80, 120, 140) leave the valuations' range, and those are 40% apart.
+    const resultJson = JSON.stringify({
+      method: "DCF", sector: "Test", currency: "EUR", bear: scenario(70), base: scenario(100), bull: scenario(125),
+      run: { samples: [80, 100, 120].map((base) => ({ method: "DCF", bear: base - 10, base, bull: base + 10 })), failedGates: [] },
+    });
+    rows.analyses = [{ ...ANALYSIS, resultJson }];
+    for (const [currency, reliability] of [["EUR", "low"], ["USD", null]] as const) {
+      stubQuote(60, currency);
+      await runWatchlistAnalysisForUser("u1");
+      expect(sent.at(-1)!.items[0].reliability).toBe(reliability);
+    }
+    rows.analyses = [ANALYSIS];
+    stubQuote(60);
+    await runWatchlistAnalysisForUser("u1");
+    expect(sent.at(-1)!.items[0].reliability).toBeNull();
+  });
 });

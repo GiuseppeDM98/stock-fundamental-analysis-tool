@@ -1,18 +1,19 @@
 "use client";
 
 // The saved-analysis page body: the report shell, the open-position banner, the
-// deterministic checks card and the analyst panel, all reading ONE price resolved here
+// margin and reliability card, the deterministic checks card and the analyst panel, all reading ONE price resolved here
 // once — the live quote when it answers, otherwise the price saved with the analysis,
 // labelled as such on every surface ("Price at analysis"). Before, the recap read a live
 // fetch, the banner a second one and the lenses' gates priceAtAnalysis, so two cards on
 // one page could disagree about what the price was.
 //
 // A row without a complete valuation block (legacy, or a JSON that failed to parse) gets
-// the plain Markdown fallback: no quote fetch, no checks card, no analyst panel.
+// the plain Markdown fallback: no quote fetch, no margin card, no checks card, no analyst panel.
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/context/language-context";
 import ReportShell, { type VerdictLabels } from "@/components/report/report-shell";
 import ReportBody from "@/components/report/report-body";
+import { MarginReliabilityCard } from "@/components/report/margin-reliability-card";
 import { ValuationChecksCard } from "@/components/report/valuation-checks-card";
 import { DatasetTables } from "@/components/report/dataset-tables";
 import { WebUpdateCard } from "@/components/report/web-update-card";
@@ -37,7 +38,8 @@ type OpenPosition = { totalShares: number; weightedAvgCost: number; currency: st
 
 type Props = {
   // The saved row, without its text blobs: what the verdict beside the method badges is
-  // read from (the columns, not the report's JSON block).
+  // read from (the columns), with the reliability, the margin and the valuations' range (its
+  // resultJson).
   analysis: SavedAnalysis;
   analysisId: string;
   ticker: string;
@@ -147,7 +149,9 @@ function ValuationBody({
   // The verdict of THIS analysis (not of the ticker's newest one) against the page's one
   // price; on the price saved with the analysis it still shows, and says which price it is.
   // The row is the one the page loaded: a lens finishing here does not move it until a reload.
-  const read = ready ? readValuation(analysis, { price: ready.value, currency: ready.currency }) : null;
+  // Without a price the read still carries the margin, the valuations' range and a reliability
+  // (one signal fewer), and no verdict.
+  const read = readValuation(analysis, ready ? { price: ready.value, currency: ready.currency } : null);
   const verdictLabels: VerdictLabels = {
     verdict: { buy: t("verdictBuy"), watch: t("verdictWatch"), over: t("verdictOver") },
     below: read?.source === "consensus" ? t("belowBuyTargetConsensusPhrase") : t("belowBuyTargetPhrase"),
@@ -192,6 +196,13 @@ function ValuationBody({
           recapCurrencyMismatch: t("recapCurrencyMismatch"),
         }}
       />
+
+      {/* Once the price has settled, or the reliability would change under the reader's eyes. */}
+      {read && price.status !== "loading" && (
+        <div className="mt-4">
+          <MarginReliabilityCard read={read} result={result} />
+        </div>
+      )}
 
       {ready && (
         <div className="mt-4">

@@ -49,7 +49,25 @@ function summaryLines(prompt: string): string[] {
 }
 
 describe("buildAdvisorSystemPrompt — ticker summaries", () => {
-  it("should render one line per ticker, with consensus, verdict, signal and the watchlist mark", () => {
+  it("should write a price under 1 the same in the live prices, the positions and the summaries", () => {
+    const prompt = buildAdvisorSystemPrompt({
+      ...context([]),
+      livePrices: [{ ticker: "PENY", price: 0.102, currency: "EUR" }],
+      positions: [{ ticker: "PENY", companyName: "Penny Test Co", shares: 10, purchasePrice: 0.0985, currency: "EUR" }],
+    });
+    expect(prompt).toContain("- PENY: 0.102 EUR");
+    expect(prompt).toContain("10 shares @ 0.0985 EUR");
+  });
+
+  it("should tell the model what a reliability is worth, and never to lean on a low one in silence", () => {
+    const prompt = buildAdvisorSystemPrompt(context([]));
+    expect(prompt).toContain("Never recommend buying or adding on a verdict whose reliability is low without saying so and naming the reasons");
+    expect(prompt).not.toContain("signal low");
+    // Every word a line can carry is explained.
+    for (const word of ["samples spread", "methods differ", "cross-check far", "lens outside", "gate failed", "weak signal"]) expect(prompt).toContain(`${word}`);
+  });
+
+  it("should render one line per ticker, with consensus, verdict and the watchlist mark", () => {
     const withLens = analysis("AAA", { reviewFairValueBear: 44, reviewFairValueBase: 64, reviewFairValueBull: 84 });
     const older = analysis("AAA", { id: "older", createdAt: "2026-01-01T00:00:00.000Z" });
 
@@ -58,9 +76,9 @@ describe("buildAdvisorSystemPrompt — ticker summaries", () => {
     const lines = summaryLines(prompt);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^- AAA \[DCF, 2 analyses, /);
-    expect(lines[0]).toContain("consensus base 90.00 (1 lens)");
+    expect(lines[0]).toContain("consensus base 90.0 (1 lens)");
     expect(lines[0]).toContain("verdict WATCH (consensus)");
-    expect(lines[0]).toContain("signal ");
+    expect(lines[0]).not.toContain("signal");
     expect(lines[0]).toContain("on watchlist");
     expect(prompt).not.toContain("watchlist target");
     // No lens ran on BBB: its verdict stands on the analysis alone, and no consensus is named.

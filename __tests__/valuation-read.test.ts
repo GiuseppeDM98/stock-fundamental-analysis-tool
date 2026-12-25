@@ -295,18 +295,84 @@ describe("readValuation", () => {
       // In another currency too: with no price there is nothing to say about currencies.
       expect(readValuation(makeAnalysis(), { price, currency: "USD" })!.currencyMismatch).toBe(false);
     }
-    expect(digestPriceRead(0, "USD", makeAnalysis())).toEqual({ upside: null, status: "unknown", currencyMismatch: false });
-    expect(digestPriceRead(0, "EUR", makeAnalysis())).toEqual({ upside: null, status: "unknown", currencyMismatch: false });
+    expect(digestPriceRead(0, "USD", makeAnalysis())).toEqual({ upside: null, status: "unknown", currencyMismatch: false, reliability: null });
+    expect(digestPriceRead(0, "EUR", makeAnalysis())).toEqual({ upside: null, status: "unknown", currencyMismatch: false, reliability: null });
     expect(getExitSignal(0, "EUR", [makeAnalysis()])).toEqual({ triggered: false, fairValueBase: null, currencyMismatch: false });
   });
 
   it("gives the digest a status and no distance on a buy target that is not positive", () => {
     const worthless = makeAnalysis({ fairValueBear: 0, fairValueBase: 0, fairValueBull: 0 });
-    expect(digestPriceRead(10, "EUR", worthless)).toEqual({ upside: null, status: "over", currencyMismatch: false });
+    expect(digestPriceRead(10, "EUR", worthless)).toEqual({ upside: null, status: "over", currencyMismatch: false, reliability: null });
   });
 
-  it("has no reliability yet", () => {
-    expect(readValuation(makeAnalysis(THREE_LENSES_25), eur(95))!.reliability).toBeNull();
+});
+
+describe("readValuation — the reliability and the samples' range", () => {
+  // The analysis itself is 70 / 100 / 125; its valuations sit around that base.
+  const runJson = ({ bases = [96, 98, 100, 102, 104], crossCheck = 110, failedGates = [] as string[], margin = true } = {}) => {
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.75, intrinsic });
+    return JSON.stringify({
+      method: "DCF",
+      sector: "Test",
+      currency: "EUR",
+      bear: scenario(70),
+      base: scenario(100),
+      bull: scenario(125),
+      crossCheck: { method: "DDM", intrinsicPerShare: crossCheck, reconciliation: "x" },
+      run: { samples: bases.map((base) => ({ method: "DCF", bear: base - 30, base, bull: base + 25 })), failedGates },
+      ...(margin ? { marginOfSafety: { percent: 25, factors: [{ code: "base", points: 15, value: null }, { code: "scenario_width", points: 10, value: 0.9 }] } } : {}),
+    });
+  };
+
+  it("reads both from the run", () => {
+    const read = readValuation(makeAnalysis({ resultJson: runJson() }), eur(60))!;
+    expect(read.reliability).toEqual({ level: "high", reasons: [] });
+    expect(read.samplesRange).toEqual({ low: 96, high: 104, count: 5 });
+  });
+
+  it("has neither on an analysis saved without its run", () => {
+    const read = readValuation(makeAnalysis(THREE_LENSES_25), eur(95))!;
+    expect(read.reliability).toBeNull();
+    expect(read.samplesRange).toBeNull();
+  });
+
+  it("does not depend on who chose the margin", () => {
+    const read = readValuation(makeAnalysis({ resultJson: runJson({ margin: false }) }), eur(60))!;
+    expect(read.mosSource).toBe("user");
+    expect(read.reliability).toEqual({ level: "high", reasons: [] });
+  });
+
+  it("has no range from a single valuation, and still a reliability", () => {
+    const read = readValuation(makeAnalysis({ resultJson: runJson({ bases: [100] }) }), eur(60))!;
+    expect(read.samplesRange).toBeNull();
+    expect(read.reliability).toEqual({ level: "high", reasons: [] });
+  });
+
+  it("never moves the verdict or its distance", () => {
+    for (const price of [60, 75, 90, 100, 130]) {
+      const shaky = readValuation(makeAnalysis({ resultJson: runJson({ bases: [60, 100, 140], crossCheck: 200, failedGates: ["dcf_recompute"] }) }), eur(price))!;
+      const bare = readValuation(makeAnalysis(), eur(price))!;
+      expect(shaky.reliability!.level).toBe("low");
+      expect([shaky.verdict, shaky.distanceToBuyPct, shaky.buyTarget]).toEqual([bare.verdict, bare.distanceToBuyPct, bare.buyTarget]);
+    }
+  });
+
+  it("measures the cross-check from the analysis's own base, not from the consensus", () => {
+    // Consensus 90: 120 is 20% from the analysis's 100 and 33% from the consensus. The lens's
+    // own base (80) is outside 96–104, the one reason.
+    const read = readValuation(makeAnalysis({ ...ONE_LENS_25, resultJson: runJson({ crossCheck: 120 }) }), eur(60))!;
+    expect(read.source).toBe("consensus");
+    expect(read.reliability).toEqual({ level: "medium", reasons: ["lens_outside"] });
+  });
+
+  it("counts the price lost in the cone only when it can be compared", () => {
+    const a = makeAnalysis({ resultJson: runJson() });
+    expect(readValuation(a, eur(99))!.reliability).toEqual({ level: "medium", reasons: ["weak_signal"] });
+    expect(readValuation(a, { price: 99, currency: "USD" })!.reliability).toEqual({ level: "high", reasons: [] });
+    expect(readValuation(a, null)!.reliability).toEqual({ level: "high", reasons: [] });
+    // The digest shows it beside a verdict only.
+    expect(digestPriceRead(99, "EUR", a).reliability).toEqual({ level: "medium", reasons: ["weak_signal"] });
+    expect(digestPriceRead(99, "USD", a).reliability).toBeNull();
   });
 });
 

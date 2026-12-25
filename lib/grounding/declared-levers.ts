@@ -4,6 +4,7 @@
 // JSON carried only the results (a WACC, a multiple, an enterprise value), and two runs that
 // differed could not say which piece had moved.
 // Pure. lib/grounding/postcheck.ts reads the arguments from the result and orders the gates.
+import { formatBarePrice } from "@/lib/format";
 import type { CostOfCapital, DcfDeclaration, DcfScenario, LeverBasis, ValuationBridge } from "@/components/report/types";
 import type { Gate } from "@/lib/grounding/postcheck";
 import type { UpdateFacts } from "@/lib/report/update-facts";
@@ -14,7 +15,7 @@ const BETA_TOLERANCE = 0.10;         // the owner's threshold for a beta other t
 const FORMULA_TOLERANCE = 0.02;      // the justified P/B, from inputs written rounded
 const DCF_TOLERANCE = 0.02;          // flows are written rounded
 const MULTIPLE_ROUNDING = 0.05;      // half of the one decimal a multiple is often written with
-const CENT_ROUNDING = 0.005;         // half a cent of a per-share value
+const CENT_ROUNDING = 0.005;         // half a cent: the most a per-share value may be rounded by
 const EV_IS_DRIVER_TOLERANCE = 0.01; // the ARITHMETIC_TOLERANCE of the bridges
 const ANCHOR_PRINT_TOLERANCE = 0.05; // half of the one decimal the prompt prints an anchor with
 const LEVERS_CONTRACT = 2;           // the first contract that asks for these declarations
@@ -191,16 +192,28 @@ export function checkLeverBasis(
 const bridgePerShare = (bridge: ValuationBridge): number =>
   bridge.shares === 0 ? NaN : (bridge.driverValue - bridge.netDebt - bridge.minorities) / bridge.shares;
 
+/** Half of the last decimal a figure was written with (JSON drops a trailing zero: 0.10 is 0.1). */
+const halfLastDecimal = (v: number) => 0.5 / 10 ** (String(v).split(".")[1]?.length ?? 0);
+
+/** How far apart rounding alone can put a declared value per share and its bridge: the value's
+ *  own, plus that of the bridge's figures over the shares (a zero is exact), half a cent at most.
+ *  Half a cent for all would let 0.1125 stand on a bridge worth 0.1080; the value's own alone
+ *  would fail 0.1088 on a bridge written in whole millions. */
+function roundingSlack({ driverValue, netDebt, minorities, shares, intrinsicPerShare }: ValuationBridge): number {
+  const equity = [driverValue, netDebt, minorities].reduce((sum, v) => sum + (v === 0 ? 0 : halfLastDecimal(v)), 0);
+  const fromBridge = (equity + Math.abs(intrinsicPerShare) * halfLastDecimal(shares)) / Math.abs(shares);
+  return Math.min(CENT_ROUNDING, halfLastDecimal(intrinsicPerShare) + fromBridge);
+}
+
 /** The value per share follows from the bridge (a DCF declares no multiple, so no other check
- *  redoes that step). A share is written to the cent, and is worth no less than nothing: a
- *  wiped-out bear says 0. */
-function perShareAgrees(bridge: ValuationBridge): boolean {
+ *  redoes that step). It may be written rounded, and is worth no less than nothing: a
+ *  wiped-out bear says 0. "rounded" is a match only rounding explains: the line shows it. */
+function perShareMatch(bridge: ValuationBridge): "exact" | "rounded" | "off" {
   const perShare = bridgePerShare(bridge);
-  return (
-    rel(perShare, bridge.intrinsicPerShare) <= EV_IS_DRIVER_TOLERANCE ||
-    within(perShare, bridge.intrinsicPerShare, CENT_ROUNDING) ||
-    (perShare < 0 && bridge.intrinsicPerShare === 0)
-  );
+  const declared = bridge.intrinsicPerShare;
+  if (perShare < 0 && declared === 0) return "exact";
+  if (declared !== 0 && rel(perShare, declared) <= EV_IS_DRIVER_TOLERANCE) return "exact";
+  return within(perShare, declared, roundingSlack(bridge)) ? "rounded" : "off";
 }
 
 /** What a scenario's bridge must say after its flows were summed: null when it agrees. The
@@ -239,12 +252,16 @@ export function checkDcfRecompute(
     const sumOk = rel(re.enterpriseValue, s.enterpriseValue) <= DCF_TOLERANCE;
     const bridge = bridges[name];
     let defect = bridgeDefect(dcf.flowKind, s.enterpriseValue, bridge);
-    if (defect === null && bridge && !perShareAgrees(bridge)) {
-      if (sameCurrencies || bridge.shares === 0) defect = ` · per share ${bridge.intrinsicPerShare.toFixed(2)} vs ${bridgePerShare(bridge).toFixed(2)} from the bridge`;
+    let rounded = "";
+    const match = defect === null && bridge ? perShareMatch(bridge) : "exact";
+    if (bridge && match !== "exact") {
+      const perShare = ` · per share ${formatBarePrice(bridge.intrinsicPerShare)} vs ${formatBarePrice(bridgePerShare(bridge))} from the bridge`;
+      if (match === "rounded") rounded = `${perShare}, within rounding`;
+      else if (sameCurrencies || bridge.shares === 0) defect = perShare;
       else unchecked = true;
     }
     ok &&= sumOk && defect === null;
-    parts.push(`${name} ${amount(s.enterpriseValue)} vs ${amount(re.enterpriseValue)} recomputed${defect ?? ""} · terminal ${(re.terminalShare * 100).toFixed(0)}%`);
+    parts.push(`${name} ${amount(s.enterpriseValue)} vs ${amount(re.enterpriseValue)} recomputed${defect ?? rounded} · terminal ${(re.terminalShare * 100).toFixed(0)}%`);
   }
   if (num(assumedWacc) && !within(dcf.base.discountRate, assumedWacc, RATE_TOLERANCE_PP)) {
     ok = false;

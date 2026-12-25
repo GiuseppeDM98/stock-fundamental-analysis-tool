@@ -20,8 +20,8 @@ type Props = {
 };
 
 export default function AnalystFinalCard({ final, gates, revisions, priceSource }: Props) {
-  const { t } = useLanguage();
-  const killPrice = formatKillPrice(final);
+  const { t, locale } = useLanguage();
+  const killPrice = formatKillPrice(final, locale);
 
   return (
     <div className="mt-3 rounded-lg border border-slate-700/60 bg-slate-950/40 p-3 print:break-inside-avoid">
