@@ -120,6 +120,8 @@ const analysisRow = (overrides: Record<string, unknown> = {}) => ({
   datasetId: "ds1",
   groundingJson: null,
   mosPercent: 20,
+  currency: "EUR",
+  updateNotesMd: null,
   reportMd: "## 1. Saved report",
   priceAtAnalysis: 9,
   priceCurrency: "EUR",
@@ -363,7 +365,7 @@ describe("POST /api/ai/deep-value/verify — phase reconcile", () => {
     const evs = await events(await POST(reconcilePhase()));
     expect(textOf(evs).startsWith("Critique\n")).toBe(true);
     expect(textOf(evs)).not.toContain("chatter");
-    expect(saveLensCritique).toHaveBeenCalledWith("an1", "u1", "skeptic", "Critique\n");
+    expect(saveLensCritique).toHaveBeenCalledWith("an1", "u1", "skeptic", "Critique\n", BLIND_COLUMN);
     // The numbers are the next request's: a JSON in the critique is never written as a result.
     expect(saveLensResult).not.toHaveBeenCalled();
     expect(evs.at(-1)).toEqual({ type: "done" });
@@ -422,10 +424,10 @@ describe("POST /api/ai/deep-value/verify — phase reconcile", () => {
     expect(evs.at(-1)).toEqual({ type: "done" });
   });
 
-  it("ends with an error when the row was deleted during the phase", async () => {
+  it("ends with an error not to retry when the row holds another commitment, or is gone", async () => {
     reconcileTurn(["<!--critique-->Critique\n"]);
     saveLensCritique.mockResolvedValue(0);
-    expect((await events(await POST(reconcilePhase()))).at(-1)).toMatchObject({ type: "error", retryable: false });
+    expect((await events(await POST(reconcilePhase()))).at(-1)).toEqual({ type: "error", error: "This lens was run again elsewhere: reload the page.", retryable: false });
   });
 });
 
@@ -454,7 +456,9 @@ describe("POST /api/ai/deep-value/verify — phase final", () => {
   it("writes the numbers with the critique read from the row, which the store puts in its where", async () => {
     finalTurn(FINAL);
     await events(await POST(finalPhase()));
-    const [id, userId, angle, critique, result] = saveLensResult.mock.calls[0];
+    const [id, userId, angle, critique, result, currency] = saveLensResult.mock.calls[0];
+    // The analysis's currency, for the store to compare the lens's with.
+    expect(currency).toBe("EUR");
     expect([id, userId, angle, critique]).toEqual(["an1", "u1", "skeptic", CRITIQUE_COLUMN]);
     expect(result.base.intrinsic).toBe(120);
     expect(saveLensCritique).not.toHaveBeenCalled();
@@ -649,5 +653,138 @@ describe("POST /api/ai/deep-value/verify — effort, row and gates", () => {
     await events(await POST(blindPhase()));
     expect(runStreamMock).toHaveBeenCalledTimes(1);
     expect(datasetFindFirst).not.toHaveBeenCalled();
+  });
+});
+
+// Invented. Notes with a rate and a beta; a lens whose bull year is not the others', whose cost
+// of equity does not add up, and whose kill price is its bear value.
+const NOTES = 'Notes.\n\n```json\n{ "riskFree": { "value": 3.5 }, "beta": { "value": 1, "kind": "company" } }\n```';
+const DECLARED = (() => {
+  const scenario = (intrinsicValue: number, driverYear: number, probability: number) => ({
+    intrinsicValue,
+    probability,
+    bridge: { driver: "Net income", driverValue: intrinsicValue * 10, driverYear, multiple: 10, netDebt: 0, minorities: 0, shares: 100, intrinsicPerShare: intrinsicValue },
+  });
+  return {
+    method: "P/E", sector: "S", currency: "EUR", units: "millions",
+    bull: scenario(130, 2027, 0.25), base: scenario(110, 2026, 0.5), bear: scenario(80, 2026, 0.25),
+    assumptions: { wacc: 9.5, roic: null, terminalGrowth: null },
+    costOfCapital: { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9.5, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9.5 },
+    killPrice: 80,
+  };
+})();
+const fence = (value: unknown) => "```json\n" + JSON.stringify(value) + "\n```";
+
+describe("POST /api/ai/deep-value/verify — the lens's own numbers, checked before its last request", () => {
+  /** Phase 1 run for real, then the row as it stands before Phase 3. */
+  async function rowAfterBlind(overrides: Record<string, unknown> = {}) {
+    analysisFindFirst.mockResolvedValue(analysisRow({ updateNotesMd: NOTES }));
+    blindTurn(`${fence(DECLARED)}\nrationale`);
+    await events(await POST(blindPhase()));
+    const saved = saveLensBlind.mock.calls.at(-1)![3];
+    return { saved, row: analysisRow({ updateNotesMd: NOTES, reviewMd: CRITIQUE_COLUMN, reviewBlindJson: JSON.stringify(saved), ...overrides }) };
+  }
+  const OWN_GATES = "--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS";
+
+  it("gives Phase 1 the fixed inputs and nothing of the valuation's own conclusion", async () => {
+    const run = { samples: [{ method: "P/E", bear: 71.17, base: 97.31, bull: 141.9 }], failedGates: [] };
+    analysisFindFirst.mockResolvedValue(
+      analysisRow({ updateNotesMd: NOTES, resultJson: JSON.stringify({ ...JSON.parse(BASE_RESULT_JSON), base: { fairValue: 77.77, intrinsic: 97.21 }, run }) })
+    );
+    blindTurn(`${fence(DECLARED)}\nrationale`);
+    await events(await POST(blindPhase()));
+    const prompt = userPromptOf(0);
+    expect(prompt).toContain("FIXED INPUTS (found by the research step; you do not choose them)\n- Risk-free rate: 3.5%");
+    for (const figure of ["97.21", "97.31", "77.77", "71.17"]) expect(prompt).not.toContain(figure);
+  });
+
+  it("carries the fixed inputs block even when the notes have no facts", async () => {
+    blindTurn(`${BLIND}\nrationale`);
+    await events(await POST(blindPhase()));
+    expect(userPromptOf(0)).toContain("- Beta: not found by the research step");
+  });
+
+  it("stamps the contract on both saved JSONs, and never sends it back to the model", async () => {
+    const { saved, row } = await rowAfterBlind();
+    expect(saved.contract).toBe(2);
+    expect(saved.costOfCapital.beta).toBe(1);
+    analysisFindFirst.mockResolvedValue(row);
+    finalTurn(fence({ ...DECLARED, revisions: [{ scenario: "base", from: 110, to: 108, reason: "gate: horizon_consistent" }] }));
+    await events(await POST(finalPhase()));
+    expect(paramsOf(1).messages[1].content).not.toContain('"contract"');
+    expect(paramsOf(1).messages[1].content).toContain('"costOfCapital"');
+    const final = saveLensResult.mock.calls[0][4];
+    expect(final.contract).toBe(2);
+    // A repair's reason is text like any other: kept as written.
+    expect(final.revisions).toEqual([{ scenario: "base", from: 110, to: 108, reason: "gate: horizon_consistent" }]);
+  });
+
+  it("names in Phase 3 the arithmetic checks its commitment failed, and none that reads the price", async () => {
+    const { row } = await rowAfterBlind();
+    analysisFindFirst.mockResolvedValue(row);
+    finalTurn(fence(DECLARED));
+    await events(await POST(finalPhase()));
+    const prompt = userPromptOf(1);
+    const block = prompt.slice(prompt.indexOf(OWN_GATES));
+    expect(block).toContain("FAIL horizon_consistent — bull 2027 · base 2026 · bear 2026");
+    expect(block).toContain("FAIL cost_of_capital — Ke 3.50 + 1.00 × 5.50 + 0.00 = 9.00 (declared 9.50)");
+    expect(block).toContain("FAIL kill_price — 80.00 is the bear value restated");
+    expect(block.match(/kill_price/g)).toHaveLength(1);
+    // The bear value (80) is far above the price (10): a gate of the market, never named here.
+    expect(block).not.toContain("bear_breaks_price");
+    // Those of the base report stay in the critique's message.
+    expect(paramsOf(1).messages[2].content).toContain("--- DETERMINISTIC GATES ON THE BASE REPORT");
+  });
+
+  it("judges the lens's inputs with the facts of the notes, and lets a beta it argued for stand", async () => {
+    analysisFindFirst.mockResolvedValue(
+      analysisRow({ updateNotesMd: NOTES.replace('"beta": { "value": 1,', '"beta": { "value": 1.4,'), reviewMd: CRITIQUE_COLUMN, reviewBlindJson: (await rowAfterBlind()).row.reviewBlindJson })
+    );
+    finalTurn(fence(DECLARED));
+    await events(await POST(finalPhase()));
+    const prompt = userPromptOf(1);
+    expect(prompt).toContain("FAIL fixed_inputs — premium 5.50 vs 5.50 (fixed) · risk-free 3.50 vs 3.50 · beta 1.00 vs 1.40");
+    expect(prompt).toContain("fixed_inputs: a beta between 0.3 and 2.5 that your Phase-1 rationale argued for may stay");
+  });
+
+  it("tells a Skeptic that left its kill price out, and asks none of another lens", async () => {
+    const { saved } = await rowAfterBlind();
+    const { killPrice: _killPrice, ...without } = saved;
+    for (const [angle, column, critique, expected] of [["skeptic", "reviewBlindJson", "reviewMd", true], ["quality", "qualityBlindJson", "qualityCritiqueMd", false]] as const) {
+      runStreamMock.mockClear();
+      analysisFindFirst.mockResolvedValue(analysisRow({ updateNotesMd: NOTES, [critique]: CRITIQUE_COLUMN, [column]: JSON.stringify(without) }));
+      finalTurn(fence(DECLARED));
+      await events(await POST(finalPhase({ angle })));
+      expect(userPromptOf(0).includes("FAIL kill_price — not declared")).toBe(expected);
+    }
+  });
+
+  it("reads the currency of an analysis in pence from its result: the column holds ISO codes alone", async () => {
+    const { row } = await rowAfterBlind({ currency: null, resultJson: JSON.stringify({ ...JSON.parse(BASE_RESULT_JSON), currency: "GBp" }) });
+    analysisFindFirst.mockResolvedValue(row);
+    finalTurn(fence(DECLARED));
+    await events(await POST(finalPhase()));
+    expect(saveLensResult.mock.calls[0][5]).toBe("GBp");
+  });
+
+  it("asks nothing of a lens without a commitment", async () => {
+    analysisFindFirst.mockResolvedValue(analysisRow({ updateNotesMd: NOTES, reviewMd: CRITIQUE_COLUMN, reviewBlindJson: null }));
+    finalTurn(fence(DECLARED));
+    await events(await POST(finalPhase()));
+    expect(userPromptOf(0)).not.toContain(OWN_GATES);
+    // The review that replaces the blind message carries the fixed inputs too.
+    expect(paramsOf(0).messages[0].content).toContain("- Risk-free rate: 3.5%");
+  });
+
+  it("computes them on the price saved with the analysis when Phase 1 had none, and not at all without any", async () => {
+    const { saved } = await rowAfterBlind();
+    const noQuote = JSON.stringify({ ...saved, phase1Quote: null });
+    for (const [priceAtAnalysis, expected] of [[9, true], [null, false]] as const) {
+      runStreamMock.mockClear();
+      analysisFindFirst.mockResolvedValue(analysisRow({ updateNotesMd: NOTES, reviewMd: CRITIQUE_COLUMN, reviewBlindJson: noQuote, priceAtAnalysis }));
+      finalTurn(fence(DECLARED));
+      await events(await POST(finalPhase()));
+      expect(userPromptOf(0).includes(OWN_GATES)).toBe(expected);
+    }
   });
 });

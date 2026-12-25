@@ -57,9 +57,19 @@ describe("parseUpdateFacts", () => {
     expect(read({ source: long.repeat(6) })?.source).toBeNull();
   });
 
-  it("keeps a sector beta apart from the company's, and drops an impossible one", () => {
+  it("hands the beta back to the model when the one found is outside the plausible range", () => {
+    const prompt = (value: number) => formatUpdateFactsForPrompt(parseUpdateFacts(fence({ ...FACTS, beta: { value, kind: "company" } })), 5.5);
+    expect(prompt(0.149)).toContain("- Beta: 0.149 — company (as of undated, no source) — NOT a fixed input: outside the plausible range 0.3–2.5, so do not use it.");
+    expect(prompt(2.6)).toContain("NOT a fixed input");
+    // Negative or absurd: refused with its figure, never «not found».
+    for (const value of [-0.05, 0, 12]) expect(prompt(value)).toContain(`- Beta: ${value} — company (as of undated, no source) — NOT a fixed input`);
+    expect(formatUpdateFactsForPrompt(parseUpdateFacts(fence({ ...FACTS, beta: null })), 5.5)).toContain("- Beta: not found by the research step: state your own, between 0.3 and 2.5");
+    for (const value of [0.3, 0.9, 2.5]) expect(prompt(value)).not.toContain("NOT a fixed input");
+  });
+
+  it("keeps a sector beta apart from the company's, and an impossible one to refuse it by name", () => {
     expect(parseUpdateFacts(fence({ ...FACTS, beta: { value: 1.2, kind: "sector" } }))?.beta).toMatchObject({ value: 1.2, kind: "sector" });
-    expect(parseUpdateFacts(fence({ ...FACTS, beta: { value: 12, kind: "company" } }))?.beta).toBeNull();
+    expect(parseUpdateFacts(fence({ ...FACTS, beta: { value: 12, kind: "company" } }))?.beta).toMatchObject({ value: 12 });
   });
 });
 

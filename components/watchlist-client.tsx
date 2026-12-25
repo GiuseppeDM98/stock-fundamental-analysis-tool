@@ -6,8 +6,8 @@
 //
 // Each ticker is a card (compact → expandable) that reuses the saved-analyses valuation
 // ruler: it sources the user's latest saved Deep Value analysis per ticker, shows the
-// intrinsic fair value AND the buy target on one bear→bull axis, and — when a red-team
-// Analyst Review exists — the reviewer's fair value + the analysis↔reviewer consensus. The
+// intrinsic fair value AND the buy target on one bear→bull axis, and — for each analyst
+// lens that ran — its fair value, with the range of the lenses under the table. The
 // buy target is the one every verdict is measured on, at the analysis's margin: a row carries none.
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
@@ -18,12 +18,12 @@ import { isDone } from "@/lib/report/run-status";
 import type { WatchlistItem, WatchlistSettings } from "@/types/watchlist";
 import type { SavedAnalysis, AnalystAngle } from "@/types/analysis";
 import type { Translations } from "@/lib/i18n/translations";
-import { ValuationRuler, ComparisonTable, type Triple } from "@/components/report/valuation-ruler";
+import { ValuationRuler, ComparisonTable, LensRangeLine, type Triple } from "@/components/report/valuation-ruler";
 import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
 import { ReliabilityBadge } from "@/components/report/reliability-badge";
 import { priceDigits } from "@/lib/format";
 import { grossUpTriple } from "@/lib/report/valuation";
-import { presentAnalysts, meanTriple } from "@/lib/report/consensus";
+import { presentAnalysts } from "@/lib/report/consensus";
 import { latestAnalysisWithValues } from "@/lib/report/latest-analysis";
 import { readValuation } from "@/lib/report/valuation-read";
 import { EarningsBadge } from "@/components/earnings-badge";
@@ -158,8 +158,8 @@ interface CardProps {
 /**
  * One ticker: compact by default (price + verdict + mini ruler), expands to the full
  * valuation ruler + comparison table + edit controls. Reuses the saved-analyses ruler so
- * the two pages read identically, buy target included; reviewer + consensus are secondary
- * marks (verdict/Δ% are read on the consensus once a lens ran, as on /analyses).
+ * the two pages read identically, buy target included; the lenses are secondary
+ * marks (verdict/Δ% are read on the analysis alone, as on /analyses).
  */
 function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, refreshingEarnings, onRefreshEarnings, onDelete, onSave, t }: CardProps) {
   const [expanded, setExpanded] = useState(false);
@@ -197,13 +197,10 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
   const analystsBT = analysis
     ? presentAnalysts(analysis).map(({ angle, triple }) => ({ key: angle, label: analystLabel(angle), triple }))
     : [];
-  // Consensus (mean of base + every analyst) — none until an analyst runs.
-  const consensusBT = analysisBT && analystsBT.length > 0 ? meanTriple([analysisBT, ...analystsBT.map((a) => a.triple)]) : undefined;
   const intrinsic = analysisBT ? grossUpTriple(analysisBT, mos) : null;
 
-  // Verdict/zones prefer the consensus (base analysis + every analyst lens that ran) over
-  // the base analysis alone — the read decides, the same rule as /analyses, the portfolio
-  // and the digest.
+  // Verdict and zones come from the read, the same as /analyses, the portfolio and the
+  // digest: measured on the analysis's own valuation.
   const verdictBaseIntrinsic = read?.intrinsic.base ?? null;
   const buyTargetBase = read?.buyTarget.base ?? null;
   const verdict: Verdict | null = read?.verdict ?? null;
@@ -220,8 +217,6 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
         analysisLabel: level === "intrinsic" ? t("fvShort") : t("buyTargetBarLabel"),
         analysis: markOf(analysisBT),
         analysts: analystsBT.map(({ key, label, triple }) => ({ key, label, value: markOf(triple) })),
-        consensusLabel: t("consensusLabel"),
-        consensus: consensusBT ? markOf(consensusBT) : undefined,
       }
     : null;
 
@@ -359,13 +354,7 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                   <span className="text-slate-400">
                     {" · "}
                     {Math.abs(buyTargetPct).toFixed(0)}%{" "}
-                    {consensusBT
-                      ? buyTargetPct <= 0
-                        ? t("belowBuyTargetConsensusPhrase")
-                        : t("aboveBuyTargetConsensusPhrase")
-                      : buyTargetPct <= 0
-                        ? t("belowBuyTargetPhrase")
-                        : t("aboveBuyTargetPhrase")}
+                    {buyTargetPct <= 0 ? t("belowBuyTargetPhrase") : t("aboveBuyTargetPhrase")}
                   </span>
                   )}{" "}
                   <ReliabilityBadge reliability={read?.reliability ?? null} />
@@ -411,18 +400,17 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
               <ComparisonTable
                 analysis={analysisBT!}
                 analysts={analystsBT}
-                consensus={consensusBT}
                 mos={mos}
                 level={level}
                 currency={currency}
                 labels={{
                   analysis: t("analysisLabel"),
-                  consensus: t("consensusLabel"),
                   bear: t("bearLabel"),
                   base: t("baseLabel"),
                   bull: t("bullLabel"),
                 }}
               />
+              {read?.lensRange && <LensRangeLine range={read.lensRange} base={read.intrinsic.base} mos={mos} level={level} />}
             </>
           ) : (
             <p className="text-xs text-slate-500">{t("watchlistNoLastRun")}</p>
@@ -626,7 +614,7 @@ export default function WatchlistClient() {
   const [earnings, setEarnings] = useState<Record<string, EarningsEstimate>>({});
   const [refreshingEarnings, setRefreshingEarnings] = useState<Record<string, boolean>>({});
   // Latest saved Deep Value analysis per ticker — the full row, so the card can read the
-  // reviewer's fair values + consensus (not just a lossy derived shape).
+  // reviewers' fair values (not just a lossy derived shape).
   const [latestAnalyses, setLatestAnalyses] = useState<Record<string, SavedAnalysis>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

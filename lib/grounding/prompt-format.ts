@@ -11,7 +11,8 @@ import type { MultipleStats, MultipleKey, ValuationGrid, MarketImplied, ImpliedE
 import { computeBasisReconciliation, type BasisReconciliation } from "@/lib/grounding/basis";
 import { checkReconciliation, checkCurrencyMismatch } from "@/lib/grounding/reconcile";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
-import type { Gate } from "@/lib/grounding/postcheck";
+import { LENS_REPAIRABLE_GATES, type Gate, type GateCode } from "@/lib/grounding/postcheck";
+import { PLAUSIBLE_BETA } from "@/lib/ai/valuation-constants";
 import { parseBlockFailureDetail } from "@/lib/grounding-warnings";
 
 /** Everything formatGroundingForPrompt needs — the raw blocks (section 1) plus the
@@ -386,6 +387,37 @@ export function formatGroundingForPrompt(ctx: GroundingPromptContext): string {
 export function formatGatesForPrompt(gates: Gate[]): string {
   const lines = gates.map((g) => `${g.status === "pass" ? "✓" : g.status === "fail" ? "✗" : "—"} ${g.code}: ${g.detail}`);
   return `--- DETERMINISTIC GATES ON THE BASE REPORT (computed in code — NOT the model's judgment) ---\n${lines.join("\n")}\n--- END DETERMINISTIC GATES ---`;
+}
+
+/** The repairable checks whose correction moves no value: the unit's name, the weights, the kill price. */
+const STANDALONE_GATES: GateCode[] = ["units_match", "probabilities", "kill_price"];
+
+/** The failed checks on a lens's own Phase-1 numbers, for its last request. Only the
+ *  repairable ones, and only the failures: a pass asks nothing of the lens. */
+export function formatLensGatesForPrompt(gates: Gate[]): string {
+  const own = gates.filter((g) => LENS_REPAIRABLE_GATES.includes(g.code));
+  const failed = own.filter((g) => g.status === "fail");
+  const passed = own.filter((g) => g.status === "pass").length;
+  const unavailable = own.filter((g) => g.status === "unavailable").length;
+  const body = failed.length
+    ? failed.map((g) => `FAIL ${g.code} — ${g.detail}`).join("\n")
+    : "No check failed on your Phase-1 numbers.";
+  // The one check of the list the system prompt allows a lens to fail on purpose. Told only to
+  // repair it, two real lenses wrote the found beta back and kept their rate by filling
+  // extraPremium with the difference (2026-12-25): a green check on a reason lost.
+  const betaNote = failed.some((g) => g.code === "fixed_inputs")
+    ? `\nfixed_inputs: a beta between ${PLAUSIBLE_BETA.min} and ${PLAUSIBLE_BETA.max} that your Phase-1 rationale argued for may stay as it is; repair it if you gave no reason or it is outside that range, and never by moving the difference into extraPremium. The premium, and a risk-free rate FIXED INPUTS gives, are never yours to choose.`
+    : "";
+  // Told only to repair, two real lenses put the scenarios on one year and kept the value to
+  // the cent: one relabelled the year, the other fitted the multiple to it (2026-12-25).
+  // Not for a check of a label or of a figure nothing is built on: there the value must stay.
+  const redoNote = failed.some((g) => !STANDALONE_GATES.includes(g.code))
+    ? "\nA repair redoes the sum: correct the piece the check names, then recompute every value built on it and let the value move. Never change a year, a label or a multiple so that the old value comes back."
+    : "";
+  const horizonNote = failed.some((g) => g.code === "horizon_consistent")
+    ? "\nhorizon_consistent: bring the scenarios to one year. A scenario that changes year takes THAT year's own driver (the figure you expect for it, not the one you had for the other year) and the multiple you would apply to it, and its value is recomputed from the two."
+    : "";
+  return `--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS (computed in code — NOT a judgment) ---\n${body}${redoNote}${horizonNote}${betaNote}\n${passed} checks passed, ${unavailable} could not be computed.\n--- END GATES ---`;
 }
 
 /**

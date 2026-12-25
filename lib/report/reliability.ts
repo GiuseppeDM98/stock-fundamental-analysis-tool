@@ -32,7 +32,7 @@ const CROSS_CHECK_FAR = 0.25; // the cross_check gate's own tolerance
 
 export type ReliabilityInput = {
   samples: ValuationSample[];
-  /** The analysis's own intrinsic base: never the consensus. */
+  /** The analysis's own intrinsic base. */
   baseIntrinsic: number;
   crossCheckIntrinsic: number | null;
   /** The lenses' intrinsic bases; empty when none ran. */

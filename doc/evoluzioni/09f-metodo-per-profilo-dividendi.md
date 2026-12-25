@@ -1,7 +1,7 @@
 # 09f — Il metodo per profilo; il DDM di controllo sopra soglia; rendimento implicito e sentiero pagabile
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.3, § 2.4, proposta 6); riletta in modo adversariale il 2026-11-29: 43 rilievi, 20 decisioni (D-190, D-197, D-199, D-206, D-207, D-208, D-209, T-99, T-100, T-115, T-118, T-137…T-145).
-> **Branch**: `feature/method-by-profile` da `develop`. **Dipende da**: 09b unita il 2026-12-24 (`costOfCapital`, `leverBasis`, i fatti della nota web, `contract`, `readSavedResult`, `scripts/comparison-run.ts`), 09c unita il 2026-12-25 (i campioni, `run`), 09d1 unita il 2026-12-25 (`intrinsic`), 09d2 unita il 2026-12-25 (`ARITHMETIC_GATES`), 09e (`opts.isLens`, `LENS_UNDECLARED_GATES`). **La leggono**: 09g (il profilo finanziario, le righe per profilo, le lenti sul profilo finanziario), 07b, 08b.
+> **Branch**: `feature/method-by-profile` da `develop`. **Dipende da**: 09b unita il 2026-12-24 (`costOfCapital`, `leverBasis`, i fatti della nota web, `contract`, `readSavedResult`, `scripts/comparison-run.ts`), 09c unita il 2026-12-25 (i campioni, `run`), 09d1 unita il 2026-12-25 (`intrinsic`), 09d2 unita il 2026-12-25 (`ARITHMETIC_GATES`), 09e unita il 2026-12-25 (`opts.isLens`, `LENS_UNDECLARED_GATES`). **La leggono**: 09g (il profilo finanziario, le righe per profilo, le lenti sul profilo finanziario), 07b, 08b.
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-120 (ribaltata solo su «dopo tutta la serie»), D-181, D-182, D-190, D-197, D-199, D-206…D-209; scelte T-95…T-98, T-99, T-100, T-101, T-115, T-118, T-137…T-145; contratto C-33 (e C-26, C-29, C-30, C-31, C-32, che qui cambiano); regole § 7: 1, 8, 9, 13, 14, 16, 17.
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `confronto.json`, `revisione.json`, `revisione3.json`, `letture.json`)
@@ -419,7 +419,8 @@ function checkImpliedReturn(result: ParsedAnalystResult, required: RequiredMetho
 | fase `valuation` (server, 09c) | `{ profile }`, quello di inizio richiesta | `run.failedGates` conta i tre gate nuovi |
 | `components/report/valuation-checks-card.tsx` (pagina salvata, pannello live a run finita) | `{ profile: result.run?.profile ?? null }` | i tre gate sulla card; senza `run.profile` «saved before this check» |
 | `verify/route.ts`, `buildBaseGatesText` | `{ profile: saved.run?.profile ?? null }` | la lente legge i gate del report coi tre nuovi |
-| `components/analyst-panel.tsx` (due chiamate), `verify/route.ts` terza richiesta | `{ isLens: true }`, invariato | i tre gate e il ramo DDM «non calcolabile», nascosti sulle card |
+| `components/analyst-panel.tsx` (due chiamate), `verify/route.ts` terza richiesta | `{ isLens: true }`, invariato | i tre gate «non calcolabile», nascosti sulle card; il ramo DDM di `cross_check_basis` «non calcolabile», visibile sulla sola card della prima fase |
+| `scripts/comparison-run.ts`, `exportAnalysis` | `{ profile: result.run?.profile ?? null }` | l'export porta i tre gate, che la run di § 7 legge; `lensesOf` resta `{ isLens: true }` |
 
 Etichette dei gate (EN / IT): `groundingGateMethodByProfile` «Methods set by the company's profile» / «Metodi fissati dal profilo della società»; `groundingGateImpliedReturn` «Implied return agrees with the valuation» / «Rendimento implicito coerente con la valutazione»; `groundingGateDividendPayable` «Each scenario can pay its dividend» / «Ogni scenario può pagare il suo dividendo».
 

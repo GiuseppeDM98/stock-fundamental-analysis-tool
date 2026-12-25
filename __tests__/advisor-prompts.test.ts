@@ -67,7 +67,7 @@ describe("buildAdvisorSystemPrompt — ticker summaries", () => {
     for (const word of ["samples spread", "methods differ", "cross-check far", "lens outside", "gate failed", "weak signal"]) expect(prompt).toContain(`${word}`);
   });
 
-  it("should render one line per ticker, with consensus, verdict and the watchlist mark", () => {
+  it("should render one line per ticker, with the lens, the verdict and the watchlist mark", () => {
     const withLens = analysis("AAA", { reviewFairValueBear: 44, reviewFairValueBase: 64, reviewFairValueBull: 84 });
     const older = analysis("AAA", { id: "older", createdAt: "2026-01-01T00:00:00.000Z" });
 
@@ -76,16 +76,19 @@ describe("buildAdvisorSystemPrompt — ticker summaries", () => {
     const lines = summaryLines(prompt);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^- AAA \[DCF, 2 analyses, /);
-    expect(lines[0]).toContain("consensus base 90.0 (1 lens)");
-    expect(lines[0]).toContain("verdict WATCH (consensus)");
+    expect(lines[0]).toContain(" · lens 80.0 (1) · verdict WATCH · ");
     expect(lines[0]).not.toContain("signal");
     expect(lines[0]).toContain("on watchlist");
     expect(prompt).not.toContain("watchlist target");
-    // No lens ran on BBB: its verdict stands on the analysis alone, and no consensus is named.
+    // No lens ran on BBB: none is named.
     expect(lines[1]).toMatch(/^- BBB \[DCF, 1 analysis, /);
     // 85 between its own buy target (80) and fair value (100).
-    expect(lines[1]).toContain("verdict WATCH (analysis)");
-    expect(lines[1]).not.toContain("consensus base");
+    expect(lines[1]).toContain("verdict WATCH · ");
+    expect(lines[1]).not.toMatch(/lens/);
+    // The model is told what the range is worth.
+    expect(prompt).toContain("never part of the verdict");
+    expect(prompt).toContain("one figure when they agree, or when a single lens ran");
+    expect(prompt).not.toContain("consensus");
   });
 
   it("should say there is no saved analysis when there is no summary", () => {

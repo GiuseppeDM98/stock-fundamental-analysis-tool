@@ -49,6 +49,17 @@ describe("WebUpdateCard", () => {
     expect(container.textContent).not.toContain("riskFree");
   });
 
+  it("says of a beta no rate can stand on that it was not a fixed input, and nothing of a plausible one", () => {
+    const beta = (value: number) => {
+      const { container, unmount } = render(<WebUpdateCard notesMd={`${NOTES}\n\n\`\`\`json\n${JSON.stringify({ beta: { value, kind: "company" } })}\n\`\`\``} />);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    expect(beta(0.149)).toContain("0.149outside 0.3–2.5: not a fixed input, the valuation chooses its own");
+    expect(beta(0.9)).not.toContain("not a fixed input");
+  });
+
   it("never shows a facts block a cut run left open, and keeps the digits of a small figure", () => {
     const { container, unmount } = render(<WebUpdateCard notesMd={`${NOTES}\n\n\`\`\`json\n{ "riskFree": { "value": 3.4`} />);
     expect(container.textContent).toContain("Results after the dataset");

@@ -416,9 +416,11 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
           read={read}
           verdictLabels={{
             verdict: { buy: t("verdictBuy"), watch: t("verdictWatch"), over: t("verdictOver") },
-            below: read?.source === "consensus" ? t("belowBuyTargetConsensusPhrase") : t("belowBuyTargetPhrase"),
-            above: read?.source === "consensus" ? t("aboveBuyTargetConsensusPhrase") : t("aboveBuyTargetPhrase"),
+            below: t("belowBuyTargetPhrase"),
+            above: t("aboveBuyTargetPhrase"),
             priceNote: t("recapPriceAtAnalysis"),
+            // A run that has just ended has no lens: they run from the saved page.
+            lensRange: null,
           }}
           labels={{
             recapTableTitle: t("recapTableTitle"),

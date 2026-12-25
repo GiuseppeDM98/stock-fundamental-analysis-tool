@@ -66,13 +66,13 @@ export function pickBlindCommitment(turn1Text: string): BlindCommitment | null {
  * The assistant turn of Phase 2: the commitment as the JSON fence Phase 1 wrote, then the
  * rationale as prose — only what the model produced itself, no thinking, no tool calls. So
  * each scenario goes back in the model's own shape (`intrinsicValue`), without the buy price
- * the server added, and the rationale and the route's quote stay out of the JSON.
+ * the server added, and the rationale, the route's quote and its contract stamp stay out of the JSON.
  * @param mosFraction the analysis's margin: a commitment saved before 2026-12-25 holds buy
  *   prices alone, and its Phase 2 may still be to run.
  */
 export function buildBlindAssistantTurn(blind: DeepValueResult & { rationale?: string; phase1Quote?: Phase1Quote }, rationale: string, mosFraction: number): string {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { rationale: _omitted, phase1Quote: _quote, ...rest } = blind;
+  const { rationale: _omitted, phase1Quote: _quote, contract: _stamp, ...rest } = blind;
   const intrinsic = savedIntrinsicTriple(blind, mosFraction);
   const asWritten = (name: "bull" | "base" | "bear") => {
     const { probability, bridge } = blind[name];

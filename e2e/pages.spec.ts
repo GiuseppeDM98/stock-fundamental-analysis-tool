@@ -35,9 +35,10 @@ test("hub shows A's recently analysed tickers, last snapshot P&L and watchlist c
   await expect(strip.locator(stockHref(TICKERS.cut))).toHaveCount(0);
   // The rows no longer link a single report.
   await expect(strip.locator('a[href^="/analyses/"]')).toHaveCount(0);
-  // The panel ticker is quoted at its consensus fair value (150 on a buy target of 112.5):
-  // the same WATCH the /analyses card gives it.
+  // The panel ticker is quoted at 150, between its buy target (135) and its value (180): the
+  // same WATCH the /analyses card gives it. The strip says nothing of its lenses.
   await expect(strip.locator(stockHref(TICKERS.panel))).toContainText("WATCH");
+  await expect(strip.locator(stockHref(TICKERS.panel))).not.toContainText(/lens/i);
 
   const last = await queryOne<{ totalEur: number; costEur: number }>(
     "SELECT totalEur, costEur FROM PortfolioSnapshot WHERE userId = ? ORDER BY takenAt DESC LIMIT 1",
@@ -92,7 +93,7 @@ test("analyses list groups by ticker, counts match the DB, and a group expands",
   await expect(card.getByText(`Position: ${openPanelLot!.shares} shares @`)).toBeVisible();
   await expect(card.getByText(`Position: ${openPanelLot!.shares + closedPanelLot!.shares} shares @`)).toHaveCount(0);
 
-  for (const label of ["Skeptic", "Bull", "Quality", "Consensus"]) {
+  for (const label of ["Skeptic", "Optimist", "Quality"]) {
     await expect(card.getByText(label, { exact: true }).first()).toBeVisible();
   }
   await expect(card.getByText("Estimate evolution (history)")).toBeVisible();
@@ -166,11 +167,15 @@ test("grounded analysis detail renders the report from its stored result and the
   const gates = checks.getByText("Gates", { exact: true }).locator("xpath=following-sibling::div[1]/p");
   await expect(gates).toHaveCount(20);
   await expect(gates.filter({ hasText: "✓ Cost of capital adds up" })).toContainText("WACC 9.00 × 80% + 5.00 × (1 − 20%) × 20% = 8.00 (declared 8.00, used 8.00)");
-  await expect(gates.filter({ hasText: "✓ Inputs match the web update" })).toContainText("net debt 0.0% from the latest published · shares 0.0%");
+  await expect(gates.filter({ hasText: "✓ Inputs match the web update" })).toContainText("not judged, distance from the latest published: net debt 0.0%, shares 0.0%");
   await expect(gates.filter({ hasText: "✓ Multiple traced to its origin" })).toContainText("anchor 7.8x");
   await expect(gates.filter({ hasText: "— DCF redone from its flows" })).toContainText("not a DCF");
-  // The lens cards on the same page list none of them: each name appears once.
-  await expect(page.getByText("Cost of capital adds up")).toHaveCount(1);
+  // A lens declares its cost of capital and no other lever: the first two names are on the
+  // Skeptic's card too (saved before the check, so not computed), the other two are not.
+  await expect(page.getByText(/^— Cost of capital adds up — saved before this check$/)).toHaveCount(1);
+  await expect(page.getByText(/^— Inputs match the web update — saved before this check$/)).toHaveCount(1);
+  await expect(page.getByText("Multiple traced to its origin")).toHaveCount(1);
+  await expect(page.getByText("DCF redone from its flows")).toHaveCount(1);
 
   // The facts those checks read, from the notes' closing block, which is never printed.
   const facts = webUpdate.getByTestId("web-update-facts");
@@ -186,11 +191,11 @@ test("grounded analysis detail renders the report from its stored result and the
   expect(final.killPrice).toBe(7.9);
   expect(final.revisions[0].reason).toContain(DECOY.groundedRevisionReason);
   await expect(page.getByText(DECOY.groundedSkepticCritique)).toBeVisible();
-  await expect(page.getByText(/^✓ Final · Kill price declared — 7\.90$/)).toBeVisible();
+  await expect(page.getByText(/^✓ Final · Kill price declared, not the bear value — 7\.90$/)).toBeVisible();
   // The blind commitment is read back from reviewBlindJson too, its own kill price apart
   // from the final one.
   expect((JSON.parse(row!.reviewBlindJson!) as { killPrice: number }).killPrice).toBe(8.1);
-  await expect(page.getByText(/^✓ Kill price declared — 8\.10$/)).toBeVisible();
+  await expect(page.getByText(/^✓ Kill price declared, not the bear value — 8\.10$/)).toBeVisible();
   await expect(page.getByText(new RegExp(DECOY.groundedRevisionReason))).toBeVisible();
 
   // The dataset's tables, each year with its source: the income statement from its paste
@@ -260,6 +265,46 @@ test("on a phone a wide report table scrolls in its own box, a long address brea
 /** The value under a statistic of the dividend card, by its label. */
 const dividendTile = (page: Page, label: string) =>
   page.getByTestId("dividend-outlook").locator("dt", { hasText: label }).locator("xpath=following-sibling::dd[1]");
+
+test.describe("on a touch phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test("the Advisor's controls stay apart and inside the screen, and a link's label sits in the middle of its button", async ({ page }) => {
+    await page.goto("/advisor");
+    const controls = [page.getByRole("button", { name: "Conversations" }), page.getByRole("button", { name: "Portfolio", exact: true }), page.getByRole("button", { name: "Discovery", exact: true }), page.getByTitle("AI model")];
+    await expect(controls[3]).toBeVisible();
+    const boxes = [];
+    for (const control of controls) {
+      const box = (await control.boundingBox())!;
+      // Nothing of its label outside its own border, nor of the control outside the screen.
+      expect(await control.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      boxes.push(box);
+    }
+    for (let i = 0; i < boxes.length; i++)
+      for (const b of boxes.slice(i + 1)) {
+        const a = boxes[i];
+        expect(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+      }
+
+    // A 44px floor on a link: the words are as far from its top as from its bottom.
+    const gaps = (link: ReturnType<typeof page.getByRole>) =>
+      link.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const [box, words] = [el.getBoundingClientRect(), range.getBoundingClientRect()];
+        return { height: box.height, off: Math.abs(words.top - box.top - (box.bottom - words.bottom)) };
+      });
+    for (const [url, name] of [["/portfolio", "Analyze"], ["/analyses", /^Retry from/]] as const) {
+      await page.goto(url);
+      const link = page.getByRole("link", { name }).first();
+      await expect(link).toBeVisible();
+      const { height, off } = await gaps(link);
+      expect(height).toBeGreaterThanOrEqual(44);
+      expect(off).toBeLessThanOrEqual(2);
+    }
+  });
+});
 
 test("the grounded detail shows the dividend outlook: history, forward yield, yield on cost and the gate's coverage", async ({ page }) => {
   // The inputs, from the database: the dataset's DPS history, the declared path, the open lots.
@@ -503,10 +548,9 @@ test("when the live quote fails, the saved page reads the price at analysis ever
   await page.goto(`/analyses/${IDS.analysisPanel}`);
   await expect(page.getByText("checks against the price at analysis (live quote unavailable) · 142.00 USD")).toBeVisible();
   await expect(page.getByText("— bear 130.00 · price 142.00", { exact: true })).toBeVisible();
-  // On the recap's price row and beside the verdict: 135 < 142 ≤ 180 on the report alone,
-  // 112.50 < 142 ≤ 150 on the consensus the verdict reads.
+  // On the recap's price row and beside the verdict: 135 < 142 ≤ 180.
   await expect(page.getByText("Price at analysis", { exact: true })).toHaveCount(2);
-  await expect(page.getByText("26.2% above buy target (consensus): USD 113")).toBeVisible();
+  await expect(page.getByText("5.2% above buy target (analysis): USD 135")).toBeVisible();
   await expect(page.getByText("Current Price", { exact: true })).toHaveCount(0);
   // The banner keeps the shares and the cost, with no P&L made up from an old price.
   const banner = page.getByText("Open position:").locator("..");
@@ -515,11 +559,21 @@ test("when the live quote fails, the saved page reads the price at analysis ever
   await expect(banner).not.toContainText("Loading P&L");
 });
 
-test("the panel ticker reads the same verdict, on the consensus, on every surface that shows one", async ({ page }) => {
+test("the panel ticker reads the same verdict, on the report alone, on every surface that shows one, with the same lens range", async ({ page }) => {
   await fixClock(page);
-  // 120 sits between the two bases: above the consensus buy target (112.50, worth 150), so
-  // WATCH, and under the report's own (135), where a surface reading the report alone would
-  // say BUY. At the suite's 150 both read WATCH and the test would tell nothing apart.
+  // The range is the lowest and the highest of the three seeded columns, worth what they are
+  // at the analysis's margin: computed here from the row, not with the app's code.
+  const row = await queryOne<{ mosPercent: number; s: number; o: number; q: number }>(
+    "SELECT mosPercent, reviewFairValueBase AS s, optimistFairValueBase AS o, qualityFairValueBase AS q FROM Analysis WHERE id = ?",
+    [IDS.analysisPanel]
+  );
+  const worth = [row!.s, row!.o, row!.q].map((v) => v / (1 - row!.mosPercent / 100));
+  // The report's own base is worth 180: all three are under it, and the line says so.
+  const range = `lenses ${Math.min(...worth).toFixed(0)}–${Math.max(...worth).toFixed(0)} · 3, all below the valuation`;
+  expect(range).toBe("lenses 120–160 · 3, all below the valuation");
+  // 120 is under the report's buy target (135), so BUY; on the mean of the report and its
+  // lenses (112.50, worth 150) it would read WATCH. At the suite's 150 both read WATCH and the
+  // test would tell nothing apart.
   // A page route wins over the context's quote stub.
   await page.route(`**/api/quote/${TICKERS.panel}`, (route) =>
     route.fulfill({
@@ -543,21 +597,32 @@ test("the panel ticker reads the same verdict, on the consensus, on every surfac
 
   await page.goto("/analyses");
   const analysesCard = page.locator(".card").filter({ hasText: DECOY.panelCompany });
-  // (120 − 112.50) / 112.50 = +6.7%, printed without decimals on the lists.
-  await expect(analysesCard.getByText(verdictWord)).toHaveText("WATCH +7%");
+  // (120 − 135) / 135 = −11.1%, printed without decimals on the lists.
+  await expect(analysesCard.getByText(verdictWord)).toHaveText("BUY -11%");
+  await analysesCard.getByRole("button", { name: "Expand" }).click();
+  await expect(analysesCard.getByText(range, { exact: true })).toBeVisible();
+  // On the buy prices the line follows the table above it.
+  await analysesCard.getByRole("button", { name: "Buy Target", exact: true }).click();
+  await expect(analysesCard.getByText("lenses 90.0–120 · 3, all below the valuation", { exact: true })).toBeVisible();
+  await expect(page.getByText(/consensus/i)).toHaveCount(0);
 
   await page.goto("/watchlist");
   const watchlistCard = page.locator(".card").filter({ hasText: DECOY.panelCompany });
-  await expect(watchlistCard.getByText(verdictWord)).toHaveText("WATCH +7%");
+  await expect(watchlistCard.getByText(verdictWord)).toHaveText("BUY -11%");
+  await watchlistCard.getByRole("button", { name: "Expand" }).click();
+  await expect(watchlistCard.getByText(range, { exact: true })).toBeVisible();
+  await expect(page.getByText(/consensus/i)).toHaveCount(0);
 
   await page.goto("/");
   const strip = page.locator(".card").filter({ hasText: "Recent analyses" });
-  await expect(strip.locator(stockHref(TICKERS.panel)).getByText(verdictWord)).toHaveText("WATCH");
+  await expect(strip.locator(stockHref(TICKERS.panel)).getByText(verdictWord)).toHaveText("BUY");
 
   await page.goto(`/analyses/${IDS.analysisPanel}`);
   const report = page.locator(".print-report").first();
-  await expect(report.getByText(verdictWord)).toHaveText("WATCH");
-  await expect(report.getByText("6.7% above buy target (consensus): USD 113")).toBeVisible();
+  await expect(report.getByText(verdictWord)).toHaveText("BUY");
+  await expect(report.getByText("11.1% below buy target (analysis): USD 135")).toBeVisible();
+  await expect(report.getByText(range, { exact: true })).toBeVisible();
+  await expect(page.getByText(/consensus/i)).toHaveCount(0);
   // A live quote: nothing says the verdict is read on the price at analysis.
   await expect(report.getByText("Price at analysis", { exact: true })).toHaveCount(0);
 });
@@ -712,12 +777,24 @@ test("portfolio shows open positions, the closed-positions archive and the histo
   expect(dividendsEur).toBe(47.5);
   await expect(page.getByText("+€47.50")).toBeVisible();
 
-  // The exit signal is measured on the same basis as the /analyses verdict: the panel
-  // ticker's consensus base 112.5 at MoS 25% → intrinsic 150 = the stub price, in the
-  // analysis's own currency (USD), so it fires.
-  // It is the only held ticker at or above its intrinsic base, so exactly one pill shows.
+  // The exit signal is measured on the same basis as the /analyses verdict: the panel ticker's
+  // report is worth 180. At the stub's 150 no held ticker is at its value (the mean with its
+  // lenses is worth 150 and would fire); at 180, in the analysis's own currency, exactly one is.
+  // The open lot: the archive below holds a closed one of the same company.
+  const panelCard = page.locator("li.card").filter({ hasText: DECOY.panelCompany }).first();
+  await page.getByRole("button", { name: "Aggregated" }).click();
+  await expect(panelCard).toContainText("$150.00");
+  await expect(page.getByText("⚠ At Fair Value")).toHaveCount(0);
+  await page.route(`**/api/quote/${TICKERS.panel}`, (route) =>
+    route.fulfill({
+      status: 200,
+      json: { ticker: TICKERS.panel, shortName: TICKERS.panel, currency: "USD", exchange: "E2E", region: "US", regularMarketPrice: 180, regularMarketChange: 0, regularMarketChangePercent: 0, marketCap: null, sharesOutstanding: null, fetchedAt: "2026-01-01T00:00:00.000Z" },
+    })
+  );
+  await page.reload();
   await page.getByRole("button", { name: "Aggregated" }).click();
   await expect(page.getByText("⚠ At Fair Value")).toHaveCount(1);
+  await expect(panelCard.getByText("⚠ At Fair Value")).toBeVisible();
 });
 
 test("watchlist lists A's items and shows notes when expanded", async ({ page }) => {

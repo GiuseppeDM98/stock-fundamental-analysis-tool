@@ -17,6 +17,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
+import { sameCurrency } from "@/lib/grounding/currency";
 import { ANALYST_COLUMNS } from "@/lib/report/consensus";
 import { canRetry, retryPlanOf } from "@/lib/report/run-status";
 import type { Phase1Quote } from "@/lib/report/parse-deep-value-json";
@@ -311,9 +312,11 @@ export async function saveLensBlind(
  * Writes a lens's critique and clears its numbers in the same update: a new critique makes
  * the previous final valuation stale, and "critique present, result absent" is how the panel
  * knows the final numbers are still to run.
+ * @param blindJson - The commitment the critique request read from the row (null: a degraded
+ *   Phase 1): a row that holds another one, from a run started meanwhile, is not touched.
  * @returns rows touched.
  */
-export async function saveLensCritique(id: string, userId: string, angle: AnalystAngle, critiqueMd: string): Promise<number> {
+export async function saveLensCritique(id: string, userId: string, angle: AnalystAngle, critiqueMd: string, blindJson: string | null): Promise<number> {
   const c = ANALYST_COLUMNS[angle];
   const data = {
     [c.critique]: critiqueMd,
@@ -323,7 +326,7 @@ export async function saveLensCritique(id: string, userId: string, angle: Analys
     [c.method]: null,
     [c.result]: null,
   } as Prisma.AnalysisUpdateManyMutationInput;
-  const { count } = await db.analysis.updateMany({ where: { id, userId }, data });
+  const { count } = await db.analysis.updateMany({ where: { id, userId, [c.blind]: blindJson } as Prisma.AnalysisWhereInput, data });
   return count;
 }
 
@@ -332,14 +335,26 @@ export async function saveLensCritique(id: string, userId: string, angle: Analys
  * @param critiqueMd - The critique the final request read from the row: a row whose critique
  *   is no longer that text (a new Phase 1 cleared it, or another tab wrote a new one) is not
  *   touched, so numbers never sit next to a critique that did not produce them.
+ * @param analysisCurrency - The currency of the analysis's own values. The three value columns
+ *   are compared with those everywhere, never converted: a lens that answered in another
+ *   currency (pence on an analysis in pounds) keeps its JSON, which its own card reads, and
+ *   leaves them empty.
  * @returns rows touched.
  */
-export async function saveLensResult(id: string, userId: string, angle: AnalystAngle, critiqueMd: string, result: AnalystResult): Promise<number> {
+export async function saveLensResult(
+  id: string,
+  userId: string,
+  angle: AnalystAngle,
+  critiqueMd: string,
+  result: AnalystResult,
+  analysisCurrency: string | null
+): Promise<number> {
   const c = ANALYST_COLUMNS[angle];
+  const comparable = sameCurrency(result.currency, analysisCurrency);
   const data = {
-    [c.bull]: result.bull.fairValue,
-    [c.base]: result.base.fairValue,
-    [c.bear]: result.bear.fairValue,
+    [c.bull]: comparable ? result.bull.fairValue : null,
+    [c.base]: comparable ? result.base.fairValue : null,
+    [c.bear]: comparable ? result.bear.fairValue : null,
     [c.method]: result.method.slice(0, 40),
     [c.result]: JSON.stringify(result),
   } as Prisma.AnalysisUpdateManyMutationInput;
@@ -353,6 +368,8 @@ export type LensRow = {
   datasetId: string | null;
   groundingJson: string | null;
   mosPercent: number;
+  // The currency of the analysis's values, the only one a lens's numbers are compared in.
+  currency: string | null;
   reportLanguage: string | null;
   ticker: string;
   blindJson: string | null;
@@ -361,7 +378,8 @@ export type LensRow = {
   // For the base report's gates: its result column, the price saved with it (in the
   // quote's own currency) and the save date the prompt quotes when the quote fails.
   resultJson: string | null;
-  // The web update's notes, for the facts block the base report's fixed_inputs gate reads.
+  // The web update's notes, for the facts block: the fixed inputs of the lens, and what the
+  // fixed_inputs gates read.
   updateNotesMd: string | null;
   priceAtAnalysis: number | null;
   priceCurrency: string | null;
@@ -379,6 +397,7 @@ export async function readLensRow(id: string, userId: string, angle: AnalystAngl
       datasetId: true,
       groundingJson: true,
       mosPercent: true,
+      currency: true,
       reportLanguage: true,
       ticker: true,
       resultJson: true,

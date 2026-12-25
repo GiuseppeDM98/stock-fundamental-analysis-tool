@@ -6,7 +6,14 @@
  *  5.5 in 16 runs of 22 and 4.5-5.0 on one ticker, with the same WACC in all five. */
 export const EQUITY_RISK_PREMIUM_PP = 5.5;
 
+/** The betas a cost of equity can stand on (the owner, 2026-12-25). A published beta outside
+ *  them is a statistic of a thinly traded share, not a risk: 0.149 for a listed bank, which
+ *  every lens refused in its first answer. Such a beta is shown, and is no fixed input. */
+export const PLAUSIBLE_BETA = { min: 0.3, max: 2.5 };
+export const isPlausibleBeta = (beta: number): boolean => beta >= PLAUSIBLE_BETA.min && beta <= PLAUSIBLE_BETA.max;
+
 /** The contract a valuation is written under. The server stamps it on the result when the
- *  valuation ends; the model never writes it. 2 = declared levers (cost of capital, lever
+ *  valuation ends, and on a lens's numbers when its first and last phase end; the model never
+ *  writes it. 2 = declared levers (cost of capital, lever
  *  basis, DCF flows). A saved result without it predates them. */
 export const VALUATION_CONTRACT = 2;

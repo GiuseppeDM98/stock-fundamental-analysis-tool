@@ -32,11 +32,13 @@ const phaseDone = (stage: "reconcile" | "final") => sseOk([{ type: "stage", stag
 // A stream that ends with no terminal event: a function the platform killed.
 const phaseCut = (stage: "blind" | "reconcile" | "final") => sseOk([{ type: "stage", stage }]);
 
+const onRow = vi.fn();
+
 /** `seen` collects the state of every render, so a test can say a state never showed. */
-function renderLens(seen: string[] = []) {
+function renderLens(seen: string[] = [], knownBlindJson?: string) {
   return renderHook(
     () => {
-      const run = useLensRun("a1", "skeptic", DEFAULT_AI_SETTINGS, "English", { ticker: "AAA" });
+      const run = useLensRun("a1", "skeptic", DEFAULT_AI_SETTINGS, "English", { ticker: "AAA", onRow, knownBlindJson });
       seen.push(run.state.kind);
       return run;
     },
@@ -49,6 +51,7 @@ describe("useLensRun", () => {
 
   beforeEach(() => {
     fetchMock.mockReset();
+    onRow.mockReset();
     vi.stubGlobal("fetch", fetchMock);
     vi.mocked(fetchAnalysis).mockReset().mockResolvedValue(COMPLETE as never);
   });
@@ -148,6 +151,18 @@ describe("useLensRun", () => {
     expect(result.current.state).toEqual({ kind: "done" });
   });
 
+  it("a blind cut on a row left at an earlier run's commitment fails at blind, and never goes on with that one", async () => {
+    fetchMock.mockResolvedValueOnce(phaseCut("blind"));
+    vi.mocked(fetchAnalysis).mockResolvedValue(AFTER_BLIND as never);
+    const { result } = renderLens([], AFTER_BLIND.reviewBlindJson);
+
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(phasesSent(fetchMock)).toEqual(["blind"]);
+    expect(result.current.state).toMatchObject({ kind: "failed", retryable: true, resumeFrom: "blind" });
+  });
+
   it("a reconcile answered 503 fails retryable with the route's sentence, resuming at reconcile", async () => {
     fetchMock.mockResolvedValueOnce(blindDone()).mockResolvedValueOnce(jsonResponse(503, { error: "The AI service is busy." }));
     vi.mocked(fetchAnalysis).mockResolvedValue(AFTER_BLIND as never);
@@ -171,7 +186,7 @@ describe("useLensRun", () => {
     expect(result.current.state).toEqual({ kind: "failed", error: "The AI service is busy.", retryable: true, resumeFrom: "reconcile" });
   });
 
-  it("a final the route refuses as such fails not retryable, without re-reading the row", async () => {
+  it("a final the route refuses as such fails not retryable, and still brings the page up to date", async () => {
     fetchMock.mockResolvedValueOnce(sseOk([{ type: "stage", stage: "final" }, { type: "error", error: "Declined.", retryable: false }]));
     const { result } = renderLens();
 
@@ -179,7 +194,55 @@ describe("useLensRun", () => {
       await result.current.start("final");
     });
     expect(phasesSent(fetchMock)).toEqual(["final"]);
-    expect(fetchAnalysis).not.toHaveBeenCalled();
+    expect(fetchAnalysis).toHaveBeenCalledTimes(1);
+    expect(onRow).toHaveBeenCalledWith(COMPLETE, expect.any(Number));
     expect(result.current.state).toEqual({ kind: "failed", error: "Declined.", retryable: false, resumeFrom: "final" });
+  });
+
+  it("reads the row once more when the read at the end of a run fails", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockResolvedValueOnce(phaseDone("final"));
+      vi.mocked(fetchAnalysis).mockRejectedValueOnce(new Error("offline"));
+      const { result } = renderLens();
+      await act(async () => {
+        const run = result.current.start("final");
+        await vi.runAllTimersAsync();
+        await run;
+      });
+      expect(fetchAnalysis).toHaveBeenCalledTimes(2);
+      expect(onRow).toHaveBeenCalledTimes(1);
+      expect(result.current.state).toEqual({ kind: "done" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not call unread the numbers a lost stream already made it read", async () => {
+    fetchMock.mockResolvedValueOnce(phaseCut("final"));
+    vi.mocked(fetchAnalysis).mockResolvedValueOnce(COMPLETE as never).mockRejectedValue(new Error("offline"));
+    const { result } = renderLens();
+    await act(async () => {
+      await result.current.start("final");
+    });
+    expect(onRow).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toEqual({ kind: "done" });
+  });
+
+  it("never ends done on numbers it could not read back: it says they are saved", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockResolvedValueOnce(phaseDone("final"));
+      vi.mocked(fetchAnalysis).mockRejectedValue(new Error("offline"));
+      const { result } = renderLens();
+      await act(async () => {
+        const run = result.current.start("final");
+        await vi.runAllTimersAsync();
+        await run;
+      });
+      expect(result.current.state).toEqual({ kind: "failed", error: translations.en.lensSavedUnread, retryable: false, resumeFrom: "final" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

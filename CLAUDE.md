@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: December 25, 2026 — **Every verdict says how far it can be trusted, and estimates are written to three figures**: high, medium or low from six signals the code reads (the run's valuations, its cross-check, the lenses, the failed arithmetic checks, the place of the price), beside the verdict on every page, in the digest and in the Advisor's line; it never moves the verdict (valutazione.md § 2.7). The analysis page and the live panel show what the margin is made of; the live panel has its verdict. On the exported runs the level is within the declared range (doc/evoluzioni/00-INDICE.md § 5, row 20b). Open: at the first new analyses in production, the margin and its JSON, the badge and the card, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (rows 18, 19, 20a, 20b); DeepSeek's are not measured. Next: spec 09e.
+**Last Updated**: December 25, 2026 — **The lenses are second opinions beside the number, never in it**: every verdict, the exit signal and the digest are measured on the analysis's own valuation; the consensus is gone from the code, and the range of the lenses («lenses 120–160 · 3») stands next to the number (valutazione.md § 2.7). A lens starts from the same web facts as the valuation, declares its cost of capital, and before its final numbers is told which of its sums failed (§ 3.1). On the comparison run the lenses of one stock of two sit outside the valuations' range because they use another method, not another rate; a found beta outside 0.3–2.5 is no longer a fixed input, and a lens's repair redoes the sum, both tried again on the real model (doc/evoluzioni/00-INDICE.md § 5, row 21; T-191, T-192). Open: at the first new analyses in production, the margin and its JSON, the badge and the card, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (rows 18, 19, 20a, 20b); DeepSeek's are not measured. Next: spec 09f.
 
 ---
 
@@ -93,7 +93,7 @@ The tree, one line per group of files: AGENTS.md § Directory Structure. Each gu
 
 ```
 types/           # shared types
-lib/             # business logic: ai/ (prompts, client, tool loop), report/ (verdict, consensus, evolution, run status),
+lib/             # business logic: ai/ (prompts, client, tool loop), report/ (verdict, lenses, evolution, run status),
                  #   grounding/ + datasets/ (the dataset and the gates), stocks/ (the per-ticker summary), cache/, i18n/
 components/      # client components; report/ = the shared report rendering
 app/             # pages + api/ route handlers; manifest.ts, icon.tsx, print.css
@@ -134,7 +134,8 @@ Things the series deliberately left out, one line each (added by the spec that l
 - No serialization of DeepSeek's parallel web searches under the Search API's 5 requests per second: a 429 reaches the model as a tool_result and no log prints it; serialize once one is seen (spec 01, deferred again at spec 05a's retirement, 2026-10-30).
 - No incremental refresh of a web dataset (only the latest fiscal year): a new research run redoes every year (spec 05a, 2026-10-30).
 - No prompt caching of the dataset across the Deep Value's web update, valuation and report, nor across the report and its three lenses: their system prompts differ, so the dataset would first have to lead a shared prefix; only report2 reads report1's cache (spec 05b, 2026-11-09; spec 05e, 2026-11-22).
-- The web update's notes do not reach the lenses (only the base report's checks, which quote its rate and beta, in the second phase): each lens searches for itself in its blind phase; reopened only by a measure (spec 05e, 2026-11-22).
+- The web update's qualitative notes do not reach the lenses (its fixed facts do, spec 09e); reopened only by a measure (spec 05e, 2026-11-22).
+- A lens declares neither `leverBasis` nor `dcf`: its `lever_basis` and `dcf_recompute` gates are not computed (spec 09e, 2026-12-25).
 - No resume of a web research after its tab was closed: its `ResearchRun` is dropped after 24 hours, and a new research starts from the statements (spec 05f, 2026-11-22).
 - No Borsa Italiana dividend history (ex-dates, payment dates) by ISIN: the dividend card reads the dataset's DPS and the model's path; only the cron reads «paid today» (spec 06, 2026-11-23).
 - No dividend card on the live Deep Value panel of /analyze: only on the saved detail page (spec 06, 2026-11-23).
@@ -148,7 +149,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09e, 09f, 09g (the model review, read adversarially on 2026-11-29; 09a and 09b merged on 2026-12-24, 09c, 09d1 and 09d2 on 2026-12-25: 09e is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09f, 09g (the model review, read adversarially on 2026-11-29; 09a and 09b merged on 2026-12-24, 09c, 09d1, 09d2 and 09e on 2026-12-25: 09f is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
 

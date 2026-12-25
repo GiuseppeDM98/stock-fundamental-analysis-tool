@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { ANALYSIS_SUMMARY_SELECT } from "@/lib/analyses-select";
 import { sendWatchlistDigest, type DigestItem } from "@/lib/email";
 import { grossUpTriple, type Triple } from "@/lib/report/valuation";
-import { presentAnalysts, meanTriple } from "@/lib/report/consensus";
+import { lensRange, presentAnalysts } from "@/lib/report/consensus";
 import { latestAnalysisWithValues, watchlistBuyTarget, digestPriceRead } from "@/lib/report/latest-analysis";
 import type { SavedAnalysis } from "@/types/analysis";
 import type { EarningsConfidence } from "@/types/earnings";
@@ -96,9 +96,8 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
     const analysis = valued as unknown as AnalysisRow;
 
     // Stored fair values (analysis + analysts) are MoS-adjusted buy targets discounted by the
-    // analysis's own MoS — gross them back up to the intrinsic fair value. This is the
-    // REPORT's own triple (the email's "Analisi" row), not the base the verdict is measured
-    // on; the buy target below is that base discounted by the same margin.
+    // analysis's own MoS — gross them back up to the intrinsic fair value (the email's
+    // "Analisi" row); the buy target below is its base discounted by the same margin.
     const aMos = (analysis.mosPercent ?? 0) / 100;
     // latestAnalysisWithValues picked a row with the full bear/base/bull triple.
     const intrinsic: Triple = grossUpTriple(
@@ -107,24 +106,18 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
     );
 
     // Independent analyst-panel opinions on the intrinsic scale (the Prisma row is
-    // structurally a SavedAnalysis for the purposes of the pure consensus helpers).
+    // structurally a SavedAnalysis for the purposes of the pure lens helpers).
     const analysts = presentAnalysts(valued).map(({ angle, triple }) => ({
       angle,
       ...grossUpTriple(triple, aMos),
     }));
-    // Consensus = per-scenario mean of the analysis + every analyst — null when none ran.
-    const consensus =
-      analysts.length > 0
-        ? meanTriple([intrinsic, ...analysts.map((a) => ({ bear: a.bear, base: a.base, bull: a.bull }))])
-        : null;
 
     const { price: currentPrice, currency } = await fetchQuote(item.ticker);
-    // Buy target/status prefer the consensus (analysis + every analyst that ran) over the
-    // base analysis alone — more independent opinions is a more robust signal than one.
-    // The same buy target the watchlist page and /analyses show.
+    // The analysis's own, whatever its lenses say: the same buy target the watchlist page
+    // and /analyses show.
     const adjustedBase = watchlistBuyTarget(valued)!;
     // Only a quote in the analysis's own currency is weighed against the buy target.
-    const { upside, status, currencyMismatch, reliability } = digestPriceRead(currentPrice, currency, valued);
+    const { upside, verdict, currencyMismatch, reliability } = digestPriceRead(currentPrice, currency, valued);
 
     const lots = lotsByTicker.get(item.ticker) ?? [];
     const holding = aggregateOpenLots(lots);
@@ -143,14 +136,12 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
       fairValueBase: intrinsic.base,
       fairValueBull: intrinsic.bull,
       analysts,
-      consensusBear: consensus?.bear ?? null,
-      consensusBase: consensus?.base ?? null,
-      consensusBull: consensus?.bull ?? null,
+      lensRange: lensRange(valued),
       currentPrice,
       mosPercent: aMos,
       adjustedBase,
       upside,
-      status,
+      verdict,
       reliability: reliability?.level ?? null,
       analysisDate: analysis.createdAt.toISOString(),
       holdingShares: holding?.totalShares ?? null,

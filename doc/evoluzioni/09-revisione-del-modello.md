@@ -112,7 +112,7 @@ I cinque ticker: CE.MI (banca), G.MI (assicurazione), ENAV.MI (concessione regol
 - **Centro.** Il consenso dista dalla mediana a cinque da −4,3 a +7,7 % sugli altri quattro ticker; la media di altre quattro run dista da −0,4 a +1,6 %.
 - **Costo.** Tre lenti costano 2,07–3,14 $ contro 1,06–1,42 $ dell'analisi; confronto e finale costano 0,40–0,54 $ a lente.
 
-**Ipotesi.** Quanto cambi una lente rifatta sullo stesso report non è misurato (R-27): una lente per ticker. Lo chiude la run di confronto della 09e.
+**Ipotesi.** Quanto cambi una lente rifatta sullo stesso report non è misurato (R-27): una lente per ticker. Chiuso dalla run di confronto della 09e (2026-12-25): fra lo 0,1 e il 7,8 %, entro la dispersione dei campioni.
 
 ### 2.7 Ricerca e dataset (R-10, R-19, R-20, R-24)
 

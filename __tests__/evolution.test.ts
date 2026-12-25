@@ -58,48 +58,15 @@ describe("computeEvolution", () => {
     expect(evo!.prevDate).toBe(prev.createdAt);
   });
 
-  it("includes consensus when both analyses have a full base triple and an analyst", () => {
-    // Consensus = mean of the base analysis + every analyst that has run (here one: skeptic).
-    const prev = makeAnalysis({
-      fairValueBear: 80,
-      fairValueBase: 100,
-      fairValueBull: 120,
-      reviewFairValueBear: 70,
-      reviewFairValueBase: 90,
-      reviewFairValueBull: 110,
-    });
-    const curr = makeAnalysis({
-      fairValueBear: 96,
-      fairValueBase: 120,
-      fairValueBull: 144,
-      reviewFairValueBear: 88,
-      reviewFairValueBase: 110,
-      reviewFairValueBull: 132,
-    });
+  it("follows the analysis's own value and says nothing of the lenses", () => {
+    const lens = { reviewFairValueBear: 70, reviewFairValueBase: 90, reviewFairValueBull: 110 };
+    const prev = makeAnalysis({ fairValueBear: 80, fairValueBase: 100, fairValueBull: 120, ...lens });
+    const curr = makeAnalysis({ fairValueBear: 96, fairValueBase: 120, fairValueBull: 144, ...lens });
 
-    const evo = computeEvolution(prev, curr);
+    const evo = computeEvolution(prev, curr)!;
 
-    // Consensus base: prev mean(100, 90) = 95 → curr mean(120, 110) = 115.
-    expect(evo!.consensus).toBeDefined();
-    expect(evo!.consensus!.prev).toBeCloseTo(95);
-    expect(evo!.consensus!.curr).toBeCloseTo(115);
-  });
-
-  it("omits consensus when one side has no analyst run", () => {
-    const prev = makeAnalysis({ fairValueBear: 80, fairValueBase: 100, fairValueBull: 120 });
-    const curr = makeAnalysis({
-      fairValueBear: 96,
-      fairValueBase: 120,
-      fairValueBull: 144,
-      reviewFairValueBear: 88,
-      reviewFairValueBase: 110,
-      reviewFairValueBull: 132,
-    });
-
-    const evo = computeEvolution(prev, curr);
-
-    expect(evo!.base).toBeDefined();
-    expect(evo!.consensus).toBeUndefined();
+    expect(Object.keys(evo).sort()).toEqual(["base", "currDate", "prevDate"]);
+    expect(evo.base).toMatchObject({ prev: 100, curr: 120 });
   });
 });
 

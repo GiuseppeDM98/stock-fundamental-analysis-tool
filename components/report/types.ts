@@ -164,7 +164,8 @@ export type DeepValueResult = {
   /** null = the model declared a non-payer; undefined = not declared (older reports, the
    *  analyst lenses, or a malformed block). */
   dividends?: DividendPath | null;
-  /** The declared levers (2026-12-24): asked of the valuation only, never of a lens. */
+  /** The declared levers (2026-12-24). A lens declares its cost of capital (2026-12-25), never
+   *  a lever basis or a DCF's flows. */
   costOfCapital?: CostOfCapital;
   leverBasis?: LeverBasis;
   dcf?: DcfDeclaration;
@@ -175,12 +176,13 @@ export type DeepValueResult = {
    *  read back like `contract`, never kept from a model's text. Absent on a result whose
    *  margin the user chose, and on a lens (it takes the analysis's). */
   marginOfSafety?: MarginOfSafety;
-  /** The contract the valuation was written under (VALUATION_CONTRACT). Written by the server
-   *  when the valuation ends and read back only by readSavedResult: the sanitizer never keeps
-   *  it from a model's text. Absent on a result saved before it, and on a lens. */
+  /** The contract the numbers were written under (VALUATION_CONTRACT). Written by the server
+   *  when the valuation ends, and when a lens's first and last phase end (2026-12-25); read
+   *  back by readSavedResult and parseBlindJson: the sanitizer never keeps it from a model's
+   *  text. Absent on a result saved before it. */
   contract?: number;
-  /** Written and read back like `contract`, never kept from a model's text. Absent on a
-   *  result saved before it, and on a lens. */
+  /** Written by the server and read back only by readSavedResult, never kept from a model's
+   *  text. Absent on a result saved before it, and on a lens. */
   run?: RunFacts;
 };
 
@@ -188,7 +190,8 @@ export type DeepValueResult = {
  *  block actually carries. Everything else in a lens's block is identical to
  *  DeepValueResult. */
 export type AnalystResult = DeepValueResult & {
-  /** Skeptic lens only. The price below which the thesis is dead. null ONLY when the lens
+  /** Skeptic lens only. The market price at which the BASE thesis is disproved, never the
+   *  bear value written again. null ONLY when the lens
    *  explicitly declares it cannot construct one — never a silent omission. Feeds the
    *  kill_price gate. */
   killPrice?: number | null;

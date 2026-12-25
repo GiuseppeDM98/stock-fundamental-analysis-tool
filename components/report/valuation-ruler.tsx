@@ -1,24 +1,26 @@
 "use client";
 
 // Shared valuation visualization for Deep Value reports: one bear→bull axis carrying the
-// price, buy/watch/rich zones, analysis + reviewer fair-value marks and the consensus, plus
-// a compact figures table behind it. Extracted from the saved-analyses card so the watchlist
+// price, buy/watch/rich zones and the fair-value marks of the analysis and of each lens, plus
+// a compact figures table behind it and the lenses' range. Extracted from the saved-analyses card so the watchlist
 // reuses the exact same surface. Callers pass fully-resolved numeric values (already grossed
 // up / projected to the selected level) — this module is presentation only.
 
 import { Fragment, type ReactNode } from "react";
 import { useLanguage } from "@/context/language-context";
 import { priceDigits } from "@/lib/format";
-import { formatEstimate } from "@/lib/format-estimate";
-import { grossUpTriple, type Triple } from "@/lib/report/valuation";
+import { formatEstimate, formatLensRange, lensSide } from "@/lib/format-estimate";
+import type { LensRange } from "@/lib/report/consensus";
+import { lensSideWords } from "@/lib/i18n/lens-side";
+import { grossUpTriple, withoutFloatNoise, type Triple } from "@/lib/report/valuation";
 
 // Re-exported for existing consumers that import Triple from this module.
 export type { Triple };
 
 // Tick color per analyst lens, keyed by angle. Static strings (not `bg-${key}`) so Tailwind's
 // purge step keeps them in the production bundle. Skeptic keeps the original slate tick; the
-// two newer lenses get distinct hues that don't collide with the emerald/amber zones, the
-// white price dot, or the sky consensus diamond.
+// two newer lenses get distinct hues that don't collide with the emerald/amber zones or the
+// white price dot.
 const ANALYST_TICK_BG: Record<string, string> = {
   skeptic: "bg-slate-400",
   optimist: "bg-fuchsia-400",
@@ -55,8 +57,8 @@ function formatPrice(price: number, currency?: string): string {
  * The card's hero: one bear→bull axis (intrinsic scale). Three zones encode the decision —
  * emerald = buy (≤ buy target), amber = watch (buy target→FV), neutral = rich (> FV) — so the
  * price dot's zone matches the verdict badge. When analysts have run, one colored tick per
- * lens marks its FV and a sky diamond marks the consensus (mean of the base + every analyst),
- * making the panel's disagreement legible spatially. `compact` renders the thin collapsed
+ * lens marks its FV, making the panel's disagreement legible spatially; no mark averages them,
+ * and no zone moves for them. `compact` renders the thin collapsed
  * variant (zones + price only, no ticks/labels).
  */
 export function ValuationRuler({
@@ -84,8 +86,6 @@ export function ValuationRuler({
     analysis: number;
     // One entry per analyst lens that has a value, keyed by angle (drives the tick color).
     analysts?: { key: string; label: string; value: number }[];
-    consensusLabel: string;
-    consensus?: number;
   };
   priceLabel: string;
   currency?: string;
@@ -126,11 +126,10 @@ export function ValuationRuler({
   }
 
   // Values live in a legend row (labelling the marks in place would collide when
-  // FV/reviewer/consensus sit close together); each legend key re-decodes a mark by glyph,
+  // the FV and the lenses sit close together); each legend key re-decodes a mark by glyph,
   // and the whole set updates when the level toggle flips FV ↔ buy target.
   const priceGlyph = <span className="inline-block h-2 w-2 rounded-full border border-slate-900 bg-white" />;
   const analysisGlyph = <span className="inline-block h-3 w-0.5 bg-slate-100" />;
-  const consensusGlyph = <span className="inline-block h-2 w-2 rotate-45 bg-sky-400" />;
   const analystGlyph = (key: string) => (
     <span className={`inline-block h-3 w-0.5 ${ANALYST_TICK_BG[key] ?? "bg-slate-400"}`} />
   );
@@ -141,8 +140,6 @@ export function ValuationRuler({
     legend.push({ key: "a", glyph: analysisGlyph, label: markers.analysisLabel, text: estimateText(markers.analysis, locale, currency) });
     for (const an of markers.analysts ?? [])
       legend.push({ key: `an-${an.key}`, glyph: analystGlyph(an.key), label: an.label, text: estimateText(an.value, locale, currency) });
-    if (markers.consensus != null)
-      legend.push({ key: "c", glyph: consensusGlyph, label: markers.consensusLabel, text: estimateText(markers.consensus, locale, currency) });
   }
 
   return (
@@ -166,12 +163,6 @@ export function ValuationRuler({
                 style={{ left: `${pct(an.value)}%` }}
               />
             ))}
-            {markers.consensus != null && (
-              <div
-                className="absolute top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-slate-900 bg-sky-400"
-                style={{ left: `${pct(markers.consensus)}%` }}
-              />
-            )}
           </>
         )}
         {pricePct != null && (
@@ -207,8 +198,8 @@ export function ValuationRuler({
 // ─── Comparison table ────────────────────────────────────────────────────────
 
 /**
- * Compact figures behind the ruler: rows Bull/Base/Bear, columns Analysis / <each analyst> /
- * Consensus. Analyst + Consensus columns appear only when those opinions exist. The `level`
+ * Compact figures behind the ruler: rows Bull/Base/Bear, columns Analysis / <each analyst>,
+ * an analyst's only when that opinion exists. The `level`
  * (intrinsic value vs MoS-adjusted buy target) is controlled by the parent so the ruler and
  * the table stay in sync. Inputs are the buy-target triples; the intrinsic level grosses
  * them up with `mos` (grossUpTriple).
@@ -216,7 +207,6 @@ export function ValuationRuler({
 export function ComparisonTable({
   analysis,
   analysts,
-  consensus,
   mos,
   level,
   labels,
@@ -225,12 +215,10 @@ export function ComparisonTable({
   analysis: Triple;
   // One column per analyst lens that has run, keyed by angle.
   analysts?: { key: string; label: string; triple: Triple }[];
-  consensus?: Triple;
   mos: number;
   level: "intrinsic" | "buyTarget";
   labels: {
     analysis: string;
-    consensus: string;
     bear: string;
     base: string;
     bull: string;
@@ -240,10 +228,9 @@ export function ComparisonTable({
   const { locale } = useLanguage();
   const project = (t: Triple): Triple => (level === "intrinsic" ? grossUpTriple(t, mos) : t);
 
-  const cols: { key: string; label: string; triple: Triple; emphasize?: boolean }[] = [
+  const cols: { key: string; label: string; triple: Triple }[] = [
     { key: "a", label: labels.analysis, triple: project(analysis) },
     ...(analysts ?? []).map((an) => ({ key: `an-${an.key}`, label: an.label, triple: project(an.triple) })),
-    ...(consensus ? [{ key: "c", label: labels.consensus, triple: project(consensus), emphasize: true }] : []),
   ];
 
   const rows: { key: keyof Triple; label: string; tone: string; emphasize?: boolean }[] = [
@@ -264,9 +251,7 @@ export function ComparisonTable({
         {cols.map((c) => (
           <span
             key={c.key}
-            className={`px-1 py-1 text-right text-[10px] font-semibold uppercase tracking-wide ${
-              c.emphasize ? "text-sky-300" : "text-slate-500"
-            }`}
+            className="px-1 py-1 text-right text-[10px] font-semibold uppercase tracking-wide text-slate-500"
           >
             {c.label}
           </span>
@@ -275,18 +260,27 @@ export function ComparisonTable({
         {rows.map((r) => (
           <Fragment key={r.key}>
             <span className={`py-1 text-[11px] font-medium ${r.tone}`}>{r.label}</span>
-            {cols.map((c) => {
-              const color = c.emphasize ? "text-slate-100" : r.emphasize ? "text-slate-200" : "text-slate-400";
-              const weight = r.emphasize || c.emphasize ? "font-semibold" : "";
-              return (
-                <span key={c.key} className={`px-1 py-1 text-right ${color} ${weight}`}>
-                  {estimateText(c.triple[r.key], locale, currency)}
-                </span>
-              );
-            })}
+            {cols.map((c) => (
+              <span key={c.key} className={`px-1 py-1 text-right ${r.emphasize ? "font-semibold text-slate-200" : "text-slate-400"}`}>
+                {estimateText(c.triple[r.key], locale, currency)}
+              </span>
+            ))}
           </Fragment>
         ))}
       </div>
     </div>
+  );
+}
+
+/** The lenses' base values as a range, under the table: second opinions, outside the verdict.
+ *  On the table's own level, or the line would contradict the columns above it. */
+export function LensRangeLine({ range, base, mos, level }: { range: LensRange; base: number; mos: number; level: "intrinsic" | "buyTarget" }) {
+  const { t, locale } = useLanguage();
+  const project = (v: number) => (level === "buyTarget" ? withoutFloatNoise(v * (1 - mos)) : v);
+  const shown = { low: project(range.low), high: project(range.high), count: range.count };
+  return (
+    <p className="mt-2 text-[11px] tabular-nums text-muted">
+      {formatLensRange(shown, { range: t("lensRangeLabel"), single: t("lensRangeSingle") }, locale, lensSide(range, base, lensSideWords(t), locale))}
+    </p>
   );
 }

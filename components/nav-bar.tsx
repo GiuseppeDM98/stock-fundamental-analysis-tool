@@ -127,7 +127,8 @@ export default function NavBar() {
           Stock Analysis
         </Link>
 
-        <nav className="flex items-center gap-3 text-sm">
+        {/* The height of the links that come with the session, or the page below drops 4px. */}
+        <nav className="flex min-h-[30px] items-center gap-3 text-sm">
           {/* Language toggle — always inline, at every width */}
           <button
             onClick={() => setLanguage(NEXT_LANGUAGE[language])}

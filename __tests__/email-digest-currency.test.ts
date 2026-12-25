@@ -22,14 +22,12 @@ function item(overrides: Partial<DigestItem>): DigestItem {
     fairValueBase: 100,
     fairValueBull: 130,
     analysts: [],
-    consensusBear: null,
-    consensusBase: null,
-    consensusBull: null,
+    lensRange: null,
     currentPrice: 60,
     mosPercent: 0.2,
     adjustedBase: 80,
     upside: (60 - 80) / 80,
-    status: "under",
+    verdict: "buy",
     reliability: null,
     analysisDate: "2026-10-01T00:00:00.000Z",
     holdingShares: 10,
@@ -58,7 +56,7 @@ describe("watchlist digest — a price is weighed only in its own currency", () 
       priceCurrency: "GBp",
       currencyMismatch: true,
       upside: null,
-      status: "unknown",
+      verdict: null,
     });
 
     expect(html).toContain("quotazione in GBp, analisi in GBP: nessun confronto");
@@ -72,33 +70,32 @@ describe("watchlist digest — a price is weighed only in its own currency", () 
     // (60 − 50) / 50 = +20.0% on the lot.
     expect(html).toContain("+20.0%");
     // (60 − 80) / 80: the price is a quarter under the buy target.
-    expect(html).toContain("25.0% sotto il buy target (analisi)");
+    expect(html).toContain("25.0% sotto il buy target<");
   });
 
-  it("a price above the consensus buy target reads its distance on the buy target, as 'sopra'", async () => {
-    // Buy target 82.50 (consensus), price 95: (95 − 82.50) / 82.50 = 15.2%.
+  it("a price above the buy target reads its distance on it, as 'sopra', whatever the lenses say", async () => {
+    // Buy target 82.50, price 95: (95 − 82.50) / 82.50 = 15.2%.
     const html = await renderDigest({
       currency: "EUR",
       priceCurrency: "EUR",
-      consensusBear: 82.5,
-      consensusBase: 110,
-      consensusBull: 137.5,
+      analysts: [{ angle: "skeptic", bear: 60, base: 80, bull: 100 }],
+      lensRange: { low: 80, high: 80, count: 1 },
       currentPrice: 95,
       mosPercent: 0.25,
       adjustedBase: 82.5,
       upside: (95 - 82.5) / 82.5,
-      status: "over",
+      verdict: "over",
       holdingShares: null,
       holdingWeightedAvgCost: null,
       holdingCurrency: null,
     });
 
-    expect(html).toContain("15.2% sopra il buy target (consenso)");
+    expect(html).toContain("15.2% sopra il buy target<");
     expect(html).not.toContain("sotto il buy target");
   });
 
   it("the price is written in its own currency, the values in the analysis's", async () => {
-    const html = await renderDigest({ currentPrice: 60, priceCurrency: "USD", currencyMismatch: true, upside: null, status: "unknown" });
+    const html = await renderDigest({ currentPrice: 60, priceCurrency: "USD", currencyMismatch: true, upside: null, verdict: null });
 
     expect(html).toContain("$60.00");
     expect(html).not.toContain("£60.00");
@@ -117,8 +114,47 @@ describe("watchlist digest — a price is weighed only in its own currency", () 
 describe("watchlist digest — whose margin the buy target line names", () => {
   it("prints the analysis's margin and says it is the analysis's", async () => {
     const html = await renderDigest({ mosPercent: 0.3, adjustedBase: 70 });
-    expect(html).toContain("analisi base −30%");
-    expect(html).toContain("scontato del margine di sicurezza dell'analisi");
+    expect(html).toContain("Buy target (base −30%)");
+    expect(html).toContain("fair value base dell'analisi scontato del suo margine di sicurezza");
     expect(html).not.toContain("tuo margine");
+  });
+});
+
+describe("watchlist digest — the lenses beside the number", () => {
+  const three: Partial<DigestItem> = {
+    analysts: [
+      { angle: "skeptic", bear: 60, base: 80, bull: 100 },
+      { angle: "optimist", bear: 110, base: 140, bull: 170 },
+      { angle: "quality", bear: 90, base: 110, bull: 130 },
+    ],
+    lensRange: { low: 80, high: 140, count: 3 },
+  };
+
+  it("writes their range under the table, and says it is outside the buy price", async () => {
+    const html = await renderDigest(three);
+    expect(html).toContain("Lenti 80,0–140 (3): seconde opinioni, fuori dal prezzo d'acquisto");
+    // One row each, and no row that averages them.
+    for (const name of ["Scettico", "Rialzista", "Qualità"]) expect(html).toContain(`>${name}</td>`);
+    expect(html.toLowerCase()).not.toContain("consenso");
+  });
+
+  it("writes one lens in the singular, and nothing without lenses", async () => {
+    const one = await renderDigest({ analysts: three.analysts!.slice(0, 1), lensRange: { low: 80, high: 80, count: 1 } });
+    expect(one).toContain("Lente 80,0 (1), sotto la valutazione: seconda opinione, fuori dal prezzo d'acquisto");
+    expect(await renderDigest({})).not.toMatch(/Lent[ei] /);
+  });
+
+  it("says when every lens is on one side of the value", async () => {
+    expect(await renderDigest({ ...three, fairValueBase: 150 })).toContain("Lenti 80,0–140 (3), tutte sotto la valutazione: seconde opinioni");
+    expect(await renderDigest({ ...three, fairValueBase: 70 })).toContain("Lenti 80,0–140 (3), tutte sopra la valutazione: seconde opinioni");
+  });
+});
+
+describe("watchlist digest — the verdict", () => {
+  it.each([["buy", "BUY"], ["watch", "WATCH"], ["over", "SOPRA FV"]] as const)("%s carries the app's word, %s", async (verdict, word) => {
+    const html = await renderDigest({ verdict });
+    expect(html).toContain(`>${word}</span>`);
+    // The note on an opportunity goes with BUY alone.
+    expect(html.includes("Il prezzo è sotto il buy target")).toBe(verdict === "buy");
   });
 });

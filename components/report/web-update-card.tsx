@@ -2,7 +2,7 @@
 
 // The web update's notes (2026-11-22): what the valuation read beyond the dataset — results
 // after its period, restatements, the cost of capital, the qualitative context — each fact
-// with its source; under them the four facts the valuation took as fixed inputs, read from the
+// with its source; under them the four facts the valuation and the lenses took as fixed inputs, read from the
 // notes' closing json block. Shown above the report on the live panel and on the saved page, open on
 // arrival and collapsible. Inside `.print-report` (gotcha 27).
 //
@@ -16,6 +16,7 @@ import { useLanguage } from "@/context/language-context";
 import ReportBody from "@/components/report/report-body";
 import { stripJsonBlock, stripTrailingOpenJsonFence } from "@/lib/report/parse-deep-value-json";
 import { parseUpdateFacts, type UpdateFact, type UpdateFacts } from "@/lib/report/update-facts";
+import { isPlausibleBeta, PLAUSIBLE_BETA } from "@/lib/ai/valuation-constants";
 import { UNIT_KEY } from "@/components/report/grounding-preview";
 import { sourceHost } from "@/types/dataset";
 import type { GroundingMeta } from "@/types/grounding";
@@ -34,7 +35,7 @@ function FactSource({ source }: { source: string | null }) {
   );
 }
 
-/** The four facts the valuation was given as fixed inputs, as the notes' last block states
+/** The four facts the valuation and the lenses were given as fixed inputs, as the notes' last block states
  *  them. The net debt and the shares are on the dataset's scale, named beside the figure when
  *  the caller knows the dataset. */
 function FactsList({ facts, datasetMeta }: { facts: UpdateFacts; datasetMeta?: DatasetMeta }) {
@@ -43,9 +44,10 @@ function FactsList({ facts, datasetMeta }: { facts: UpdateFacts; datasetMeta?: D
   const number = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: Math.abs(value) < 1 ? 4 : 2 });
   const scale = datasetMeta?.units ? ` (${t(UNIT_KEY[datasetMeta.units])})` : "";
   const money = `${datasetMeta?.reportingCurrency ? ` ${datasetMeta.reportingCurrency}` : ""}${scale}`;
+  const isBetaRefused = facts.beta != null && !isPlausibleBeta(facts.beta.value);
   const items: { label: string; fact: UpdateFact | null; unit: string; note?: string | null }[] = [
     { label: t("webUpdateFactRiskFree"), fact: facts.riskFree, unit: "%" },
-    { label: facts.beta?.kind === "sector" ? t("webUpdateFactBetaSector") : t("webUpdateFactBeta"), fact: facts.beta, unit: "" },
+    { label: facts.beta?.kind === "sector" ? t("webUpdateFactBetaSector") : t("webUpdateFactBeta"), fact: facts.beta, unit: "", note: isBetaRefused ? t("webUpdateFactBetaImplausible").replace("{min}", number(PLAUSIBLE_BETA.min)).replace("{max}", number(PLAUSIBLE_BETA.max)) : null },
     { label: t("webUpdateFactNetDebt"), fact: facts.netDebt, unit: money, note: facts.netDebt?.perimeter },
     { label: t("webUpdateFactShares"), fact: facts.sharesOutstanding, unit: scale },
   ];

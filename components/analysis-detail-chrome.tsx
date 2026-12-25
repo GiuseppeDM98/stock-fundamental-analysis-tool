@@ -44,7 +44,7 @@ export function DetailFooterActions({ ticker, finished = true }: { ticker: strin
           {/* Re-run opens the analyze page with this ticker pre-loaded */}
           <a
             href={`/analyze?ticker=${encodeURIComponent(ticker)}`}
-            className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-sky-400 transition hover:border-sky-500/50 hover:text-sky-300"
+            className="tap rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-sky-400 transition hover:border-sky-500/50 hover:text-sky-300"
           >
             {t("rerunAnalysis")}
           </a>

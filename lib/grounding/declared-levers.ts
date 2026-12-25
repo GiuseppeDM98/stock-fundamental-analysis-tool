@@ -8,7 +8,7 @@ import { formatBarePrice } from "@/lib/format";
 import type { CostOfCapital, DcfDeclaration, DcfScenario, LeverBasis, ValuationBridge } from "@/components/report/types";
 import type { Gate } from "@/lib/grounding/postcheck";
 import type { UpdateFacts } from "@/lib/report/update-facts";
-import { EQUITY_RISK_PREMIUM_PP } from "@/lib/ai/valuation-constants";
+import { EQUITY_RISK_PREMIUM_PP, isPlausibleBeta, PLAUSIBLE_BETA } from "@/lib/ai/valuation-constants";
 
 const RATE_TOLERANCE_PP = 0.05;      // half of the first decimal: a rate rounded to one passes
 const BETA_TOLERANCE = 0.10;         // the owner's threshold for a beta other than the research step's (2026-11-29)
@@ -32,7 +32,7 @@ const num = (v: number | null | undefined): v is number => typeof v === "number"
 const within = (a: number, b: number, tolerance: number) => Math.abs(a - b) <= tolerance + FLOAT_SLACK;
 const rel = (a: number, b: number) => Math.abs(a - b) / (Math.abs(b) || 1);
 /** A missing declaration is a failure from the contract that asks for it, and only
- *  unavailable on a result saved before it (or on a lens, whose JSON carries no contract). */
+ *  unavailable on a result saved before it. */
 const missing = (code: Gate["code"], contract: number): Gate =>
   contract >= LEVERS_CONTRACT
     ? { code, status: "fail", detail: NOT_DECLARED }
@@ -136,15 +136,27 @@ export function checkFixedInputs(
     parts.push(`${label} ${num(declared) ? exact(declared) : "n/a"} vs ${exact(found)}`);
   };
   compare("risk-free", c.riskFree, facts.riskFree?.value, RATE_TOLERANCE_PP);
-  compare("beta", c.beta, facts.beta?.value, BETA_TOLERANCE);
+  // A beta outside the plausible range is never a match, found or not; one found there is no
+  // fixed input, so the valuation's own cannot be compared with it: unavailable, not failed.
+  const range = `${PLAUSIBLE_BETA.min}–${PLAUSIBLE_BETA.max}`;
+  if (num(c.beta) && !isPlausibleBeta(c.beta)) {
+    ok = false;
+    parts.push(`beta ${exact(c.beta)} outside the plausible range ${range}`);
+  } else if (num(c.beta) && facts.beta && !isPlausibleBeta(facts.beta.value)) {
+    unchecked = true;
+    parts.push(`beta ${exact(c.beta)} its own: the ${exact(facts.beta.value)} found is outside the plausible range ${range}`);
+  } else compare("beta", c.beta, facts.beta?.value, BETA_TOLERANCE);
   // Shown, never judged: a scenario may project both to its driver year. A fact the research
-  // did not find is named, or its absence would read as a match.
+  // did not find is named, or its absence would read as a match. The line says «not judged»:
+  // under a tick, a net debt 739% away reads as a check that did not look (a perimeter apart).
+  const distances: string[] = [];
   const distance = (label: string, used: number, found: number | undefined) => {
     if (found === undefined) parts.push(`${label} not found by the web update`);
-    else if (found !== 0) parts.push(`${label} ${(rel(used, found) * 100).toFixed(1)}% from the latest published`);
+    else if (found !== 0) distances.push(`${label} ${(rel(used, found) * 100).toFixed(1)}%`);
   };
   if (baseBridge && num(baseBridge.netDebt)) distance("net debt", baseBridge.netDebt, facts.netDebt?.value);
   if (baseBridge) distance("shares", baseBridge.shares, facts.sharesOutstanding?.value);
+  if (distances.length > 0) parts.push(`not judged, distance from the latest published: ${distances.join(", ")}`);
   return { code, status: !ok ? "fail" : unchecked ? "unavailable" : "pass", detail: parts.join(" · ") };
 }
 

@@ -291,9 +291,10 @@ describe("lens writes", () => {
   });
 
   it("saveLensCritique writes the critique and clears the five number fields (a new critique makes them stale)", async () => {
-    await saveLensCritique("an1", "u1", "optimist", "Critique.");
+    await saveLensCritique("an1", "u1", "optimist", "Critique.", "{the commitment read}");
     const { where, data } = updateMany.mock.calls[0][0];
-    expect(where).toEqual({ id: "an1", userId: "u1" });
+    // The commitment in the where: a critique never lands next to one it does not answer.
+    expect(where).toEqual({ id: "an1", userId: "u1", optimistBlindJson: "{the commitment read}" });
     expect(data).toEqual({
       optimistCritiqueMd: "Critique.",
       optimistFairValueBull: null,
@@ -304,9 +305,25 @@ describe("lens writes", () => {
     });
   });
 
+  it("saveLensResult leaves the three values empty for a lens in another currency, and keeps its JSON", async () => {
+    // Pence are not pounds, and an unknown currency is compared with nothing.
+    for (const [lens, analysis] of [["GBp", "GBP"], ["EUR", null], ["", "EUR"]] as const) {
+      updateMany.mockClear().mockResolvedValueOnce({ count: 1 });
+      const result = { ...FULL, currency: lens };
+      await saveLensResult("an1", "u1", "quality", "The critique read.", result, analysis);
+      expect(updateMany.mock.calls[0][0].data).toEqual({
+        qualityFairValueBull: null,
+        qualityFairValueBase: null,
+        qualityFairValueBear: null,
+        qualityValuationMethod: FULL.method.slice(0, 40),
+        qualityResultJson: JSON.stringify(result),
+      });
+    }
+  });
+
   it("saveLensResult writes the numbers only on the row whose critique is still the one read", async () => {
     updateMany.mockResolvedValueOnce({ count: 1 });
-    const count = await saveLensResult("an1", "u1", "quality", "The critique read.", FULL);
+    const count = await saveLensResult("an1", "u1", "quality", "The critique read.", FULL, FULL.currency);
     const { where, data } = updateMany.mock.calls[0][0];
     // The critique in the where: numbers never land next to a critique that did not produce them.
     expect(where).toEqual({ id: "an1", userId: "u1", qualityCritiqueMd: "The critique read." });

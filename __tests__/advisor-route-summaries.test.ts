@@ -87,9 +87,9 @@ describe("POST /api/ai/advisor — per-ticker summaries", () => {
     expect(lines).toHaveLength(2);
     expect(lines.every((l) => l.startsWith("- "))).toBe(true);
     expect(getQuoteMock.mock.calls.map((c) => c[0]).sort()).toEqual(["HELD", "SEEN"]);
-    expect(lines.find((l) => l.startsWith("- HELD ["))).toContain("verdict WATCH (analysis)");
+    expect(lines.find((l) => l.startsWith("- HELD ["))).toContain("verdict WATCH · ");
     expect(lines.find((l) => l.startsWith("- HELD ["))).toContain("held 10 sh @ 50.00 (+70.0%)");
-    expect(lines.find((l) => l.startsWith("- SEEN ["))).toContain("verdict WATCH (analysis)");
+    expect(lines.find((l) => l.startsWith("- SEEN ["))).toContain("verdict WATCH · ");
   });
 
   it("should weigh a ticker on the quote asked for it, even when Yahoo answers with another symbol", async () => {
@@ -99,7 +99,7 @@ describe("POST /api/ai/advisor — per-ticker summaries", () => {
     const held = summaryLines(prompt).find((l) => l.startsWith("- HELD ["))!;
 
     expect(held).toContain("price 85.00 USD");
-    expect(held).toContain("verdict WATCH (analysis)");
+    expect(held).toContain("verdict WATCH · ");
     expect(prompt).not.toContain("HELD.X");
   });
 

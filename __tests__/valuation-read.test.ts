@@ -24,9 +24,9 @@ function makeAnalysis(overrides: Partial<SavedAnalysis> = {}): SavedAnalysis {
 }
 
 const NO_MARGIN = { mosPercent: 0, fairValueBear: 70, fairValueBase: 100, fairValueBull: 125 };
-// One lens: with the report, a consensus base of 67.5 at a 25% margin (intrinsic 90).
+// One lens at a 25% margin: worth 80. (A mean with the report would read 90.)
 const ONE_LENS_25 = { reviewFairValueBear: 45, reviewFairValueBase: 60, reviewFairValueBull: 75 };
-// Three lenses: 60 / 90 / 105 with the report's 75 give a consensus base of 82.5 (intrinsic 110).
+// Three lenses, worth 80 / 120 / 140. (A mean with the report would read 110.)
 const THREE_LENSES_25 = {
   ...ONE_LENS_25,
   optimistFairValueBear: 67.5,
@@ -36,7 +36,7 @@ const THREE_LENSES_25 = {
   qualityFairValueBase: 105,
   qualityFairValueBull: 131.25,
 };
-// The same panels at no margin: 80 alone gives 90, 80 / 120 / 140 give 110.
+// The same panels at no margin.
 const ONE_LENS_0 = { reviewFairValueBear: 60, reviewFairValueBase: 80, reviewFairValueBull: 100 };
 const THREE_LENSES_0 = {
   ...ONE_LENS_0,
@@ -51,7 +51,7 @@ const THREE_LENSES_0 = {
 type Expected = {
   buyTargetBase: number | null;
   intrinsicBase: number | null;
-  source: "analysis" | "consensus" | null;
+  source: "analysis" | null;
   verdict: Verdict | null;
   distanceToBuyPct: number | null;
   signal: SignalStrength | null;
@@ -76,7 +76,8 @@ const NOTHING: Expected = {
   exitTriggered: false,
 };
 
-// The characterization table: what the surfaces showed before the single reading point.
+// The table of cases. A lens changes none of them: the analysis is worth the same with one,
+// with three or with none.
 const CASES: Case[] = [
   // No lens, margin 25: buy at 75, worth 100, cone 70–125.
   { name: "no lens, margin 25, price under the buy target", analysis: makeAnalysis(), quote: eur(60),
@@ -90,30 +91,30 @@ const CASES: Case[] = [
   { name: "no lens, margin 25, price above the intrinsic value", analysis: makeAnalysis(), quote: eur(120),
     expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "over", distanceToBuyPct: 60, signal: "moderate", exitTriggered: true } },
 
-  // One lens, margin 25: consensus buy at 67.5, worth 90.
-  { name: "one lens, margin 25, price between the two", analysis: makeAnalysis(ONE_LENS_25), quote: eur(80),
-    expected: { buyTargetBase: 67.5, intrinsicBase: 90, source: "consensus", verdict: "watch", distanceToBuyPct: 18.518518519, signal: "moderate", exitTriggered: false } },
-  { name: "one lens, margin 25, price equal to the intrinsic value", analysis: makeAnalysis(ONE_LENS_25), quote: eur(90),
-    expected: { buyTargetBase: 67.5, intrinsicBase: 90, source: "consensus", verdict: "watch", distanceToBuyPct: 33.333333333, signal: "low", exitTriggered: true } },
+  // One lens, margin 25: still buy at 75, worth 100.
+  { name: "one lens, margin 25, price 80", analysis: makeAnalysis(ONE_LENS_25), quote: eur(80),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "watch", distanceToBuyPct: 6.666666667, signal: "moderate", exitTriggered: false } },
+  { name: "one lens, margin 25, price 90", analysis: makeAnalysis(ONE_LENS_25), quote: eur(90),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "watch", distanceToBuyPct: 20, signal: "moderate", exitTriggered: false } },
 
-  { name: "one lens, margin 25, price under the buy target", analysis: makeAnalysis(ONE_LENS_25), quote: eur(60),
-    expected: { buyTargetBase: 67.5, intrinsicBase: 90, source: "consensus", verdict: "buy", distanceToBuyPct: -11.111111111, signal: "clear", exitTriggered: false } },
-  { name: "one lens, margin 25, price equal to the buy target", analysis: makeAnalysis(ONE_LENS_25), quote: eur(67.5),
-    expected: { buyTargetBase: 67.5, intrinsicBase: 90, source: "consensus", verdict: "buy", distanceToBuyPct: 0, signal: "clear", exitTriggered: false } },
-  { name: "one lens, margin 25, price above the intrinsic value", analysis: makeAnalysis(ONE_LENS_25), quote: eur(100),
-    expected: { buyTargetBase: 67.5, intrinsicBase: 90, source: "consensus", verdict: "over", distanceToBuyPct: 48.148148148, signal: "moderate", exitTriggered: true } },
+  { name: "one lens, margin 25, price 60", analysis: makeAnalysis(ONE_LENS_25), quote: eur(60),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "buy", distanceToBuyPct: -20, signal: "clear", exitTriggered: false } },
+  { name: "one lens, margin 25, price 67.5", analysis: makeAnalysis(ONE_LENS_25), quote: eur(67.5),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "buy", distanceToBuyPct: -10, signal: "clear", exitTriggered: false } },
+  { name: "one lens, margin 25, price 100", analysis: makeAnalysis(ONE_LENS_25), quote: eur(100),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "watch", distanceToBuyPct: 33.333333333, signal: "low", exitTriggered: true } },
 
-  // Three lenses, margin 25: consensus buy at 82.5, worth 110.
-  { name: "three lenses, margin 25, price equal to the intrinsic value", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(110),
-    expected: { buyTargetBase: 82.5, intrinsicBase: 110, source: "consensus", verdict: "watch", distanceToBuyPct: 33.333333333, signal: "low", exitTriggered: true } },
-  { name: "three lenses, margin 25, price under the buy target", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(70),
-    expected: { buyTargetBase: 82.5, intrinsicBase: 110, source: "consensus", verdict: "buy", distanceToBuyPct: -15.151515152, signal: "clear", exitTriggered: false } },
-  { name: "three lenses, margin 25, price equal to the buy target", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(82.5),
-    expected: { buyTargetBase: 82.5, intrinsicBase: 110, source: "consensus", verdict: "buy", distanceToBuyPct: 0, signal: "clear", exitTriggered: false } },
-  { name: "three lenses, margin 25, price between the two", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(95),
-    expected: { buyTargetBase: 82.5, intrinsicBase: 110, source: "consensus", verdict: "watch", distanceToBuyPct: 15.151515152, signal: "moderate", exitTriggered: false } },
-  { name: "three lenses, margin 25, price above the intrinsic value", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(130),
-    expected: { buyTargetBase: 82.5, intrinsicBase: 110, source: "consensus", verdict: "over", distanceToBuyPct: 57.575757576, signal: "moderate", exitTriggered: true } },
+  // Three lenses, margin 25: still buy at 75, worth 100.
+  { name: "three lenses, margin 25, price 110", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(110),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "over", distanceToBuyPct: 46.666666667, signal: "moderate", exitTriggered: true } },
+  { name: "three lenses, margin 25, price 70", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(70),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "buy", distanceToBuyPct: -6.666666667, signal: "clear", exitTriggered: false } },
+  { name: "three lenses, margin 25, price 82.5", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(82.5),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "watch", distanceToBuyPct: 10, signal: "moderate", exitTriggered: false } },
+  { name: "three lenses, margin 25, price 95", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(95),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "watch", distanceToBuyPct: 26.666666667, signal: "low", exitTriggered: false } },
+  { name: "three lenses, margin 25, price 130", analysis: makeAnalysis(THREE_LENSES_25), quote: eur(130),
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: "over", distanceToBuyPct: 73.333333333, signal: "moderate", exitTriggered: true } },
 
   // No margin: the buy target IS the intrinsic value.
   { name: "no lens, no margin, price under the value", analysis: makeAnalysis(NO_MARGIN), quote: eur(90),
@@ -122,24 +123,24 @@ const CASES: Case[] = [
     expected: { buyTargetBase: 100, intrinsicBase: 100, source: "analysis", verdict: "buy", distanceToBuyPct: 0, signal: "low", exitTriggered: true } },
   { name: "no lens, no margin, price above the value", analysis: makeAnalysis(NO_MARGIN), quote: eur(110),
     expected: { buyTargetBase: 100, intrinsicBase: 100, source: "analysis", verdict: "over", distanceToBuyPct: 10, signal: "moderate", exitTriggered: true } },
-  { name: "one lens, no margin, price above the consensus", analysis: makeAnalysis({ ...NO_MARGIN, ...ONE_LENS_0 }), quote: eur(95),
-    expected: { buyTargetBase: 90, intrinsicBase: 90, source: "consensus", verdict: "over", distanceToBuyPct: 5.555555556, signal: "low", exitTriggered: true } },
-  { name: "three lenses, no margin, price under the consensus", analysis: makeAnalysis({ ...NO_MARGIN, ...THREE_LENSES_0 }), quote: eur(100),
-    expected: { buyTargetBase: 110, intrinsicBase: 110, source: "consensus", verdict: "buy", distanceToBuyPct: -9.090909091, signal: "moderate", exitTriggered: false } },
-  { name: "one lens, no margin, price under the consensus", analysis: makeAnalysis({ ...NO_MARGIN, ...ONE_LENS_0 }), quote: eur(80),
-    expected: { buyTargetBase: 90, intrinsicBase: 90, source: "consensus", verdict: "buy", distanceToBuyPct: -11.111111111, signal: "moderate", exitTriggered: false } },
-  { name: "one lens, no margin, price equal to the consensus", analysis: makeAnalysis({ ...NO_MARGIN, ...ONE_LENS_0 }), quote: eur(90),
-    expected: { buyTargetBase: 90, intrinsicBase: 90, source: "consensus", verdict: "buy", distanceToBuyPct: 0, signal: "low", exitTriggered: true } },
-  { name: "three lenses, no margin, price equal to the consensus", analysis: makeAnalysis({ ...NO_MARGIN, ...THREE_LENSES_0 }), quote: eur(110),
-    expected: { buyTargetBase: 110, intrinsicBase: 110, source: "consensus", verdict: "buy", distanceToBuyPct: 0, signal: "low", exitTriggered: true } },
-  { name: "three lenses, no margin, price above the consensus", analysis: makeAnalysis({ ...NO_MARGIN, ...THREE_LENSES_0 }), quote: eur(120),
-    expected: { buyTargetBase: 110, intrinsicBase: 110, source: "consensus", verdict: "over", distanceToBuyPct: 9.090909091, signal: "moderate", exitTriggered: true } },
+  { name: "one lens, no margin, price 95", analysis: makeAnalysis({ ...NO_MARGIN, ...ONE_LENS_0 }), quote: eur(95),
+    expected: { buyTargetBase: 100, intrinsicBase: 100, source: "analysis", verdict: "buy", distanceToBuyPct: -5, signal: "low", exitTriggered: false } },
+  { name: "three lenses, no margin, price 100", analysis: makeAnalysis({ ...NO_MARGIN, ...THREE_LENSES_0 }), quote: eur(100),
+    expected: { buyTargetBase: 100, intrinsicBase: 100, source: "analysis", verdict: "buy", distanceToBuyPct: 0, signal: "low", exitTriggered: true } },
+  { name: "one lens, no margin, price 80", analysis: makeAnalysis({ ...NO_MARGIN, ...ONE_LENS_0 }), quote: eur(80),
+    expected: { buyTargetBase: 100, intrinsicBase: 100, source: "analysis", verdict: "buy", distanceToBuyPct: -20, signal: "moderate", exitTriggered: false } },
+  { name: "one lens, no margin, price 90", analysis: makeAnalysis({ ...NO_MARGIN, ...ONE_LENS_0 }), quote: eur(90),
+    expected: { buyTargetBase: 100, intrinsicBase: 100, source: "analysis", verdict: "buy", distanceToBuyPct: -10, signal: "moderate", exitTriggered: false } },
+  { name: "three lenses, no margin, price 110", analysis: makeAnalysis({ ...NO_MARGIN, ...THREE_LENSES_0 }), quote: eur(110),
+    expected: { buyTargetBase: 100, intrinsicBase: 100, source: "analysis", verdict: "over", distanceToBuyPct: 10, signal: "moderate", exitTriggered: true } },
+  { name: "three lenses, no margin, price 120", analysis: makeAnalysis({ ...NO_MARGIN, ...THREE_LENSES_0 }), quote: eur(120),
+    expected: { buyTargetBase: 100, intrinsicBase: 100, source: "analysis", verdict: "over", distanceToBuyPct: 20, signal: "moderate", exitTriggered: true } },
 
   // Another currency: the bases are there, nothing is weighed.
   { name: "no lens, margin 25, quote in another currency", analysis: makeAnalysis(), quote: { price: 60, currency: "USD" },
     expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: null, distanceToBuyPct: null, signal: null, exitTriggered: false } },
   { name: "three lenses, margin 25, pence against pounds", analysis: makeAnalysis({ ...THREE_LENSES_25, currency: "GBP" }), quote: { price: 9500, currency: "GBp" },
-    expected: { buyTargetBase: 82.5, intrinsicBase: 110, source: "consensus", verdict: null, distanceToBuyPct: null, signal: null, exitTriggered: false } },
+    expected: { buyTargetBase: 75, intrinsicBase: 100, source: "analysis", verdict: null, distanceToBuyPct: null, signal: null, exitTriggered: false } },
 
   // A run that did not finish is not a valuation, even with numbers.
   { name: "run in progress, with numbers", analysis: makeAnalysis({ runStatus: "running" }), quote: eur(60), expected: NOTHING },
@@ -152,7 +153,7 @@ function expectClose(actual: number | null | undefined, expected: number | null)
   else expect(actual).toBeCloseTo(expected, 8);
 }
 
-describe("characterization: the single reading point shows what the surfaces showed before it", () => {
+describe("the single reading point, and every function that delegates to it", () => {
   it.each(CASES)("$name", ({ analysis, quote, expected }) => {
     const read = readValuation(analysis, quote);
 
@@ -175,21 +176,20 @@ describe("characterization: the single reading point shows what the surfaces sho
 });
 
 describe("readValuation", () => {
-  it("takes the base from the consensus once a lens ran, and says so", () => {
-    const read = readValuation(makeAnalysis(THREE_LENSES_25), null)!;
-    expect(read.source).toBe("consensus");
-    expect(read.buyTarget.base).toBe(82.5);
-    expect(read.intrinsic.base).toBeCloseTo(110, 10);
-    expect(readValuation(makeAnalysis(), null)!.source).toBe("analysis");
+  it("measures the whole triple on the analysis alone, whatever its lenses say", () => {
+    const bare = readValuation(makeAnalysis(), null)!;
+    for (const lenses of [ONE_LENS_25, THREE_LENSES_25]) {
+      const read = readValuation(makeAnalysis(lenses), null)!;
+      expect(read.source).toBe("analysis");
+      expect(read.buyTarget).toEqual({ bear: 52.5, base: 75, bull: 93.75 });
+      expect(read.intrinsic).toEqual(bare.intrinsic);
+      expect(read.lensRange).not.toBeNull();
+    }
   });
 
-  it("keeps the analysis's own bear and bull beside a consensus base", () => {
-    const read = readValuation(makeAnalysis(THREE_LENSES_25), null)!;
-    // The consensus bear and bull would be 60.9375 and 103.125 (81.25 and 137.5 grossed up).
-    expect(read.buyTarget.bear).toBe(52.5);
-    expect(read.buyTarget.bull).toBe(93.75);
-    expect(read.intrinsic.bear).toBeCloseTo(70, 10);
-    expect(read.intrinsic.bull).toBeCloseTo(125, 10);
+  it("reads over at a price above the analysis's value, where a mean with higher lenses would say watch", () => {
+    // 105 on a value of 100; with the lenses' 80, 120 and 140 a mean would be worth 110.
+    expect(readValuation(makeAnalysis(THREE_LENSES_25), eur(105))!.verdict).toBe("over");
   });
 
   it("reads buy at a price equal to the buy target and watch at one equal to the intrinsic value", () => {
@@ -266,8 +266,8 @@ describe("readValuation", () => {
 
   it("measures the distance from the intrinsic base beside the one from the buy target", () => {
     const read = readValuation(makeAnalysis(THREE_LENSES_25), eur(95))!;
-    expect(read.distanceToBuyPct).toBeCloseTo(15.1515, 4);
-    expect(read.distanceToIntrinsicPct).toBeCloseTo(-13.6364, 4);
+    expect(read.distanceToBuyPct).toBeCloseTo(26.6667, 4);
+    expect(read.distanceToIntrinsicPct).toBeCloseTo(-5, 4);
   });
 
   it("is null for a run in progress or failed, even with numbers", () => {
@@ -295,14 +295,14 @@ describe("readValuation", () => {
       // In another currency too: with no price there is nothing to say about currencies.
       expect(readValuation(makeAnalysis(), { price, currency: "USD" })!.currencyMismatch).toBe(false);
     }
-    expect(digestPriceRead(0, "USD", makeAnalysis())).toEqual({ upside: null, status: "unknown", currencyMismatch: false, reliability: null });
-    expect(digestPriceRead(0, "EUR", makeAnalysis())).toEqual({ upside: null, status: "unknown", currencyMismatch: false, reliability: null });
+    expect(digestPriceRead(0, "USD", makeAnalysis())).toEqual({ upside: null, verdict: null, currencyMismatch: false, reliability: null });
+    expect(digestPriceRead(0, "EUR", makeAnalysis())).toEqual({ upside: null, verdict: null, currencyMismatch: false, reliability: null });
     expect(getExitSignal(0, "EUR", [makeAnalysis()])).toEqual({ triggered: false, fairValueBase: null, currencyMismatch: false });
   });
 
-  it("gives the digest a status and no distance on a buy target that is not positive", () => {
+  it("gives the digest a verdict and no distance on a buy target that is not positive", () => {
     const worthless = makeAnalysis({ fairValueBear: 0, fairValueBase: 0, fairValueBull: 0 });
-    expect(digestPriceRead(10, "EUR", worthless)).toEqual({ upside: null, status: "over", currencyMismatch: false, reliability: null });
+    expect(digestPriceRead(10, "EUR", worthless)).toEqual({ upside: null, verdict: "over", currencyMismatch: false, reliability: null });
   });
 
 });
@@ -357,12 +357,11 @@ describe("readValuation — the reliability and the samples' range", () => {
     }
   });
 
-  it("measures the cross-check from the analysis's own base, not from the consensus", () => {
-    // Consensus 90: 120 is 20% from the analysis's 100 and 33% from the consensus. The lens's
-    // own base (80) is outside 96–104, the one reason.
+  it("counts a lens outside the valuations as a reason, and moves nothing else for it", () => {
+    // The lens is worth 80, outside 96–104; the cross-check is 20% from the analysis's 100.
     const read = readValuation(makeAnalysis({ ...ONE_LENS_25, resultJson: runJson({ crossCheck: 120 }) }), eur(60))!;
-    expect(read.source).toBe("consensus");
     expect(read.reliability).toEqual({ level: "medium", reasons: ["lens_outside"] });
+    expect(read.intrinsic.base).toBe(100);
   });
 
   it("counts the price lost in the cone only when it can be compared", () => {

@@ -30,7 +30,8 @@ import type { Scenario, ValuationBridge, AnalystResult } from "@/components/repo
 import { grossUpToIntrinsic, withoutFloatNoise } from "@/lib/report/valuation";
 import { contractOf, sanitizeDeepValueResult, type ParsedAnalystResult } from "@/lib/report/parse-deep-value-json";
 import type { UpdateFacts } from "@/lib/report/update-facts";
-import { computeMarketImplied, computeMultipleStats, percentileOf, type MarketImplied, type MultipleKey } from "@/lib/grounding/anchors";
+import type { AnalystAngle } from "@/types/analysis";
+import { computeMarketImplied, computeMultipleStats, percentileOf, type MarketImplied, type MultipleKey, type MultipleStats } from "@/lib/grounding/anchors";
 import { checkCostOfCapital, checkDcfRecompute, checkFixedInputs, checkLeverBasis, type AnchorStat } from "@/lib/grounding/declared-levers";
 import { computeBasisReconciliation, bridgeToProviderMultiple, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
@@ -151,6 +152,7 @@ const ANCHOR_TOLERANCE = 0.03;
 // basis_same: how close the model's declared base multiple must sit to a candidate median
 // (adjusted or raw) to count as "applied that one".
 const BASIS_SAME_MULTIPLE_TOLERANCE = 0.05;
+const PRINTED_ROUNDING = 0.05; // half of the one decimal the prompt prints a multiple with
 // netdebt_trajectory: how far bridge.netDebt may undershoot the FCF-implied trajectory
 // before it's flagged as an unfunded deleveraging assumption.
 const NETDEBT_TRAJECTORY_TOLERANCE = 0.05;
@@ -348,6 +350,13 @@ function checkOneScenario(
   };
 }
 
+/** The multiple is one of the same-basis statistics the prompt prints (its median apart, which
+ *  the caller has already read), to its one decimal: a legitimate pick, even where it also
+ *  equals the raw median. */
+function isSameBasisStatistic(multiple: number, stats: MultipleStats): boolean {
+  return [stats.min, stats.p25, stats.p75, stats.max].some((s) => withoutFloatNoise(Math.abs(multiple - s)) <= PRINTED_ROUNDING);
+}
+
 function checkBasisSame({ dataset, basis }: DatasetContext, base: Scenario | undefined, baseOffEbitda: boolean): Gate {
   if (!dataset) return unavailableNoDataset("basis_same");
   if (baseOffEbitda) return { code: "basis_same", status: "unavailable", detail: NOT_EV_EBITDA };
@@ -370,6 +379,7 @@ function checkBasisSame({ dataset, basis }: DatasetContext, base: Scenario | und
   // p75 pick, a peer multiple, a re-rating thesis) proves nothing about which basis the
   // multiple was taken on, so the gate can't verify it → unavailable, never a pass.
   if (closeToAdjusted) return { code: "basis_same", status: "pass", detail };
+  if (closeToRaw && isSameBasisStatistic(baseMultiple, basis.adjustedEvEbitda)) return { code: "basis_same", status: "unavailable", detail: `${detail} · also a same-basis statistic` };
   if (closeToRaw) return { code: "basis_same", status: "fail", detail };
   return { code: "basis_same", status: "unavailable", detail: `${detail} · matches neither median` };
 }
@@ -566,6 +576,7 @@ function checkCrossCheckBasis(result: ParsedAnalystResult, { dataset, basis }: D
   const closeToAdjusted = relDiff(declaredMultiple, adjMedian) < BASIS_SAME_MULTIPLE_TOLERANCE;
   const closeToRaw = relDiff(declaredMultiple, rawMedian) < BASIS_SAME_MULTIPLE_TOLERANCE;
   if (closeToAdjusted) return { code: "cross_check_basis", status: "pass", detail };
+  if (closeToRaw && isSameBasisStatistic(declaredMultiple, basis.adjustedEvEbitda)) return { code: "cross_check_basis", status: "unavailable", detail: `${detail} · also a same-basis statistic` };
   if (closeToRaw) return { code: "cross_check_basis", status: "fail", detail };
   return { code: "cross_check_basis", status: "unavailable", detail: `${detail} · matches neither median` };
 }
@@ -574,13 +585,47 @@ function checkCrossCheckBasis(result: ParsedAnalystResult, { dataset, basis }: D
 // rambling explanation can't swamp the gate dashboard.
 const KILL_PRICE_NOTE_MAX_CHARS = 200;
 
+/** A Skeptic that left the kill price out altogether is judged as one that declared none: the
+ *  gate is there only for a result that carries the key, and its contract requires it. */
+export function withDeclaredKillPrice<T extends ParsedAnalystResult>(result: T, angle: AnalystAngle): T {
+  return angle === "skeptic" && !("killPrice" in result) ? { ...result, killPrice: null } : result;
+}
+
+// Within 1% of the lens's own bear value: the kill price is that value written again.
+const KILL_PRICE_IS_BEAR_TOLERANCE = 0.01;
+
+/** The checks a lens is asked to repair in its last request: sums and consistency of its own
+ *  JSON. Never a gate that compares with the price or the market, never a judgment: told to
+ *  "repair" those, a lens would move toward the price (owner, 2026-11-29). A lens declares
+ *  no sensitivity grid, lever basis or flows: their gates are not here. */
+export const LENS_REPAIRABLE_GATES: GateCode[] = [
+  "units_match",
+  "scenario_order",
+  "probabilities",
+  "basis_same",
+  "cross_check_basis",
+  "horizon_consistent",
+  "cost_of_capital",
+  "fixed_inputs",
+  "kill_price",
+];
+
 /** Analyst lenses only. pass: a numeric kill price was declared. unavailable: none, but
  *  the lens explained why (`killPriceNote`) — the Skeptic contract allows an explicit
  *  "cannot construct one", which is an honest answer, not an omission. fail: null/absent
- *  with no explanation. Exported standalone since it operates on the lens's own fields,
- *  not on the bull/base/bear scenario set this module otherwise checks. */
-export function checkKillPrice(killPrice: number | null | undefined, killPriceNote?: string | null): Gate {
+ *  with no explanation, or the lens's own bear value restated (3 kill prices of 5 on
+ *  2026-11-28): what the company is worth if things go wrong says nothing of where the base
+ *  thesis is disproved. Exported standalone since it operates on the lens's own fields,
+ *  not on the bull/base/bear scenario set this module otherwise checks.
+ *  @param bearIntrinsic the lens's bear value before the margin of safety; without one (or
+ *    with one that is not positive) only the declaration is checked. */
+export function checkKillPrice(killPrice: number | null | undefined, killPriceNote?: string | null, bearIntrinsic?: number | null): Gate {
   if (isFiniteNumber(killPrice)) {
+    const isBearRestated =
+      isFiniteNumber(bearIntrinsic) &&
+      bearIntrinsic > 0 &&
+      withoutFloatNoise(Math.abs(killPrice - bearIntrinsic) / bearIntrinsic) <= KILL_PRICE_IS_BEAR_TOLERANCE;
+    if (isBearRestated) return { code: "kill_price", status: "fail", detail: `${formatBarePrice(killPrice)} is the bear value restated` };
     return { code: "kill_price", status: "pass", detail: formatBarePrice(killPrice) };
   }
   const note = typeof killPriceNote === "string" ? killPriceNote.trim() : "";
@@ -804,9 +849,26 @@ function baseBridgeForFacts(result: ParsedAnalystResult, dataset: GroundedFinanc
   return { netDebt: comparable ? bridge.netDebt : null, shares: bridge.shares };
 }
 
-/** The four gates on the declared levers, in display order. */
-function checkDeclaredLevers(result: ParsedAnalystResult, ctx: DatasetContext, facts: UpdateFacts | null | undefined, contract: number): Gate[] {
+const NO_FACTS: UpdateFacts = { riskFree: null, beta: null, netDebt: null, sharesOutstanding: null };
+const LENS_DECLARES_NO_LEVER = "a lens declares no lever or flows";
+
+/** The gates on the declared levers, in display order. A lens declares its cost of capital
+ *  alone; and it did not write the web update's notes, so notes that lost their facts block
+ *  leave its rate and beta unmatched (the premium and the beta's own range are still judged),
+ *  where on the report they are a failure: told to repair that one, it could not. */
+function checkDeclaredLevers(result: ParsedAnalystResult, ctx: DatasetContext, facts: UpdateFacts | null | undefined, contract: number, isLens: boolean): Gate[] {
   const { costOfCapital, assumptions, leverBasis, dcf } = result;
+  const costGates = [
+    checkCostOfCapital(costOfCapital, assumptions?.wacc, contract),
+    checkFixedInputs(costOfCapital, isLens ? (facts ?? NO_FACTS) : facts, baseBridgeForFacts(result, ctx.dataset), contract),
+  ];
+  if (isLens) {
+    return [
+      ...costGates,
+      { code: "lever_basis", status: "unavailable", detail: LENS_DECLARES_NO_LEVER },
+      { code: "dcf_recompute", status: "unavailable", detail: LENS_DECLARES_NO_LEVER },
+    ];
+  }
   const family = methodFamily(result.method);
   // Each scenario's bridge as it is, never through driverIsTheEv: that is true only when the
   // driver already is the EV, so a wrong one would make the check vanish.
@@ -818,8 +880,7 @@ function checkDeclaredLevers(result: ParsedAnalystResult, ctx: DatasetContext, f
   const baseMultiple = declaredMultiple ?? (family !== null && FAMILY_MULTIPLE[family] ? NaN : undefined);
   const sameCurrencies = !ctx.dataset || sameCurrency(ctx.dataset.meta.reportingCurrency, result.currency);
   return [
-    checkCostOfCapital(costOfCapital, assumptions?.wacc, contract),
-    checkFixedInputs(costOfCapital, facts, baseBridgeForFacts(result, ctx.dataset), contract),
+    ...costGates,
     checkLeverBasis(leverBasis, baseMultiple, printedAnchors(result.method, ctx), family === "pb", costOfCapital?.costOfEquity, contract),
     checkDcfRecompute(dcf, family === "dcf", bridges, assumptions?.wacc, contract, sameCurrencies),
   ];
@@ -839,12 +900,14 @@ type GateInputs = {
   facts: UpdateFacts | null | undefined;
   /** The contract the result was written under: 1 when it carries none. */
   contract: number;
+  isLens: boolean;
+  mosPercent: number;
 };
 
 /** The gate array, in its fixed display order: the original ones, the contract-only ones, the
  *  declared levers, then kill_price when the caller is checking a lens. sections_present is never here (it
  *  needs the Markdown): ValuationChecksCard appends it from checkReportStructure. */
-function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket, baseOffEbitda, facts, contract }: GateInputs): Gate[] {
+function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket, baseOffEbitda, facts, contract, isLens, mosPercent }: GateInputs): Gate[] {
   const baseCheck = scenarios.find((s) => s.scenario === "base")!;
   const bearCheck = scenarios.find((s) => s.scenario === "bear")!;
   const gates: Gate[] = [
@@ -863,13 +926,18 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
     checkSensitivityCenter(result, scenarioSet.base),
     checkDividendCoverage(result, ctx.dataset),
     checkUnitsMatch(result, ctx.dataset),
-    ...checkDeclaredLevers(result, ctx, facts, contract),
+    ...checkDeclaredLevers(result, ctx, facts, contract, isLens),
   ];
   // kill_price only applies to analyst lenses — its presence in `gates` is gated on the
   // caller having included the `killPrice` key at all (even as null), not on its value,
   // so a base-report call (no such key) never gets a spurious kill_price entry. The
   // sanitizer preserves that key's presence exactly for this reason.
-  if ("killPrice" in result) gates.push(checkKillPrice(result.killPrice, result.killPriceNote));
+  if ("killPrice" in result) {
+    // On the intrinsic scale, like the kill price itself: `fairValue` is a buy price.
+    const { bear } = scenarioSet;
+    const bearIntrinsic = bear && (bear.intrinsic ?? grossUpToIntrinsic(bear.fairValue, mosPercent / 100));
+    gates.push(checkKillPrice(result.killPrice, result.killPriceNote, bearIntrinsic));
+  }
   return gates;
 }
 
@@ -882,13 +950,16 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
  * cost of capital, lever and DCF flows) — the layer that turns "the model declares" into "the code verifies".
  *
  * @param rawResult its `contract` is read here, before the re-sanitization drops it: a caller
- *   that wants the declared-lever gates judged passes a result read with readSavedResult.
+ *   that wants the declared-lever gates judged passes a result that still carries it: read
+ *   with readSavedResult or parseBlindJson, or just stamped by the server.
  * @param extract the dataset, or null: without one (or with no financial rows) the
  *   dataset gates read "unavailable — no dataset", basis is EMPTY_BASIS, marketImplied null.
  * @param quoteCurrency the price's currency; a price gate whose result currency differs
  *   reads "unavailable — currency mismatch" and expectedValue is null.
  * @param facts the web update's structured facts (parseUpdateFacts), for fixed_inputs; null when
- *   the notes carry none, not passed for a lens.
+ *   the notes carry none.
+ * @param opts.isLens the result is an analyst lens's: it declares its cost of capital, never a
+ *   lever basis or a DCF's flows.
  * @returns null only when `result` isn't an object. Never throws on malformed model output:
  *   `result` is re-sanitized on entry (sanitizeDeepValueResult), so a null/string/missing
  *   field reaches every gate as "not declared", never as a wrong-typed number.
@@ -899,7 +970,8 @@ export function checkValuationBridges(
   price: number,
   quoteCurrency: string,
   extract: GroundedFinancials | null,
-  facts?: UpdateFacts | null
+  facts?: UpdateFacts | null,
+  opts?: { isLens?: boolean }
 ): PostCheck | null {
   const contract = contractOf(rawResult) ?? 1;
   const result = sanitizeDeepValueResult(rawResult);
@@ -924,7 +996,7 @@ export function checkValuationBridges(
     scenarios,
     marketImplied,
     priceAnchoringFlag: anchoring.priceAnchoringFlag,
-    gates: buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket: anchoring.gate, baseOffEbitda, facts, contract }),
+    gates: buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket: anchoring.gate, baseOffEbitda, facts, contract, isLens: opts?.isLens ?? false, mosPercent }),
     basis: ctx.basis,
     expectedValue: isPriceComparable ? computeExpectedValue(scenarios, scenarioSet, mosPercent, price) : null,
     crossCheckBridge: checkCrossCheckBridge(result, ctx.series, ctx.basis),

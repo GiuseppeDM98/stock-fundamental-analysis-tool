@@ -130,7 +130,20 @@ export type Translations = {
   underBuyTarget: string;
   aboveFv: string;
   underFv: string;
-  consensusLabel: string;
+  /** With "{low}–{high}" and {count}. */
+  lensRangeLabel: string;
+  /** With {value}: one lens alone. */
+  lensRangeSingle: string;
+  // After the range, when every lens is on one side of the analysis's value (one lens: singular).
+  lensSideAllAbove: string;
+  lensSideAllBelow: string;
+  lensSideAbove: string;
+  lensSideBelow: string;
+  /** With {lens} and {analysis}, two currencies. */
+  lensCurrencyMismatch: string;
+  /** Before the name of the check a lens gives as the reason of a revision: whether it is
+   *  repaired is the gate's to say, on the final numbers. */
+  lensRevisionGate: string;
   reviewerLabel: string;
   analysisLabel: string;
   // Static header for the deterministic estimate-evolution history on the analyses card
@@ -143,8 +156,6 @@ export type Translations = {
   verdictOver: string;
   belowBuyTargetPhrase: string;
   aboveBuyTargetPhrase: string;
-  belowBuyTargetConsensusPhrase: string;
-  aboveBuyTargetConsensusPhrase: string;
   priceShort: string;
   priceNa: string;
   totalsExcludeNoQuote: string;
@@ -190,6 +201,7 @@ export type Translations = {
   deepValueOpenSaved: string;
   deepValueRelaunch: string;
   lensCut: string;
+  lensSavedUnread: string;
   lensRetryPhase: string;
   lensPhase3Pending: string;
   analysisRunning: string;
@@ -209,6 +221,7 @@ export type Translations = {
   webUpdateTitle: string;
   webUpdateFactRiskFree: string;
   webUpdateFactBeta: string;
+  webUpdateFactBetaImplausible: string;
   webUpdateFactBetaSector: string;
   webUpdateFactNetDebt: string;
   webUpdateFactShares: string;
@@ -457,6 +470,7 @@ export type Translations = {
   analystBlindFinal: string;
   analystBlindDrift: string;
   analystBlindKillPrice: string;
+  analystBlindKillPriceHint: string;
   analystBlindRevisions: string;
   analystBlindNoRevisions: string;
 
@@ -881,7 +895,14 @@ const en: Translations = {
   underBuyTarget: "Under Buy Target",
   aboveFv: "Above FV",
   underFv: "Under FV",
-  consensusLabel: "Consensus",
+  lensRangeLabel: "lenses {low}–{high} · {count}{side}",
+  lensRangeSingle: "lens {value} · 1{side}",
+  lensSideAllAbove: "all above the valuation",
+  lensSideAllBelow: "all below the valuation",
+  lensSideAbove: "above the valuation",
+  lensSideBelow: "below the valuation",
+  lensRevisionGate: "for the check",
+  lensCurrencyMismatch: "This lens answered in {lens}, the analysis is in {analysis}: its values are left out of the comparison.",
   reviewerLabel: "Reviewer",
   analysisLabel: "Analysis",
   evolutionTitle: "Estimate evolution (history)",
@@ -891,8 +912,6 @@ const en: Translations = {
   verdictOver: "OVER FV",
   belowBuyTargetPhrase: "below buy target (analysis)",
   aboveBuyTargetPhrase: "above buy target (analysis)",
-  belowBuyTargetConsensusPhrase: "below buy target (consensus)",
-  aboveBuyTargetConsensusPhrase: "above buy target (consensus)",
   priceShort: "Price",
   priceNa: "Price n/a",
   totalsExcludeNoQuote: "Not in these totals, no quote today: {tickers}",
@@ -936,6 +955,7 @@ const en: Translations = {
   deepValueOpenSaved: "Open the saved report →",
   deepValueRelaunch: "Run a new analysis",
   lensCut: "Phase {phase} was cut before the end. Retry: it restarts from that phase.",
+  lensSavedUnread: "The new numbers are saved, but the page could not read them back. Reload it to see them.",
   lensRetryPhase: "Retry phase {phase}",
   lensPhase3Pending: "Phase 3 pending",
   analysisRunning: "Analysis in progress… (started {m} min ago)",
@@ -953,6 +973,7 @@ const en: Translations = {
   webUpdateTitle: "Web update",
   webUpdateFactRiskFree: "Risk-free rate",
   webUpdateFactBeta: "Beta",
+  webUpdateFactBetaImplausible: "outside {min}–{max}: not a fixed input, the valuation chooses its own",
   webUpdateFactBetaSector: "Beta (sector)",
   webUpdateFactNetDebt: "Latest net debt",
   webUpdateFactShares: "Shares outstanding",
@@ -1063,7 +1084,7 @@ const en: Translations = {
   watchlistEnabledHint: "When disabled, the cron will not analyze your watchlist and no emails will be sent.",
   watchlistSettingsTitle: "Settings",
   watchlistDailyNote: "The digest email is sent daily, every morning after market data updates.",
-  watchlistRulerHint: "The ruler shows the intrinsic fair value (bear→bull) with your buy zone; the price dot, reviewer tick and consensus diamond appear when available. Toggle Fair value / Buy target to switch the marks.",
+  watchlistRulerHint: "The ruler shows the intrinsic fair value (bear→bull) with your buy zone; the price dot and the reviewer tick appear when available. Toggle Fair value / Buy target to switch the marks.",
   watchlistNoLastRun: "Not yet analyzed",
   watchlistConfirmDelete: "Remove from watchlist?",
   watchlistEditItem: "Edit",
@@ -1180,11 +1201,11 @@ const en: Translations = {
   analystReviewBadge: "Reviewed",
   analystReviewRerun: "Re-run",
   analystSkeptic: "Skeptic",
-  analystOptimist: "Bull",
+  analystOptimist: "Optimist",
   analystQuality: "Quality",
   analystPanelTitle: "Analyst Panel",
   analystPanelDesc:
-    "Run up to three independent second opinions on this analysis. Each reads the report through a different lens and commits to its own valuation; the consensus is the average of the base analysis and every analyst you run.",
+    "Run up to three independent second opinions on this analysis. Each reads the report through a different lens and commits to its own numbers before reading it. They are shown beside the valuation; none enters the verdict.",
   analystSkepticDesc: "A red-team skeptic — stress-tests the numbers and downside risk.",
   analystOptimistDesc: "A constructive bull case — surfaces upside the base case under-weights.",
   analystQualityDesc: "A long-term owner — judges moat, returns on capital and durability.",
@@ -1199,8 +1220,9 @@ const en: Translations = {
   analystBlindFinal: "Final",
   analystBlindDrift: "Drift",
   analystBlindKillPrice: "Kill price",
+  analystBlindKillPriceHint: "The market price at which the base thesis is disproved, not what the bear case is worth: it may sit above or below it.",
   analystBlindRevisions: "Revisions",
-  analystBlindNoRevisions: "No revisions — the final numbers match the blind commitment exactly.",
+  analystBlindNoRevisions: "No scenario revision declared after reading the report.",
 
   // Pipeline actions
   addToWatchlist: "Add to Watchlist",
@@ -1361,7 +1383,7 @@ const en: Translations = {
   groundingGateProbabilities: "Scenario probabilities",
   groundingGateCrossCheck: "Second-method cross-check",
   groundingGateCrossCheckBasis: "Cross-check same basis",
-  groundingGateKillPrice: "Kill price declared",
+  groundingGateKillPrice: "Kill price declared, not the bear value",
   groundingGateScenarioOrder: "Scenario order bear < base < bull",
   groundingGateMethodDistinct: "Cross-check method differs from primary",
   groundingGateSensitivityCenter: "Sensitivity grid centre = base",
@@ -1621,7 +1643,14 @@ const it: Translations = {
   underBuyTarget: "Sotto Buy Target",
   aboveFv: "Sopra FV",
   underFv: "Sotto FV",
-  consensusLabel: "Consenso",
+  lensRangeLabel: "lenti {low}–{high} · {count}{side}",
+  lensRangeSingle: "lente {value} · 1{side}",
+  lensSideAllAbove: "tutte sopra la valutazione",
+  lensSideAllBelow: "tutte sotto la valutazione",
+  lensSideAbove: "sopra la valutazione",
+  lensSideBelow: "sotto la valutazione",
+  lensRevisionGate: "per il controllo",
+  lensCurrencyMismatch: "Questa lente ha risposto in {lens}, l'analisi è in {analysis}: i suoi valori restano fuori dal confronto.",
   reviewerLabel: "Revisore",
   analysisLabel: "Analisi",
   evolutionTitle: "Evoluzione stima (storico)",
@@ -1631,8 +1660,6 @@ const it: Translations = {
   verdictOver: "SOPRA FV",
   belowBuyTargetPhrase: "sotto il buy target (analisi)",
   aboveBuyTargetPhrase: "sopra il buy target (analisi)",
-  belowBuyTargetConsensusPhrase: "sotto il buy target (consenso)",
-  aboveBuyTargetConsensusPhrase: "sopra il buy target (consenso)",
   priceShort: "Prezzo",
   priceNa: "Prezzo n/d",
   totalsExcludeNoQuote: "Fuori da questi totali, senza quotazione oggi: {tickers}",
@@ -1676,6 +1703,7 @@ const it: Translations = {
   deepValueOpenSaved: "Apri il report salvato →",
   deepValueRelaunch: "Rilancia",
   lensCut: "La fase {phase} si è interrotta prima della fine. Riprova: riparte da quella fase.",
+  lensSavedUnread: "I numeri nuovi sono salvati, ma la pagina non è riuscita a rileggerli. Ricaricala per vederli.",
   lensRetryPhase: "Riprova (Fase {phase})",
   lensPhase3Pending: "Fase 3 da fare",
   analysisRunning: "Analisi in corso… (da {m} min)",
@@ -1693,6 +1721,7 @@ const it: Translations = {
   webUpdateTitle: "Aggiornamento dal web",
   webUpdateFactRiskFree: "Tasso privo di rischio",
   webUpdateFactBeta: "Beta",
+  webUpdateFactBetaImplausible: "fuori da {min}–{max}: non è un dato fisso, la valutazione ne sceglie uno suo",
   webUpdateFactBetaSector: "Beta (settore)",
   webUpdateFactNetDebt: "Ultimo debito netto",
   webUpdateFactShares: "Azioni in circolazione",
@@ -1803,7 +1832,7 @@ const it: Translations = {
   watchlistEnabledHint: "Se disabilitato, il cron non analizzerà la tua watchlist e non verranno inviate email.",
   watchlistSettingsTitle: "Impostazioni",
   watchlistDailyNote: "L'email di riepilogo viene inviata ogni giorno, ogni mattina dopo l'aggiornamento dei dati di mercato.",
-  watchlistRulerHint: "Il righello mostra il fair value intrinseco (bear→bull) con la tua zona d'acquisto; il pallino del prezzo, il tick del revisore e il diamante del consenso compaiono quando disponibili. Usa Valore intrinseco / Buy target per spostare i marcatori.",
+  watchlistRulerHint: "Il righello mostra il fair value intrinseco (bear→bull) con la tua zona d'acquisto; il pallino del prezzo e il tick del revisore compaiono quando disponibili. Usa Valore intrinseco / Buy target per spostare i marcatori.",
   watchlistNoLastRun: "Non ancora analizzato",
   watchlistConfirmDelete: "Rimuovere dalla watchlist?",
   watchlistEditItem: "Modifica",
@@ -1924,7 +1953,7 @@ const it: Translations = {
   analystQuality: "Qualità",
   analystPanelTitle: "Panel di Analisti",
   analystPanelDesc:
-    "Lancia fino a tre pareri indipendenti su questa analisi. Ciascuno legge il report con una lente diversa e propone la propria valutazione; il consenso è la media dell'analisi base e di ogni analista che esegui.",
+    "Lancia fino a tre pareri indipendenti su questa analisi. Ciascuno legge il report con una lente diversa e si impegna sui propri numeri prima di leggerlo. Stanno accanto alla valutazione; nessuno entra nel verdetto.",
   analystSkepticDesc: "Uno scettico red-team — stressa i numeri e il rischio ribassista.",
   analystOptimistDesc: "Un caso rialzista costruttivo — evidenzia l'upside che la base sottopesa.",
   analystQualityDesc: "Un proprietario di lungo periodo — valuta moat, ritorni sul capitale e durabilità.",
@@ -1939,8 +1968,9 @@ const it: Translations = {
   analystBlindFinal: "Finale",
   analystBlindDrift: "Scarto",
   analystBlindKillPrice: "Prezzo di rottura",
+  analystBlindKillPriceHint: "Il prezzo di mercato a cui la tesi base è smentita, non quanto vale lo scenario ribassista: può stare sopra o sotto.",
   analystBlindRevisions: "Revisioni",
-  analystBlindNoRevisions: "Nessuna revisione — i numeri finali coincidono esattamente con l'impegno cieco.",
+  analystBlindNoRevisions: "Nessuna revisione degli scenari dichiarata dopo aver letto il report.",
 
   // Pipeline actions
   addToWatchlist: "Aggiungi alla Watchlist",
@@ -2102,7 +2132,7 @@ const it: Translations = {
   groundingGateProbabilities: "Probabilità degli scenari",
   groundingGateCrossCheck: "Cross-check con secondo metodo",
   groundingGateCrossCheckBasis: "Stessa base nel cross-check",
-  groundingGateKillPrice: "Kill price dichiarato",
+  groundingGateKillPrice: "Prezzo di rottura dichiarato, diverso dal ribassista",
   groundingGateScenarioOrder: "Ordine degli scenari bear < base < bull",
   groundingGateMethodDistinct: "Il metodo di cross-check è diverso dal primario",
   groundingGateSensitivityCenter: "Centro della griglia di sensibilità = base",

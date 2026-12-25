@@ -49,15 +49,21 @@ type Props = {
   // in the page's language.
   read?: ValuationRead | null;
   verdictLabels?: VerdictLabels;
+  // While the page's price loads: the same analysis read on the price saved with it. Its
+  // verdict line is laid out unseen, so the range beside it stays put when the quote comes, or
+  // moves by the difference when the verdict or the distance reads otherwise.
+  placeholderRead?: ValuationRead | null;
 };
 
 export type VerdictLabels = {
   verdict: Record<Verdict, string>;
-  // After the distance: "below buy target (analysis)", "above buy target (consensus)"…
+  // After the distance: "below buy target (analysis)", "above buy target (analysis)".
   below: string;
   above: string;
   // Said between the verdict and the distance when the price is not a live quote; null on a live one.
   priceNote: string | null;
+  // The lenses' range, already written ("lenses 120–160 · 3"); null when none ran.
+  lensRange: string | null;
 };
 
 // Full "equity research PDF" report layout — masthead, method/sector badges,
@@ -80,14 +86,20 @@ export default function ReportShell({
   labels,
   read,
   verdictLabels,
+  placeholderRead,
 }: Props) {
   const { locale } = useLanguage();
-  // The cards and the recap weigh the price against the REPORT's values (the result block),
-  // never the consensus the read may be measured on.
+  // The cards and the recap weigh the price against the REPORT's values (the result block).
   const weighablePrice = comparablePrice(currentPrice, priceCurrency, result);
   const isCurrencyMismatch = currencyMismatch(currentPrice, priceCurrency, result);
-  const verdict = verdictLabels ? (read?.verdict ?? null) : null;
-  const distance = read?.distanceToBuyPct ?? null;
+  const isPlaceholder = !read?.verdict && placeholderRead?.verdict != null;
+  const lineRead = isPlaceholder ? placeholderRead : read;
+  const verdict = verdictLabels ? (lineRead?.verdict ?? null) : null;
+  const distance = verdict ? (lineRead?.distanceToBuyPct ?? null) : null;
+  // `contents` keeps the three pieces items of the line, whichever way it wraps.
+  const verdictPieces = isPlaceholder ? "invisible contents" : "contents";
+  // The lenses need no price: their range stays when there is no verdict to stand beside.
+  const lensRange = verdictLabels?.lensRange ?? null;
   return (
     <div className="print-report space-y-4">
       {/* Masthead — letterhead-style report header */}
@@ -106,25 +118,37 @@ export default function ReportShell({
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <MethodBadges sector={result.sector} method={result.method} />
-        {verdict && verdictLabels && (
+        {verdictLabels && (verdict || lensRange) && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+            <span className={verdictPieces} aria-hidden={isPlaceholder || undefined}>
             {/* In print the verdict keeps its word and loses its colour. */}
-            <span
-              className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold print:border print:border-slate-300 print:bg-transparent print:text-slate-700 ${VERDICT_BADGE[verdict]}`}
-            >
-              {verdictLabels.verdict[verdict]}
-            </span>
-            <ReliabilityBadge reliability={read?.reliability ?? null} />
+            {verdict && (
+              <span
+                className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold print:border print:border-slate-300 print:bg-transparent print:text-slate-700 ${VERDICT_BADGE[verdict]}`}
+              >
+                {verdictLabels.verdict[verdict]}
+              </span>
+            )}
+            {verdict && <ReliabilityBadge reliability={lineRead?.reliability ?? null} />}
             {/* Before the distance: after it, it would read as the name of the buy target. */}
-            {verdictLabels.priceNote && <span className="text-[10px] text-slate-500">{verdictLabels.priceNote}</span>}
+            {verdict && verdictLabels.priceNote && <span className="text-[10px] text-slate-500">{verdictLabels.priceNote}</span>}
             {distance != null && (
               <span className="text-slate-400">
                 {Math.abs(distance).toFixed(1)}% {distance <= 0 ? verdictLabels.below : verdictLabels.above}
-                {/* The price the distance is measured on: with a lens it is the consensus's,
-                    which no card of the report shows. */}
-                {read && `: ${read.analysis.currency}\u00a0${formatEstimate(read.buyTarget.base, locale)}`}
+                {/* The price the distance is measured on. */}
+                {lineRead && `: ${lineRead.analysis.currency}\u00a0${formatEstimate(lineRead.buyTarget.base, locale)}`}
               </span>
             )}
+            </span>
+            {/* The lenses' range is before the margin of safety, the buy price above after it: the
+                analysis's own value on the same scale goes first, or lenses that sit under
+                the analysis would read as agreeing with it. */}
+            {lensRange && read && (
+              <span className="tabular-nums text-muted">
+                {labels.fvShort} {read.analysis.currency ?? result.currency}{"\u00a0"}{formatEstimate(read.intrinsic.base, locale)}
+              </span>
+            )}
+            {lensRange && <span className="tabular-nums text-muted">{lensRange}</span>}
           </p>
         )}
       </div>

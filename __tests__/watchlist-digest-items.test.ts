@@ -25,7 +25,7 @@ vi.mock("@/lib/db", () => ({
 import { runWatchlistAnalysisForUser } from "@/lib/watchlist-analysis";
 
 // Invented figures, margin 25: the report buys at 52.5 / 75 / 93.75 (worth 70 / 100 / 125);
-// three lenses at 60 / 90 / 105 bring the consensus base to 82.5 (worth 110).
+// three lenses at 60 / 90 / 105 (worth 80 / 120 / 140) stand beside it.
 const ANALYSIS = {
   id: "an1",
   ticker: "PNGL",
@@ -61,32 +61,31 @@ describe("the watchlist digest's rows", () => {
     vi.unstubAllGlobals();
   });
 
-  it("the Analysis row is the report's own triple; the buy target and the distance are read on the consensus", async () => {
+  it("the Analysis row, the buy target and the distance are the report's own; the lenses give a range", async () => {
     stubQuote(95);
     await runWatchlistAnalysisForUser("u1");
 
     const item = sent[0].items[0];
-    // The report's own 70 / 100 / 125, never the base the verdict is measured on (110).
     expect(item.fairValueBear).toBeCloseTo(70, 10);
     expect(item.fairValueBase).toBeCloseTo(100, 10);
     expect(item.fairValueBull).toBeCloseTo(125, 10);
-    expect(item.consensusBase).toBeCloseTo(110, 10);
-    // The analysis's 25%, not the 10% an old watchlist row still holds (that would be 99).
-    expect(item.adjustedBase).toBe(82.5);
+    expect(item.lensRange).toEqual({ low: 80, high: 140, count: 3 });
+    // The analysis's 25%, not the 10% an old watchlist row still holds (that would be 90).
+    expect(item.adjustedBase).toBe(75);
     expect(item.mosPercent).toBe(0.25);
-    // (95 − 82.5) / 82.5, positive above the buy target.
-    expect(item.upside).toBeCloseTo(0.151515, 6);
-    expect(item.status).toBe("over");
+    // (95 − 75) / 75, positive above the buy target.
+    expect(item.upside).toBeCloseTo(0.266667, 6);
+    expect(item.verdict).toBe("watch");
     expect(item.currencyMismatch).toBe(false);
   });
 
-  it("a quote of 0 is no price: no status and no distance, and no currency note", async () => {
+  it("a quote of 0 is no price: no verdict and no distance, and no currency note", async () => {
     // In another currency than the analysis: before, that alone raised the currency note.
     stubQuote(0, "USD");
     await runWatchlistAnalysisForUser("u1");
 
     const item = sent[0].items[0];
-    expect(item.status).toBe("unknown");
+    expect(item.verdict).toBeNull();
     expect(item.upside).toBeNull();
     expect(item.currencyMismatch).toBe(false);
   });
@@ -98,7 +97,7 @@ describe("the watchlist digest's rows", () => {
 
     const item = sent[0].items[0];
     expect(item.currentPrice).toBeNull();
-    expect(item.status).toBe("unknown");
+    expect(item.verdict).toBeNull();
     expect(item.upside).toBeNull();
     expect(item.currencyMismatch).toBe(false);
   });

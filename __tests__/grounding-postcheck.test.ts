@@ -9,6 +9,7 @@ import {
   type BridgeScenario,
   type GateCode,
   type PostCheck,
+  LENS_REPAIRABLE_GATES,
 } from "@/lib/grounding/postcheck";
 import type { CostOfCapital, DividendPath, Sensitivity } from "@/components/report/types";
 import type { UpdateFacts } from "@/lib/report/update-facts";
@@ -287,6 +288,35 @@ describe("gate: basis_same", () => {
     const gate = checkValuationBridges(makeInput({ base }), 0, 2.95, "EUR", extract)!.gates.find((g) => g.code === "basis_same")!;
     expect(gate.status).toBe("unavailable");
     expect(gate.detail).toContain("matches neither median");
+  });
+});
+
+describe("gates: basis_same and cross_check_basis on a same-basis statistic", () => {
+  // Invented: the provider's EBITDA is 0.8 of the statements'. Raw multiples 8 … 12.5 (median 10)
+  // are 6.4 … 10 on the same basis (median 8): the raw median is also the same-basis maximum.
+  const EBITDA = 1000;
+  const extract = makeExtract({
+    meta: makeMeta({ reportingCurrency: "EUR" }),
+    financials: [2021, 2022, 2023, 2024, 2025].map((fiscalYear) => makeFinancialsRow({ fiscalYear, ebitda: EBITDA, netDebt: 0, minorityInterest: 0, sharesDiluted: 100 })),
+    multiples: [8, 9.5, 10, 11, 12.5].map((evEbitda, i) => makeMultiplesRow({ fiscalYear: 2021 + i, evEbitda, enterpriseValue: evEbitda * 0.8 * EBITDA })),
+  });
+  const bridge = (multiple: number) => ({ driver: "EBITDA", driverValue: EBITDA, driverYear: 2025, multiple, netDebt: 0, minorities: 0, shares: 100, intrinsicPerShare: multiple * 10 });
+  const gates = (multiple: number) => {
+    const input = makeInput({ base: { fairValue: multiple * 10, bridge: bridge(multiple) }, crossCheck: { method: "EV/EBITDA", intrinsicPerShare: multiple * 10, reconciliation: "x", bridge: bridge(multiple) } } as never);
+    const all = checkValuationBridges(input, 0, 50, "EUR", extract)!.gates;
+    return (["basis_same", "cross_check_basis"] as const).map((code) => all.find((g) => g.code === code)!);
+  };
+
+  it("cannot verify a multiple that is both the raw median and a same-basis statistic: never a failure to repair", () => {
+    for (const gate of gates(10)) {
+      expect(gate.status).toBe("unavailable");
+      expect(gate.detail).toContain("also a same-basis statistic");
+    }
+  });
+
+  it("still fails the raw median where no same-basis statistic explains it, and passes the same-basis median", () => {
+    expect(gates(10.3).map((g) => g.status)).toEqual(["fail", "fail"]);
+    expect(gates(8).map((g) => g.status)).toEqual(["pass", "pass"]);
   });
 });
 
@@ -900,6 +930,28 @@ describe("gate: kill_price (analyst lenses only)", () => {
     expect(checkKillPrice(undefined).status).toBe("fail");
   });
 
+  it("fails when the kill price is the bear value written again, within 1%", () => {
+    // 64.64 is exactly 1% above 64: the last price that is still the bear value.
+    expect(checkKillPrice(64.64, null, 64)).toEqual({ code: "kill_price", status: "fail", detail: "64.64 is the bear value restated" });
+    expect(checkKillPrice(63.36, null, 64).status).toBe("fail");
+    expect(checkKillPrice(64.7, null, 64).status).toBe("pass");
+    expect(checkKillPrice(50, null, 64)).toEqual({ code: "kill_price", status: "pass", detail: "50.00" });
+  });
+
+  it("only asks for a declaration when there is no positive bear value to compare with", () => {
+    for (const bear of [undefined, null, 0, -5]) expect(checkKillPrice(64, null, bear).status).toBe("pass");
+    expect(checkKillPrice(0, null, 0).status).toBe("pass");
+  });
+
+  it("compares with the bear INTRINSIC value, never with its buy price", () => {
+    // Worth 64, bought at 44.80 with a 30% margin.
+    const lens = (killPrice: number, bear: object) => checkValuationBridges(makeInput({ killPrice, bear } as never), 30, 14.18, "EUR", EXTRACT)!.gates.filter((g) => g.code === "kill_price");
+    for (const bear of [{ fairValue: 44.8, intrinsic: 64 }, { fairValue: 44.8 }]) {
+      expect(lens(64, bear).map((g) => g.status)).toEqual(["fail"]);
+      expect(lens(44.8, bear).map((g) => g.status)).toEqual(["pass"]);
+    }
+  });
+
   it("unavailable (not fail) when killPrice is null but the lens explained why in killPriceNote", () => {
     const note = "Regulated asset base: no single price level invalidates the thesis";
     const postCheck = checkValuationBridges(makeInput({ killPrice: null, killPriceNote: note }), 0, 14.18, "EUR", EXTRACT);
@@ -918,6 +970,43 @@ describe("gate: kill_price (analyst lenses only)", () => {
     const detail = checkKillPrice(null, "x".repeat(500)).detail;
     expect(detail).toHaveLength(200);
     expect(detail.endsWith("…")).toBe(true);
+  });
+});
+
+describe("a lens's own gates (opts.isLens)", () => {
+  const FACTS: UpdateFacts = { riskFree: { value: 3.5, asOf: null, source: null }, beta: { value: 1, kind: "company", asOf: null, source: null }, netDebt: null, sharesOutstanding: null };
+  const costOfCapital: CostOfCapital = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9 };
+  const lens = (overrides: object = {}) => makeInput({ method: "DCF", contract: 2, assumptions: { wacc: 9, roic: null, terminalGrowth: null }, costOfCapital, ...overrides } as never);
+  const gate = (code: GateCode, input: BridgeCheckInput, facts: UpdateFacts | null, opts?: { isLens?: boolean }) =>
+    checkValuationBridges(input, 0, 14.18, "EUR", EXTRACT, facts, opts)!.gates.find((g) => g.code === code)!;
+
+  it("never asks a lens for the levers it does not declare", () => {
+    for (const code of ["lever_basis", "dcf_recompute"] as const) {
+      expect(gate(code, lens(), FACTS, { isLens: true })).toEqual({ code, status: "unavailable", detail: "a lens declares no lever or flows" });
+    }
+    // The same JSON on the report: a DCF with no flows is a failure.
+    expect(gate("dcf_recompute", lens(), FACTS).status).toBe("fail");
+  });
+
+  it("judges its cost of capital and its fixed inputs like the report's", () => {
+    expect(gate("cost_of_capital", lens(), FACTS, { isLens: true }).status).toBe("pass");
+    expect(gate("fixed_inputs", lens(), FACTS, { isLens: true }).status).toBe("pass");
+    expect(gate("cost_of_capital", lens({ costOfCapital: undefined }), FACTS, { isLens: true }).status).toBe("fail");
+    expect(gate("fixed_inputs", lens({ costOfCapital: { ...costOfCapital, beta: 1.4, costOfEquity: 11.2 } }), FACTS, { isLens: true }).status).toBe("fail");
+  });
+
+  it("leaves its inputs unchecked, not failed, when the notes have no facts: they are not the lens's to repair", () => {
+    expect(gate("fixed_inputs", lens(), null, { isLens: true }).status).toBe("unavailable");
+    expect(gate("fixed_inputs", lens(), null).status).toBe("fail");
+    // The premium is a constant, facts or not.
+    expect(gate("fixed_inputs", lens({ costOfCapital: { ...costOfCapital, equityRiskPremium: 5 } }), null, { isLens: true }).status).toBe("fail");
+  });
+
+  it("asks a lens to repair no gate that reads the price, the market or a judgment", () => {
+    for (const code of ["bear_breaks_price", "multiple_vs_market", "trailing_forward", "roic_vs_wacc", "netdebt_trajectory", "cross_check", "method_distinct", "lever_basis", "dcf_recompute", "sensitivity_center", "dividend_coverage"] as const) {
+      expect(LENS_REPAIRABLE_GATES).not.toContain(code);
+    }
+    expect(LENS_REPAIRABLE_GATES).toHaveLength(9);
   });
 });
 
@@ -1262,7 +1351,7 @@ describe("the declared levers, read from a result and its contract", () => {
     const scaled = makeExtract({ ...EXTRACT, meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }) });
     const detail = (over: Partial<BridgeCheckInput>) =>
       checkValuationBridges({ ...OLD_MULTIPLE, contract: 2, costOfCapital: COST, units: "millions", ...over }, 0, 14.18, "EUR", scaled, FACTS)!.gates.find((g) => g.code === "fixed_inputs")!.detail;
-    expect(detail({})).toContain("net debt 0.0% from the latest published · shares 0.0%");
+    expect(detail({})).toContain("not judged, distance from the latest published: net debt 0.0%, shares 0.0%");
     expect(detail({ units: "billions" })).not.toContain("net debt");
     expect(detail({ method: "P/B" })).not.toContain("net debt");
     expect(detail({ method: "P/B" })).toContain("shares 0.0%");

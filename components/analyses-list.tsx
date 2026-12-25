@@ -4,7 +4,7 @@
 // Analyses are grouped by ticker. Each ticker is a card that is compact by default
 // (ticker, live price, buy/watch verdict, mini valuation ruler) and expands to a full
 // valuation ruler (one bear→bull axis carrying price, buy zone, analysis FV, reviewer
-// FV and consensus), a compact Analysis/Reviewer/Consensus table, P&L metadata, and a
+// FV), a compact Analysis/Reviewer table, P&L metadata, and a
 // collapsible history of older saves for the same ticker.
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -15,13 +15,13 @@ import { fetchPositions } from "@/lib/portfolio";
 import { ANALYST_ANGLES, type SavedAnalysis, type AnalystAngle } from "@/types/analysis";
 import type { Position } from "@/types/portfolio";
 import { useLanguage } from "@/context/language-context";
-import { ValuationRuler, ComparisonTable } from "@/components/report/valuation-ruler";
+import { ValuationRuler, ComparisonTable, LensRangeLine } from "@/components/report/valuation-ruler";
 import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
 import { priceDigits } from "@/lib/format";
 import { formatEstimate } from "@/lib/format-estimate";
 import { ReliabilityBadge } from "@/components/report/reliability-badge";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
-import { presentAnalysts, consensusTriple } from "@/lib/report/consensus";
+import { presentAnalysts } from "@/lib/report/consensus";
 import { readLatestValuation } from "@/lib/report/valuation-read";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { computeEvolutionChain, type Evolution, type SourceDelta } from "@/lib/report/evolution";
@@ -58,7 +58,7 @@ function formatPrice(price: number, currency?: string): string {
 /** The newest FINISHED save of a group (else its newest row): what a sort or a nudge reads,
  *  so a run still in progress or cut never stands for the ticker (2026-10-27). */
 /** A lens of this analysis stopped at its critique, its final numbers still to run: the
- *  card says so, since the lens counts in no consensus until then (2026-11-21). */
+ *  card says so, since the lens has no values to show until then (2026-11-21). */
 function hasLensAtPhase3(a: SavedAnalysis): boolean {
   return ANALYST_ANGLES.some((angle) => lensNextPhase(a as unknown as Record<string, unknown>, angle) === "final");
 }
@@ -221,7 +221,7 @@ function deltaBadgeClass(pctDelta: number): string {
   return "text-slate-400";
 }
 
-/** One "prev → curr  Δ%" figure, shared by the base and consensus lines of a step. */
+/** One "prev → curr  Δ%" figure: a step of the evolution. */
 function DeltaFigure({ delta }: { delta: SourceDelta }) {
   const { locale } = useLanguage();
   return (
@@ -241,21 +241,18 @@ function DeltaFigure({ delta }: { delta: SourceDelta }) {
  * Purely presentational — the numbers come from computeEvolutionChain and never touch an
  * AI prompt; this only lets the user see how the thesis moved over every save.
  * The subtitle names the metric (base intrinsic fair value) so the bare numbers aren't
- * ambiguous; each step is a dated block whose rows are labeled by source (Analysis, and —
- * when both endpoints had an analyst run — the panel Consensus).
+ * ambiguous; each step is a dated block with the analysis's own value.
  */
 function EvolutionDiff({
   steps,
   title,
   subtitle,
   analysisLabel,
-  consensusLabel,
 }: {
   steps: Evolution[];
   title: string;
   subtitle: string;
   analysisLabel: string;
-  consensusLabel: string;
 }) {
   return (
     <div className="mt-3 rounded-lg border border-slate-700/50 bg-slate-800/30 p-3">
@@ -271,12 +268,6 @@ function EvolutionDiff({
               <span className="text-slate-400">{analysisLabel}</span>
               <DeltaFigure delta={step.base} />
             </div>
-            {step.consensus && (
-              <div className="flex items-center justify-between gap-2 pl-2 text-[11px] text-slate-500">
-                <span>{consensusLabel}</span>
-                <DeltaFigure delta={step.consensus} />
-              </div>
-            )}
           </div>
         ))}
       </div>
@@ -345,9 +336,8 @@ function TickerGroup({
   // AI prompt, purely a display of how the thesis moved over time.
   const evolutionSteps = computeEvolutionChain(analyses);
 
-  // Analyst-panel opinions present on the valued save, and their consensus with the base.
+  // Analyst-panel opinions present on the valued save.
   const presentAn = valued ? presentAnalysts(valued) : [];
-  const consensusT = valued ? consensusTriple(valued) : null;
   const hasSnapshot = latest.priceAtAnalysis != null && currentPrice != null;
   // The price the ruler dot sits on: null when the quote is in another currency than the
   // analysis (the read then carries no verdict either), and then a note says so.
@@ -357,8 +347,7 @@ function TickerGroup({
   // Stored fair values are MoS-adjusted buy targets: the marks gross them up for the ruler.
   const grossUp = (v: number) => grossUpToIntrinsic(v, mos);
 
-  // Verdict/zones prefer the consensus (base analysis + every analyst lens that ran) over
-  // the base analysis alone — the read decides, with the base as fallback.
+  // Verdict and zones come from the read, which measures them on the analysis's own valuation.
   // Everything below is only meaningful when some save carries fair values.
   const ruler = read
     ? {
@@ -389,8 +378,6 @@ function TickerGroup({
           label: analystLabel(angle),
           value: project(triple.base),
         })),
-        consensusLabel: t("consensusLabel"),
-        consensus: consensusT ? project(consensusT.base) : undefined,
       }
     : null;
 
@@ -515,13 +502,7 @@ function TickerGroup({
                   <span className="text-slate-400">
                     {" · "}
                     {Math.abs(buyTargetPct).toFixed(0)}%{" "}
-                    {consensusT
-                      ? buyTargetPct <= 0
-                        ? t("belowBuyTargetConsensusPhrase")
-                        : t("aboveBuyTargetConsensusPhrase")
-                      : buyTargetPct <= 0
-                        ? t("belowBuyTargetPhrase")
-                        : t("aboveBuyTargetPhrase")}
+                    {buyTargetPct <= 0 ? t("belowBuyTargetPhrase") : t("aboveBuyTargetPhrase")}
                   </span>
                   )}{" "}
                   <ReliabilityBadge reliability={read?.reliability ?? null} />
@@ -570,17 +551,16 @@ function TickerGroup({
                   label: analystLabel(angle),
                   triple,
                 }))}
-                consensus={consensusT ?? undefined}
                 mos={mos}
                 level={level}
                 labels={{
                   analysis: t("analysisLabel"),
-                  consensus: t("consensusLabel"),
                   bear: t("bearLabel"),
                   base: t("baseLabel"),
                   bull: t("bullLabel"),
                 }}
               />
+              {read?.lensRange && <LensRangeLine range={read.lensRange} base={read.intrinsic.base} mos={mos} level={level} />}
             </>
           ) : (
             <p className="text-xs text-slate-500">{t("noValuationData")}</p>
@@ -593,7 +573,6 @@ function TickerGroup({
               title={t("evolutionTitle")}
               subtitle={t("evolutionSubtitle")}
               analysisLabel={t("analysisLabel")}
-              consensusLabel={t("consensusLabel")}
             />
           )}
 
@@ -790,7 +769,7 @@ export default function AnalysesList() {
       if (q && !matchesTicker && !matchesCompany) continue;
 
       // Filter by Under FV: the tickers whose card reads BUY, by the same read as the card
-      // (newest save with fair values; consensus once a lens ran; a quote in the analysis's
+      // (newest save with fair values; its lenses beside it; a quote in the analysis's
       // currency). A price exactly on the buy target is a buy, and stays.
       if (underFvOnly) {
         const read = readLatestValuation(group, { price: currentPrices[ticker], currency: quoteCurrencies[ticker] });
@@ -961,7 +940,7 @@ export default function AnalysesList() {
         <div className="space-y-3">
           {visibleGroups.map(([ticker, group]) => {
             // A row whose run has not finished is a status line above the card; the card —
-            // header, link, history, evolution, consensus, verdict — reads the finished ones
+            // header, link, history, evolution, lenses, verdict — reads the finished ones
             // only, and a ticker with none of those has the status line alone.
             const done = group.filter(isDone);
             const pending = group.filter((a) => !isDone(a));

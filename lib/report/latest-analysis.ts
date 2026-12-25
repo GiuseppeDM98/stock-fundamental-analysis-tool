@@ -1,10 +1,11 @@
 // "Which saved analysis speaks for a ticker" and "what the verdict is measured against",
 // for the callers that ask one question at a time. Every function here is a thin reading of
 // readValuation (lib/report/valuation-read.ts), where the rule is written once: the newest
-// FINISHED analysis with a full triple, the consensus once a lens ran, a price only in the
+// FINISHED analysis with a full triple, its own valuation and no lens's, a price only in the
 // analysis's own currency. Pure — shared by client and server.
 import type { SavedAnalysis } from "@/types/analysis";
 import { sameCurrency } from "@/lib/grounding/currency";
+import type { Verdict } from "@/lib/report/verdict";
 import { readLatestValuation, readValuation, type Reliability } from "@/lib/report/valuation-read";
 
 /** The newest FINISHED analysis that carries a full bull/base/bear triple, or null. */
@@ -15,12 +16,11 @@ export function latestAnalysisWithValues(analysesNewestFirst: SavedAnalysis[]): 
 export type VerdictBasis = {
   buyTargetBase: number; // MoS-adjusted with the ANALYSIS's own MoS, same unit as the stored columns
   intrinsicBase: number; // grossed up with the analysis's own MoS
-  source: "analysis" | "consensus";
+  source: "analysis"; // the lenses are shown beside the number, never in it
 };
 
-/** The base value the verdict/zones/exit signal compare the price against: the analyst
- *  consensus when at least one lens ran, else the analysis's own base. Null without the
- *  full bear/base/bull triple, and for a row whose run did not finish. */
+/** The base value the verdict/zones/exit signal compare the price against: the analysis's
+ *  own. Null without the full bear/base/bull triple, and for a row whose run did not finish. */
 export function verdictBasis(a: SavedAnalysis): VerdictBasis | null {
   const read = readValuation(a, null);
   return read && { buyTargetBase: read.buyTarget.base, intrinsicBase: read.intrinsic.base, source: read.source };
@@ -61,9 +61,8 @@ export type ExitSignal = {
 /** The portfolio's exit signal: a value investor's margin of safety is exhausted once the
  *  price reaches the INTRINSIC base (before the MoS discount, not the stored buy target,
  *  or the alert would fire at the entry price) of the same basis the /analyses verdict
- *  uses — the consensus once a lens ran (2026-10-28: before, the pill could contradict the
- *  verdict shown for the same ticker), on the newest analysis with fair values, and only on
- *  a quote in that analysis's currency. */
+ *  uses, on the newest analysis with fair values, and only on a quote in that analysis's
+ *  currency. */
 export function getExitSignal(
   currentPrice: number | null | undefined,
   quoteCurrency: string | null | undefined,
@@ -83,14 +82,15 @@ export type DigestPriceRead = {
   // distance every list and the email print. Null without a comparable price, and on a
   // buy target that is not positive.
   upside: number | null;
-  status: "under" | "over" | "unknown";
+  // The verdict every page shows; null without a comparable price.
+  verdict: Verdict | null;
   currencyMismatch: boolean;
   // How far the verdict can be trusted; null without a verdict to stand beside.
   reliability: Reliability | null;
 };
 
 /** The digest's read of a watched ticker against its buy target (watchlistBuyTarget),
- *  on a quote in the analysis's own currency only: another currency reads "unknown", and
+ *  on a quote in the analysis's own currency only: another currency has no verdict, and
  *  the email says why. */
 export function digestPriceRead(
   price: number | null | undefined,
@@ -99,16 +99,16 @@ export function digestPriceRead(
 ): DigestPriceRead {
   const read = readValuation(a, { price, currency: quoteCurrency });
   if (!read || read.verdict == null || read.price == null) {
-    return { upside: null, status: "unknown", currencyMismatch: read ? read.currencyMismatch : currencyMismatch(price, quoteCurrency, a), reliability: null };
+    return { upside: null, verdict: null, currencyMismatch: read ? read.currencyMismatch : currencyMismatch(price, quoteCurrency, a), reliability: null };
   }
   // No distance on a buy target that is not positive (a base case worth nothing): the
   // verdict stands, the email prints a dash instead of "Infinity%".
   const upside = read.distanceToBuyPct == null ? null : (read.price - read.buyTarget.base) / read.buyTarget.base;
-  return { upside, status: read.verdict === "buy" ? "under" : "over", currencyMismatch: false, reliability: read.reliability };
+  return { upside, verdict: read.verdict, currencyMismatch: false, reliability: read.reliability };
 }
 
-/** The watchlist's buy target: the verdict basis (the consensus once a lens ran) discounted by
- *  the analysis's margin, the one every verdict is measured on (until
+/** The watchlist's buy target: the analysis's base discounted by
+ *  its margin, the one every verdict is measured on (until
  *  2026-12-25 each watchlist row had a margin of its own, and the same stock two buy prices). */
 export function watchlistBuyTarget(a: SavedAnalysis): number | null {
   return readValuation(a, null)?.buyTarget.base ?? null;
