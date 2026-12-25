@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: December 25, 2026 — **Five valuations per run, the median one is kept**: on Claude the `valuation` phase sends the same prompt five times in one request and keeps whole the one whose base intrinsic value is the median, with a 200 s deadline; under three valid ones it fails and a Retry asks for all five (valutazione.md § 2.9). The row keeps a summary of the samples and the failed checks (`resultJson.run`), the panel counts them, the checks card shows their range; DeepSeek still makes one. The report splits in sections 1–4 and 5–10. Four real comparison runs moved as declared but for two figures: on one stock the two medians were further apart than expected, and one first half of a report came close to its 16,000-token ceiling, raised to 24,000 (doc/evoluzioni/00-INDICE.md § 5, row 19). Open: at the first new analyses in production, the facts, the checks and five samples on the row, and Vercel's own durations (rows 18 and 19); DeepSeek's are not measured. Next: spec 09d1.
+**Last Updated**: December 25, 2026 — **The margin of safety is computed by the code, no user picks it**: the model declares intrinsic values and two judgments on closed levels, the server adds up the margin (15–40%) from the scenarios, the cross-check, the samples, the size and the judgments, and writes every buy price with it, the lenses' too (valutazione.md § 1.4). The slider of /analyze and the watchlist row's margin are gone: every list and the digest read the analysis's own margin; analyses saved before keep their user's margin. The rule redone on 25 exported runs matches the measure in all of them, and one real run landed inside the declared range (doc/evoluzioni/00-INDICE.md § 5, row 20a). Open: at the first new analyses in production, the margin on the row and its JSON, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (rows 18, 19, 20a); DeepSeek's are not measured. Next: spec 09d2.
 
 ---
 
@@ -138,6 +138,8 @@ Things the series deliberately left out, one line each (added by the spec that l
 - No resume of a web research after its tab was closed: its `ResearchRun` is dropped after 24 hours, and a new research starts from the statements (spec 05f, 2026-11-22).
 - No Borsa Italiana dividend history (ex-dates, payment dates) by ISIN: the dividend card reads the dataset's DPS and the model's path; only the cron reads «paid today» (spec 06, 2026-11-23).
 - No dividend card on the live Deep Value panel of /analyze: only on the saved detail page (spec 06, 2026-11-23).
+- No list of the margin of safety's factors on any page: the report's section 10 names them; spec 09d2 adds the card (spec 09d1, 2026-12-25).
+- `WatchlistItem.mosPercent` is still a column, no longer read (spec 09d1, 2026-12-25).
 - No verdict on the live Deep Value panel of /analyze: it has no saved row until the run ends; spec 09d2 adds it (spec 09a, 2026-12-24).
 - No note beside the thinking toggle on Opus 5.5, where it is inert (the model has no off): spec 08b writes it (2026-11-28).
 - No page at `/stocks/[ticker]`: every ticker link answers 404 until spec 07b, and no page reads `/api/history` yet (spec 07a, 2026-11-28).
@@ -147,7 +149,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29; 09a and 09b merged on 2026-12-24, 09c on 2026-12-25: 09d1 is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29; 09a and 09b merged on 2026-12-24, 09c and 09d1 on 2026-12-25: 09d2 is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
 

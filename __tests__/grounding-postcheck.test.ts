@@ -502,6 +502,16 @@ describe("gate: probabilities + expectedValue", () => {
 });
 
 describe("gate: cross_check", () => {
+  it("passes at exactly 25%, as the margin's own factor gives no points there", () => {
+    // (1.5 - 1.2) / 1.2 is 0.2500000000000001.
+    const base = { ...scenarioAt(4.2), intrinsic: 1.2, fairValue: 1.2 };
+    base.bridge = { ...base.bridge!, intrinsicPerShare: 1.2 };
+    const postCheck = checkValuationBridges(makeInput({ base, crossCheck: { method: "DDM", intrinsicPerShare: 1.5, reconciliation: "" } }), 0, 1.2, "EUR", EXTRACT);
+    const gate = postCheck!.gates.find((g) => g.code === "cross_check")!;
+    expect(gate.detail).toContain("1.20");
+    expect(gate.status).toBe("pass");
+  });
+
   it("passes when the cross-check intrinsic is within 25% of the primary base intrinsic", () => {
     const base = scenarioAt(4.2); // intrinsicPerShare ≈ 14.267
     const postCheck = checkValuationBridges(

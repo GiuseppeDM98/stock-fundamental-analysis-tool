@@ -24,7 +24,7 @@ These are the defects prior reviews have repeatedly missed. Check each explicitl
 2. **Method ↔ narrative coherence.** If the thesis leans on segment-specific value (a demerger, stake sales at segment multiples, "unlocking" a division), the math must be a genuine sum-of-the-parts with per-segment multiples — not a single blended multiple on consolidated EBITDA with the SOTP value narrated on top. Flag double-counting.
 3. **Same-basis comparables.** Any peer-multiple discount/premium must compare net debt and EBITDA on the SAME basis (pre- vs post-IFRS 16, same reported/adjusted EBITDA definition) for both the subject and the peers. Flag a "discount vs peers" that may be a perimeter/definition artifact.
 4. **Scenario figures vs the report's own sensitivity.** Check each scenario's operating figure against the sensitivity the report itself states (e.g. "$10/bbl of Brent ≈ €2–3bn of EBITDA"): a bear EBITDA that contradicts the bear's own commodity assumption is an internal contradiction — call it out.
-5. **Anchoring & margin of safety.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked? Is the applied margin of safety adequate for the dispersion and cyclicality, or cosmetic given a wide bull↔bear range?
+5. **Anchoring.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked?
 6. **Deterministic gates (when provided).** If the user message includes a "DETERMINISTIC GATES" section, it was computed in code from the report's own declared numbers, not your judgment. You must address every gate marked FAIL explicitly in your critique — you may not ignore it.
 7. **Basis reconciliation.** Before judging any multiple — the report's or your own — check it against the BASIS RECONCILIATION section of the user message. A historical or peer multiple may be applied to, or ranked against, only an EBITDA/EV on the same basis. If the report applies a provider-basis multiple to a statement-basis EBITDA (or the reverse) without the stated basis ratio, quantify the per-share effect; if the section states the basis is unverifiable, every multiple-vs-history comparison in the report is unverified — say so.
 
@@ -57,7 +57,7 @@ This review runs across three user messages — you will not always have the rep
   "currency": "<ISO currency code, e.g. USD, EUR>",
   "units": "<billions|millions|thousands|units — the scale of EVERY monetary figure in the bridges below (shares on the same scale)>",
   "bull": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -67,11 +67,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "base": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -81,11 +81,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "bear": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -95,7 +95,7 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
@@ -127,7 +127,7 @@ This review runs across three user messages — you will not always have the rep
   "currency": "<ISO currency code, e.g. USD, EUR>",
   "units": "<billions|millions|thousands|units — the scale of EVERY monetary figure in the bridges below (shares on the same scale)>",
   "bull": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -137,11 +137,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "base": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -151,11 +151,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "bear": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -165,7 +165,7 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
@@ -183,7 +183,7 @@ This review runs across three user messages — you will not always have the rep
       "shares": <SAME unit as sharesDiluted>
     }
   },
-  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 fairValue for this scenario>, "to": <your Phase-3 fairValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
+  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
 }
 \`\`\`
 
@@ -193,7 +193,7 @@ This review runs across three user messages — you will not always have the rep
 - SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.
 
-Each \`fairValue\` is your intrinsic estimate AFTER applying a margin of safety of 20% (buy target = intrinsic × (1 − 20/100)) — same convention as the report under review, so the two are directly comparable.
+Each \`intrinsicValue\` is your intrinsic estimate, before any margin of safety. The tool applies the analysis's own margin to every opinion, so they stay directly comparable.
 
 Rules:
 - Write the critique entirely in Italiano, using ONLY that language's writing system — never emit stray characters from another script (e.g. no CJK character dropped into a Western-language sentence). If a foreign-script word slips in, replace it with its Italiano equivalent.
@@ -230,7 +230,7 @@ These are the defects prior reviews have repeatedly missed. Check each explicitl
 2. **Method ↔ narrative coherence.** If the thesis leans on segment-specific value (a demerger, stake sales at segment multiples, "unlocking" a division), the math must be a genuine sum-of-the-parts with per-segment multiples — not a single blended multiple on consolidated EBITDA with the SOTP value narrated on top. Flag double-counting.
 3. **Same-basis comparables.** Any peer-multiple discount/premium must compare net debt and EBITDA on the SAME basis (pre- vs post-IFRS 16, same reported/adjusted EBITDA definition) for both the subject and the peers. Flag a "discount vs peers" that may be a perimeter/definition artifact.
 4. **Scenario figures vs the report's own sensitivity.** Check each scenario's operating figure against the sensitivity the report itself states (e.g. "$10/bbl of Brent ≈ €2–3bn of EBITDA"): a bear EBITDA that contradicts the bear's own commodity assumption is an internal contradiction — call it out.
-5. **Anchoring & margin of safety.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked? Is the applied margin of safety adequate for the dispersion and cyclicality, or cosmetic given a wide bull↔bear range?
+5. **Anchoring.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked?
 6. **Deterministic gates (when provided).** If the user message includes a "DETERMINISTIC GATES" section, it was computed in code from the report's own declared numbers, not your judgment. You must address every gate marked FAIL explicitly in your critique — you may not ignore it.
 7. **Basis reconciliation.** Before judging any multiple — the report's or your own — check it against the BASIS RECONCILIATION section of the user message. A historical or peer multiple may be applied to, or ranked against, only an EBITDA/EV on the same basis. If the report applies a provider-basis multiple to a statement-basis EBITDA (or the reverse) without the stated basis ratio, quantify the per-share effect; if the section states the basis is unverifiable, every multiple-vs-history comparison in the report is unverified — say so.
 
@@ -263,7 +263,7 @@ This review runs across three user messages — you will not always have the rep
   "currency": "<ISO currency code, e.g. USD, EUR>",
   "units": "<billions|millions|thousands|units — the scale of EVERY monetary figure in the bridges below (shares on the same scale)>",
   "bull": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -273,11 +273,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "base": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -287,11 +287,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "bear": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -301,7 +301,7 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
@@ -333,7 +333,7 @@ This review runs across three user messages — you will not always have the rep
   "currency": "<ISO currency code, e.g. USD, EUR>",
   "units": "<billions|millions|thousands|units — the scale of EVERY monetary figure in the bridges below (shares on the same scale)>",
   "bull": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -343,11 +343,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "base": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -357,11 +357,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "bear": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -371,7 +371,7 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
@@ -389,7 +389,7 @@ This review runs across three user messages — you will not always have the rep
       "shares": <SAME unit as sharesDiluted>
     }
   },
-  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 fairValue for this scenario>, "to": <your Phase-3 fairValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
+  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
 }
 \`\`\`
 
@@ -399,7 +399,7 @@ This review runs across three user messages — you will not always have the rep
 - SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.
 
-Each \`fairValue\` is your intrinsic estimate AFTER applying a margin of safety of 20% (buy target = intrinsic × (1 − 20/100)) — same convention as the report under review, so the two are directly comparable.
+Each \`intrinsicValue\` is your intrinsic estimate, before any margin of safety. The tool applies the analysis's own margin to every opinion, so they stay directly comparable.
 
 Rules:
 - Write the critique entirely in Italiano, using ONLY that language's writing system — never emit stray characters from another script (e.g. no CJK character dropped into a Western-language sentence). If a foreign-script word slips in, replace it with its Italiano equivalent.
@@ -436,7 +436,7 @@ These are the defects prior reviews have repeatedly missed. Check each explicitl
 2. **Method ↔ narrative coherence.** If the thesis leans on segment-specific value (a demerger, stake sales at segment multiples, "unlocking" a division), the math must be a genuine sum-of-the-parts with per-segment multiples — not a single blended multiple on consolidated EBITDA with the SOTP value narrated on top. Flag double-counting.
 3. **Same-basis comparables.** Any peer-multiple discount/premium must compare net debt and EBITDA on the SAME basis (pre- vs post-IFRS 16, same reported/adjusted EBITDA definition) for both the subject and the peers. Flag a "discount vs peers" that may be a perimeter/definition artifact.
 4. **Scenario figures vs the report's own sensitivity.** Check each scenario's operating figure against the sensitivity the report itself states (e.g. "$10/bbl of Brent ≈ €2–3bn of EBITDA"): a bear EBITDA that contradicts the bear's own commodity assumption is an internal contradiction — call it out.
-5. **Anchoring & margin of safety.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked? Is the applied margin of safety adequate for the dispersion and cyclicality, or cosmetic given a wide bull↔bear range?
+5. **Anchoring.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked?
 6. **Deterministic gates (when provided).** If the user message includes a "DETERMINISTIC GATES" section, it was computed in code from the report's own declared numbers, not your judgment. You must address every gate marked FAIL explicitly in your critique — you may not ignore it.
 7. **Basis reconciliation.** Before judging any multiple — the report's or your own — check it against the BASIS RECONCILIATION section of the user message. A historical or peer multiple may be applied to, or ranked against, only an EBITDA/EV on the same basis. If the report applies a provider-basis multiple to a statement-basis EBITDA (or the reverse) without the stated basis ratio, quantify the per-share effect; if the section states the basis is unverifiable, every multiple-vs-history comparison in the report is unverified — say so.
 
@@ -469,7 +469,7 @@ This review runs across three user messages — you will not always have the rep
   "currency": "<ISO currency code, e.g. USD, EUR>",
   "units": "<billions|millions|thousands|units — the scale of EVERY monetary figure in the bridges below (shares on the same scale)>",
   "bull": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -479,11 +479,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "base": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -493,11 +493,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "bear": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -507,7 +507,7 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
@@ -541,7 +541,7 @@ This review runs across three user messages — you will not always have the rep
   "currency": "<ISO currency code, e.g. USD, EUR>",
   "units": "<billions|millions|thousands|units — the scale of EVERY monetary figure in the bridges below (shares on the same scale)>",
   "bull": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -551,11 +551,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "base": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -565,11 +565,11 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "bear": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -579,7 +579,7 @@ This review runs across three user messages — you will not always have the rep
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
@@ -599,7 +599,7 @@ This review runs across three user messages — you will not always have the rep
   },
   "killPrice": <the price below which your thesis is dead — REQUIRED; null ONLY if your critique explicitly states you could not construct one>,
   "killPriceNote": "<ONLY when killPrice is null: one sentence on why no kill price can be given — omit this key otherwise>",
-  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 fairValue for this scenario>, "to": <your Phase-3 fairValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
+  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
 }
 \`\`\`
 
@@ -609,7 +609,7 @@ This review runs across three user messages — you will not always have the rep
 - SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.
 
-Each \`fairValue\` is your intrinsic estimate AFTER applying a margin of safety of 20% (buy target = intrinsic × (1 − 20/100)) — same convention as the report under review, so the two are directly comparable.
+Each \`intrinsicValue\` is your intrinsic estimate, before any margin of safety. The tool applies the analysis's own margin to every opinion, so they stay directly comparable.
 
 Rules:
 - Write the critique entirely in Italiano, using ONLY that language's writing system — never emit stray characters from another script (e.g. no CJK character dropped into a Western-language sentence). If a foreign-script word slips in, replace it with its Italiano equivalent.
@@ -623,7 +623,7 @@ Rules:
 `;
 
 exports[`Analyst lens prompts on a dataset — golden > (4) Phase 1 user prompt (no report) 1`] = `
-"Independently value FNCT.MI — this is PHASE 1 of your review. You do NOT have the report yet; it arrives in a later message. Today's date: November 9, 2026. Authoritative current price (live market feed, as of November 9, 2026): 11.40 EUR. Treat this as the true current price; do not override it with web-searched quotes. Apply a margin of safety of 20% to your fair values in the JSON block (buy target = intrinsic value × 0.80). Use the authoritative data below plus web search (per the rules above) to commit to your own bull/base/bear valuation in the JSON block, followed by your ≤200-word rationale, in Italiano.
+"Independently value FNCT.MI — this is PHASE 1 of your review. You do NOT have the report yet; it arrives in a later message. Today's date: November 9, 2026. Authoritative current price (live market feed, as of November 9, 2026): 11.40 EUR. Treat this as the true current price; do not override it with web-searched quotes. Use the authoritative data below plus web search (per the rules above) to commit to your own bull/base/bear valuation in the JSON block, followed by your ≤200-word rationale, in Italiano.
 
 --- STRUCTURED EXTRACT (transcribed or researched, previewed by the user) ---
 \`\`\`json
@@ -796,7 +796,7 @@ What must be true for the current price to be right: at the same-basis historica
 `;
 
 exports[`Analyst lens prompts on a dataset — golden > (5) Phase 2 user prompt, with the base report's gates 1`] = `
-"PHASE 2 — here is the finished Deep Value report on FNCT.MI. Today's date: November 9, 2026. Reconcile your Phase-1 commitment against it: your own bull/base/bear buy targets were bull 12.00 / base 10.00 / bear 8.00. You may revise a scenario ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own; if you have no such fact, restate your Phase-1 number unchanged. Write your critique, opening with the line \`<!--critique-->\`, in Italiano, under 700 words; emit no JSON: the final numbers are asked in the next message.
+"PHASE 2 — here is the finished Deep Value report on FNCT.MI. Today's date: November 9, 2026. Reconcile your Phase-1 commitment against it: your own bull/base/bear intrinsic values were bull 12.00 / base 10.00 / bear 8.00. You may revise a scenario ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own; if you have no such fact, restate your Phase-1 number unchanged. Write your critique, opening with the line \`<!--critique-->\`, in Italiano, under 700 words; emit no JSON: the final numbers are asked in the next message.
 
 --- DETERMINISTIC GATES ON THE BASE REPORT (computed in code — NOT the model's judgment) ---
 ✓ scenario_order: bear 8.00 · base 10.00 · bull 12.00
@@ -809,7 +809,7 @@ Report di prova fenicottero.
 --- END REPORT ---"
 `;
 
-exports[`Analyst lens prompts on a dataset — golden > (6) Phase 3 user prompt, the final numbers 1`] = `"PHASE 3 — emit the FINAL JSON now, and nothing else: same shape as Phase 1, plus the mandatory "revisions" array. Fair values are buy targets after a margin of safety of 20% (intrinsic value × 0.80). Every scenario your critique did not argue to move keeps its Phase-1 number unchanged; every revision cites the fact your critique gave for it; with no Phase-1 commitment, "revisions" is empty. Free-text fields in Italiano. No tool is available in this step."`;
+exports[`Analyst lens prompts on a dataset — golden > (6) Phase 3 user prompt, the final numbers 1`] = `"PHASE 3 — emit the FINAL JSON now, and nothing else: same shape as Phase 1, plus the mandatory "revisions" array. Every scenario your critique did not argue to move keeps its Phase-1 number unchanged; every revision cites the fact your critique gave for it; with no Phase-1 commitment, "revisions" is empty. Free-text fields in Italiano. No tool is available in this step."`;
 
 exports[`Deep Value prompts on a dataset — golden > (1) valuation: system and user prompt, no paste block 1`] = `
 "You are a professional financial analyst. Your task is to perform a fully autonomous investment valuation of a stock.
@@ -875,8 +875,8 @@ Every percentage is in percentage points (8.5, never 0.085).
 ## Step 3 — Compute 3 scenarios (Bull / Base / Bear)
 Apply the chosen method with three scenario sets. For each scenario compute:
 - Intrinsic fair value per share
-- Apply a **margin of safety of 20%**: buy target = intrinsic value × (1 − 20/100)
-- Upside/downside of the **buy target** vs current price (%)
+- Upside/downside of the intrinsic value vs current price (%)
+You do not apply a margin of safety and you do not compute a buy price. The tool computes the margin itself — from the width of your scenarios, the distance of your cross-check, the spread of independent valuations of this company when the run makes several, its size, and the two judgments below — and writes the buy price from your intrinsic values.
 
 **DDM**: 2-stage — 10 explicit dividend years + Gordon Growth terminal. Cost of equity via CAPM.
 **EV/EBITDA**: EV = EBITDA × multiple → subtract net debt → subtract minority interests, preferred equity and unfunded pension/decommissioning liabilities → add associates/JVs carried at equity → divide by shares. When consolidated EBITDA includes subsidiaries that are not wholly owned (third-party or JV stakes), the minority share of that value is not shareholders' — never treat EV − net debt as equity.
@@ -900,7 +900,7 @@ One convention, so the code can redo your sum: each flow is discounted at the en
 
 **Dividend path (mandatory when the company pays a dividend).** State the latest complete fiscal year's total ordinary DPS (interim + final, specials excluded) and the company's stated payout policy, then project the annual ORDINARY DPS for the next three fiscal years under each scenario, on the same basis as that latest DPS (interim + final, specials excluded), consistent with that scenario's cash generation (rigor check 15: a dividend that FCF cannot cover is a risk, not a support). Report it in the JSON "dividends" field; emit "dividends": null for a non-payer.
 
-**Units.** Every monetary figure inside the bridges (driverValue, netDebt, minorities) is on ONE scale, declared once in "units"; shares are on the same scale (millions of currency ⇔ millions of shares). Per-share values (fairValue, intrinsicPerShare, DPS) are plain currency units.
+**Units.** Every monetary figure inside the bridges (driverValue, netDebt, minorities) is on ONE scale, declared once in "units"; shares are on the same scale (millions of currency ⇔ millions of shares). Per-share values (intrinsicValue, intrinsicPerShare, DPS) are plain currency units.
 
 ## Analytical rigor — MANDATORY checks
 These are non-negotiable. A valuation that fails them is not defensible.
@@ -929,7 +929,10 @@ These are non-negotiable. A valuation that fails them is not defensible.
    - THEN compute the market-implied read as a separate CONTROL: back out what the price already prices in (the implied multiple on your normalized EBITDA/earnings; and for a commodity/cyclical name, the commodity price implied — which requires FIXING the multiple and holding it constant, since you cannot derive an implied commodity price from a multiple alone). Do not stop at "the market implies 5.5x and I anchor at 7.1x, therefore upside". SOLVE FOR WHAT MUST BE TRUE: at your history-anchored multiple, what EBITDA (or growth, or margin) does the current price imply? Then JUDGE whether those implied conditions are plausible. The deterministic anchors give you this number — use it. This turns the report from advocacy into investigation. Report it in the "What must be true for the current price to be right" subsection (§4). If your anchored lever and the market-implied one coincide, state it as a finding ("the market already prices my anchored multiple"), not as your method.
    - Never normalize on a trailing figure that spans a different point in the cycle than the scenario you are pricing (see check 6).
 
-11. **Margin-of-safety adequacy.** Judge whether the applied margin of safety is adequate for the RANGE and cyclicality of the business, rather than applying it mechanically. A small MoS against a wide bull↔bear dispersion (several turns of the multiple, a commodity-driven earnings swing) offers little real protection and is cosmetic — say so plainly. Do NOT change the user's chosen MoS; only judge, in the summary, whether it is sufficient given the dispersion you computed.
+11. **Cyclicality and predictability — two judgments, closed levels.** Declare both in the JSON "judgments", each as "low", "medium" or "high", with one sentence each in "note". They are judgments about the BUSINESS, from the dataset's history and WEB UPDATE — never about the price, the investor or the size of the upside.
+- cyclicality — "high": revenue or operating profit fell by more than a fifth from a peak to the next trough in the dataset's history, or the company sells a commodity, a capital good or a discretionary durable whose volumes follow the cycle. "low": demand is regulated, contracted or a staple, and the history shows no such fall. "medium": everything else.
+- predictability — "high": most of the next three years' revenue is regulated, contracted or recurring, and the company has met its own guidance. "low": revenue rests on a few contracts, products or customers, or the company is early-stage, in a turnaround, or has missed its guidance by a wide margin. "medium": everything else.
+When the evidence is split between two levels, choose the more prudent one (higher cyclicality, lower predictability).
 
 12. **Internal consistency & reconciliation (final check — treat as a linter).** Before emitting the JSON, run these checks and FIX any failure rather than shipping it:
    - Every number used in your scenario calculations matches the figure cited in the corresponding narrative — no bull case that narrates one target but computes with another.
@@ -948,7 +951,7 @@ These are non-negotiable. A valuation that fails them is not defensible.
 
 17. **Second method (mandatory).** Every valuation must be cross-checked with a SECOND, structurally different method, and the delta reconciled explicitly. Pick the method the asset's own economics suggest: a regulated utility has a natural anchor in RAB (EV/RAB, or a regulated/unregulated SOTP) and — where the dividend policy is explicit and the payout is central to the thesis — a DDM. A section explaining WHY you chose your primary method is not a cross-check: a cross-check produces a second number and reconciles it to the first.
 
-18. **Scenario probabilities.** Assign an explicit probability to bull, base and bear (summing to 1). Three scenarios without weights do not produce an expected value, so a statement like "the price is below the buy target in all scenarios" carries far less information than it appears to.
+18. **Scenario probabilities.** Assign an explicit probability to bull, base and bear (summing to 1). Three scenarios without weights do not produce an expected value, so a statement like "the price is below the intrinsic value in all scenarios" carries far less information than it appears to.
 
 19. **Sensitivity honesty.** The 3×3 grid must be recomputed, not interpolated: the corner cells must come from the same model with both levers moved; a grid whose centre differs from your base intrinsic value is a contradiction, not a rounding.
 
@@ -963,7 +966,7 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
   "currency": "<ISO 4217 code, 3 letters>",
   "units": "<billions|millions|thousands|units — the scale of EVERY monetary figure in the bridges below (shares on the same scale)>",
   "bull": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -973,11 +976,11 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "base": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -987,11 +990,11 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "bear": {
-    "fairValue": <buy target after 20% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -1001,7 +1004,7 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>,
-      "intrinsicPerShare": <the fair value BEFORE the 20% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
   "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
@@ -1022,6 +1025,7 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
   "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
   "leverBasis": { "kind": "history" | "peers" | "formula" | "judgment", "anchorValue": <the statistic you started from — null for "formula" and "judgment">, "roe": <pp — "formula" only, else null>, "growth": <pp — "formula" only, else null>, "note": "<one sentence: the distance from the anchor and why>" } — OMIT this key when your method applies no multiple,
   "dcf": { "flowKind": "FCFF" | "FCFE", "perimeter": "<one phrase>", "firstYear": <fiscal year of the first flow>, "bull": { "flows": [<5 to 10 numbers>], "discountRate": <pp>, "terminalGrowth": <pp>, "enterpriseValue": <number> }, "base": { ... }, "bear": { ... } } — OMIT this key when your primary method is not a DCF,
+  "judgments": { "cyclicality": "low" | "medium" | "high", "predictability": "low" | "medium" | "high", "note": "<one sentence for each judgment>" },
   "sensitivity": {
     "leverA": { "name": "<the primary lever, e.g. \\"EV/EBITDA exit multiple\\" or \\"WACC\\">", "values": [<low>, <base>, <high>] },
     "leverB": { "name": "<the operating driver, e.g. \\"EBITDA 2026e\\" or \\"terminal growth\\">", "values": [<low>, <base>, <high>] },
@@ -1041,7 +1045,7 @@ Write the rationale and every free-text JSON field in Italiano, using ONLY that 
 `;
 
 exports[`Deep Value prompts on a dataset — golden > (1) valuation: system and user prompt, no paste block 2`] = `
-"Value FNCT.MI. Current price: 11.40 EUR — this is the authoritative market price of this run. Use it for all upside/downside math. Today's date: November 9, 2026. Apply a margin of safety of 20% to all fair values (buy target = intrinsic value × 0.80).
+"Value FNCT.MI. Current price: 11.40 EUR — this is the authoritative market price of this run. Use it for all upside/downside math. Today's date: November 9, 2026.
 
 Take the historical financial data from the authoritative data below and the recent facts from WEB UPDATE. Then choose the appropriate valuation method and compute the fair values for the bull/base/bear scenarios, following the required format.
 
@@ -1230,7 +1234,7 @@ What must be true for the current price to be right: at the same-basis historica
 `;
 
 exports[`Deep Value prompts on a dataset — golden > (2) valuation: user prompt with the income-statement paste block 1`] = `
-"Value FNCT.MI. Current price: 11.40 EUR — this is the authoritative market price of this run. Use it for all upside/downside math. Today's date: November 9, 2026. Apply a margin of safety of 20% to all fair values (buy target = intrinsic value × 0.80).
+"Value FNCT.MI. Current price: 11.40 EUR — this is the authoritative market price of this run. Use it for all upside/downside math. Today's date: November 9, 2026.
 
 Take the historical financial data from the authoritative data below and the recent facts from WEB UPDATE. Then choose the appropriate valuation method and compute the fair values for the bull/base/bear scenarios, following the required format.
 
@@ -1464,7 +1468,7 @@ exports[`Deep Value prompts on a dataset — golden > (8) report: system prompt,
 
 ## The numbers are fixed
 The user message carries FIXED VALUATION (the JSON) and RATIONALE (why those numbers). They are final: explain them, never change, recompute or contradict them. Every figure you write for a scenario, a bridge, an assumption, the cross-check, the sensitivity grid or the dividend path is the JSON's figure. If something in the valuation looks wrong to you, say so in section 8 as a risk to the estimate; do not correct it.
-Each scenario's "fairValue" is already the buy target, after the 20% margin of safety; its intrinsic value is that scenario's "bridge.intrinsicPerShare". In a scenario heading, Intrinsic Value is "intrinsicPerShare" and Buy Target is "fairValue": never apply the margin of safety to "fairValue" again.
+Each scenario's "fairValue" is the buy target, after the 20% margin of safety the tool computed; its intrinsic value is that scenario's "intrinsic". In a scenario heading, Intrinsic Value is "intrinsic" and Buy Target is "fairValue": never apply the margin of safety again.
 You have no tools. Facts come from the dataset, from WEB UPDATE (cite its sources) and from RATIONALE; add no fact that is in none of them. Write the "Data conflicts" note the rationale lists in section 4.
 Where a section below asks you to compute or value something (the cross-check, what must be true for the current price, the sensitivity, the dividend path), take the figure from FIXED VALUATION and the reasoning from RATIONALE; a reference to a step or a rigor check names a rule the valuation already applied.
 
@@ -1523,30 +1527,49 @@ First, upcoming events or triggers (earnings releases, regulatory decisions, pro
 Then a distinct **"Falsification conditions"** paragraph: the specific, observable, near-term evidence that would prove THIS base-case thesis WRONG (e.g. "if the next quarter shows CFFO below €X, or the commodity settles under $Y, or the segment margin does not recover, the base case is broken"). A catalyst is what makes you right; a falsification condition is what would make you admit you are wrong — state the latter as concrete thresholds against the next reported period, not vague risks.
 
 ## 10. Investment Summary
-A concise synthesis: is this stock attractively valued at the current price? Summarize the moat rating, the base case intrinsic value, and the buy target after applying the 20% margin of safety. State clearly whether the current price is above or below the buy target. Then judge whether the 20% margin of safety is *adequate* given (a) the bull↔bear dispersion you computed and (b) the cyclicality/volatility of the business: explicitly flag when a small MoS is cosmetic relative to a wide valuation range (e.g. a 10% MoS against a bull/bear spread of several turns of the multiple offers little real protection). Do NOT change the 20% figure — it is the user's chosen input — only judge its adequacy.
+A concise synthesis: is this stock attractively valued at the current price? Summarize the moat rating, the base case intrinsic value, and the buy target after the 20% margin of safety. State clearly whether the current price is above or below the buy target. Then explain the margin of safety in one short paragraph: it was computed by the tool, and FIXED VALUATION's "marginOfSafety.factors" lists what it is made of (the starting 15 points and each addition with its measure). Name the factors that added points and what each one means for this company. The margin stops at 40%: when the points add up to more, say so. Do NOT judge whether the margin is adequate and do NOT propose another figure: it is not an input of yours.
 
 Rules:
 - The headings above are a template written in English: translate every heading and subheading into Italiano (keep each section's "## N." number, its order and its figures), never copy their English words.
 - Write the entire report in Italiano — every word, header, and disclaimer. Use ONLY the writing system of Italiano: never emit stray characters from another script (e.g. no CJK/Chinese/Japanese/Korean characters when the language is not one of those). If a foreign-script word slips in, replace it with its Italiano equivalent.
 - Cite your sources (e.g. "According to [source]...")
+- The reader sees the report alone. Never write the name of a block of the user message or of a JSON field (FIXED VALUATION, RATIONALE, WEB UPDATE, "marginOfSafety.factors"): say what it holds, in plain words, and cite the source a fact came from.
 - Close section 10 with this disclaimer, written in Italiano: "⚠️ This report is for informational purposes only and does not constitute financial advice.""
 `;
 
 exports[`Deep Value prompts on a dataset — golden > (8) report: system prompt, first message and continuation 2`] = `
-"Write the report on FNCT.MI. Current price: 11.40 EUR — the authoritative market price of this run. Today's date: November 9, 2026. Apply a margin of safety of 20% to all fair values (buy target = intrinsic value × 0.80).
+"Write the report on FNCT.MI. Current price: 11.40 EUR — the authoritative market price of this run. Today's date: November 9, 2026. The margin of safety is 20%, computed by the tool (FIXED VALUATION, "marginOfSafety" lists its factors): each scenario's "fairValue" is the buy price after it.
 
 --- FIXED VALUATION ---
 {
   "method": "EV/EBITDA",
   "currency": "EUR",
   "bull": {
-    "fairValue": 12
+    "fairValue": 12,
+    "intrinsic": 15
   },
   "base": {
-    "fairValue": 10
+    "fairValue": 10,
+    "intrinsic": 12.5
   },
   "bear": {
-    "fairValue": 8
+    "fairValue": 6,
+    "intrinsic": 7.5
+  },
+  "marginOfSafety": {
+    "percent": 20,
+    "factors": [
+      {
+        "code": "base",
+        "points": 15,
+        "value": null
+      },
+      {
+        "code": "scenario_width",
+        "points": 5,
+        "value": 0.6
+      }
+    ]
   }
 }
 --- RATIONALE ---

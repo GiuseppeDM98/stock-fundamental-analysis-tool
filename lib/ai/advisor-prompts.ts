@@ -95,7 +95,7 @@ ${livePricesSection}
 
 TICKER SUMMARIES (deterministic, from saved analyses):
 ${summariesSection}
-How to read a line: every figure is computed in code from the user's latest saved analysis with values and the live price — quote it as given, do not recompute it. "verdict" is BUY (price at or below the buy target), WATCH (between the buy target and fair value) or OVER (above fair value), measured on the consensus of the analyst lenses when any ran, else on the analysis alone. "signal low" means the verdict sits inside the model's own bull-bear range: treat it as no clear call. "watchlist target" is the user's own entry price for that ticker. A line without a verdict has no comparable live price.
+How to read a line: every figure is computed in code from the user's latest saved analysis with values and the live price — quote it as given, do not recompute it. "verdict" is BUY (price at or below the buy target), WATCH (between the buy target and fair value) or OVER (above fair value), measured on the consensus of the analyst lenses when any ran, else on the analysis alone. "signal low" means the verdict sits inside the model's own bull-bear range: treat it as no clear call. "on watchlist" marks a ticker the user is watching for an entry. A line without a verdict has no comparable live price.
 
 ${GROUNDING_RULES_BLOCK}
 

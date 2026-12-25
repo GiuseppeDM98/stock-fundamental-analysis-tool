@@ -6,8 +6,10 @@
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> [--lenses]     → the analysis's id
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> --resume <analysisId> [--lenses]
  *   npx tsx scripts/comparison-run.ts export <analysisId> <out.json> [--price <n>]
+ *   npx tsx scripts/comparison-run.ts margin <folder>                         → JSON on stdout
  *
- * It only ever touches the isolated `file:` database (e2e/support/env.ts) and the server
+ * `margin` applies the margin-of-safety rule to runs already exported (`<TICKER>-run<N>.json`),
+ * with no request, no server and no database. The rest only ever touches the isolated `file:` database (e2e/support/env.ts) and the server
  * started by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` calls
  * PAID models: it starts only with the owner's yes. The export goes outside the repository;
  * this file holds no figure and no ticker.
@@ -29,10 +31,15 @@ import { buildDividendProjection } from "../lib/dividends/projection";
 import { checkReportStructure, checkValuationBridges } from "../lib/grounding/postcheck";
 import { consensusIntrinsicBase, consensusTriple } from "../lib/report/consensus";
 import { lensNextPhase } from "../lib/report/lens-progress";
+import { computeMarginOfSafety, type MarginOfSafety } from "../lib/report/margin-of-safety";
 import { hasFullTriple, readSavedResult, stripJsonBlock } from "../lib/report/parse-deep-value-json";
+import { UNIT_SCALE } from "../lib/report/units";
 import { parseUpdateFacts } from "../lib/report/update-facts";
+import { withoutFloatNoise } from "../lib/report/valuation";
 import { readValuation } from "../lib/report/valuation-read";
-import { samplesSpread } from "../lib/report/valuation-samples";
+import { samplesSpread, type ValuationSample } from "../lib/report/valuation-samples";
+import { getVerdict, type Verdict } from "../lib/report/verdict";
+import type { AnalystResult } from "../components/report/types";
 import { parseSseEvent } from "../lib/sse-reader";
 import { DEEP_VALUE_PHASES, LENS_PHASES, isDeepValuePhase, nextDeepValuePhase, type AiRunEvent, type DeepValuePhase } from "../types/ai-run";
 import { ANALYST_ANGLES, type SavedAnalysis } from "../types/analysis";
@@ -170,7 +177,7 @@ export async function runComparison(ticker: string, datasetId: string, { lenses 
   };
 
   let phase: DeepValuePhase | null = resume ? null : DEEP_VALUE_PHASES[0];
-  let body: Record<string, unknown> = resume ? { analysisId: resume } : { ticker, datasetId, language: "Italiano", mosPercent: 25 };
+  let body: Record<string, unknown> = resume ? { analysisId: resume } : { ticker, datasetId, language: "Italiano" };
   let reportDone = resume != null && (await readRow(resume)).runStatus === "done";
   while (!reportDone) {
     const end = await runPhase(cookie, "/api/ai/deep-value", phase ?? "resume", body);
@@ -259,7 +266,50 @@ export async function exportAnalysis(analysisId: string, outFile: string, url: s
   }
 }
 
-const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | export <analysisId> <out.json> [--price <n>]";
+type ExportedRun = { derived: { price: number; result: AnalystResult } };
+export type MarginOfRun = { run: number; margin: MarginOfSafety; verdictAt25: Verdict; verdict: Verdict };
+
+/** The margin the rule gives each exported run of a folder, by ticker, and the verdict at that
+ *  margin beside the one at the 25% those runs were made with. The runs of a ticker stand in
+ *  for the five samples of one analysis; none declared the two judgments, so they add nothing. */
+export function marginsOfFolder(folder: string): Record<string, MarginOfRun[]> {
+  const byTicker = new Map<string, { run: number; exported: ExportedRun }[]>();
+  for (const name of fs.readdirSync(folder)) {
+    const match = /^(.+)-run(\d+)\.json$/.exec(name);
+    if (!match) continue;
+    const exported = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")) as ExportedRun;
+    byTicker.set(match[1], [...(byTicker.get(match[1]) ?? []), { run: Number(match[2]), exported }]);
+  }
+  const sampleOf = ({ derived: { result } }: ExportedRun): ValuationSample => {
+    const at = (scenario: "bear" | "base" | "bull") => {
+      const bridge = result[scenario].bridge;
+      if (!bridge) throw new Error(`a run without a ${scenario} bridge has no intrinsic value to read`);
+      return bridge.intrinsicPerShare;
+    };
+    return { method: result.method, bear: at("bear"), base: at("base"), bull: at("bull") };
+  };
+  return Object.fromEntries(
+    [...byTicker].map(([ticker, runs]) => {
+      const samples = runs.map(({ exported }) => sampleOf(exported));
+      const rows = runs.map(({ run, exported }, i): MarginOfRun => {
+        const { price, result } = exported.derived;
+        const { bear, base, bull } = samples[i];
+        const margin = computeMarginOfSafety({
+          intrinsic: { bear, base, bull },
+          crossCheckIntrinsic: result.crossCheck?.intrinsicPerShare ?? null,
+          samples,
+          marketCap: result.units ? price * result.base.bridge!.shares * UNIT_SCALE[result.units] : null,
+          judgments: null,
+        });
+        const verdictAt = (percent: number) => getVerdict(price, withoutFloatNoise(base * (1 - percent / 100)), base);
+        return { run, margin, verdictAt25: verdictAt(25), verdict: verdictAt(margin.percent) };
+      });
+      return [ticker, rows.sort((a, b) => a.run - b.run)];
+    })
+  );
+}
+
+const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | export <analysisId> <out.json> [--price <n>] | margin <folder>";
 
 async function main(argv: string[]): Promise<void> {
   const lenses = argv.includes("--lenses");
@@ -270,6 +320,7 @@ async function main(argv: string[]): Promise<void> {
   if (atPrice !== undefined && !(atPrice > 0)) throw new Error(USAGE);
   const isFlagValue = (i: number) => (resumeAt !== -1 && i === resumeAt + 1) || (priceAt !== -1 && i === priceAt + 1);
   const [command, first, second] = argv.filter((arg, i) => !arg.startsWith("--") && !isFlagValue(i));
+  if (command === "margin" && first) return console.log(JSON.stringify(marginsOfFolder(first), null, 2));
   if (command === "import" && first) return console.log(await importDataset(first));
   if (command === "run" && first && second && (resumeAt === -1 || resume)) return console.log(await runComparison(first, second, { lenses, resume }));
   if (command === "export" && first && second) {

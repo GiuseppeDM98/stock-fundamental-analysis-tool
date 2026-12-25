@@ -16,10 +16,13 @@ const store = {
   failAnalysisRun: vi.fn(),
 };
 
-const postcheckControl = vi.hoisted(() => ({ returnsNull: false }));
+const postcheckControl = vi.hoisted(() => ({ returnsNull: false, margins: [] as number[] }));
 vi.mock("@/lib/grounding/postcheck", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/grounding/postcheck")>();
-  return { ...actual, checkValuationBridges: (...args: Parameters<typeof actual.checkValuationBridges>) => (postcheckControl.returnsNull ? null : actual.checkValuationBridges(...args)) };
+  return { ...actual, checkValuationBridges: (...args: Parameters<typeof actual.checkValuationBridges>) => {
+    postcheckControl.margins.push(args[1]);
+    return postcheckControl.returnsNull ? null : actual.checkValuationBridges(...args);
+  } };
 });
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: {} }));
@@ -42,7 +45,8 @@ vi.mock("@/lib/analyses-store", () => ({
 
 import { FIRST_EVENT_WAIT_MS, VALUATION_DEADLINE_MS, runReportPart, runUpdatePhase, runValuationPhase, type PhaseContext } from "@/lib/ai/deep-value-phases";
 import Anthropic from "@anthropic-ai/sdk";
-import type { RunFacts } from "@/components/report/types";
+import type { AnalystResult, RunFacts } from "@/components/report/types";
+import type { JudgmentLevel } from "@/lib/report/margin-of-safety";
 
 const FULL_JSON = {
   method: "DCF",
@@ -52,6 +56,9 @@ const FULL_JSON = {
   base: { fairValue: 20 },
   bear: { fairValue: 10 },
 };
+
+// What the model answers: intrinsic values alone. The saved row (FULL_JSON) holds buy prices.
+const MODEL_JSON = { ...FULL_JSON, bull: { intrinsicValue: 25 }, base: { intrinsicValue: 20 }, bear: { intrinsicValue: 16 } };
 
 const extract = makeExtract({
   meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }),
@@ -198,25 +205,25 @@ describe("the facts block of the web update", () => {
 
 describe("runValuationPhase", () => {
   it("stamps the contract on the result, whatever the model wrote", async () => {
-    streams(["```json\n" + JSON.stringify({ ...FULL_JSON, contract: 9 }) + "\n```"]);
+    streams(["```json\n" + JSON.stringify({ ...MODEL_JSON, contract: 9 }) + "\n```"]);
     await runValuationPhase(ctx("valuation"), channel().ch);
     expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(2);
   });
 
   it("streams nothing and saves the memo without its fence", async () => {
-    streams(["Rationale of the method.\n\n```json\n" + JSON.stringify(FULL_JSON) + "\n```"]);
+    streams(["Rationale of the method.\n\n```json\n" + JSON.stringify(MODEL_JSON) + "\n```"]);
     const { sent, ch } = channel();
     await runValuationPhase(ctx("valuation"), ch);
     expect(sent.filter((e) => e.type === "text")).toEqual([]);
-    const written = store.finishValuationPhase.mock.calls[0][1] as { result: typeof FULL_JSON; memo: string };
-    expect(written.memo).toBe("Rationale of the method.");
-    expect(written.result.base.fairValue).toBe(20);
+    const saved = store.finishValuationPhase.mock.calls[0][1] as Written;
+    expect(saved.memo).toBe("Rationale of the method.");
+    expect(saved.result.base.intrinsic).toBe(20);
     expect(sent.at(-1)).toMatchObject({ type: "done" });
   });
 
   it("hands a 5000-character memo to the store, which keeps 4000, and logs the cut", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    streams(["m".repeat(5000) + "\n\n```json\n" + JSON.stringify(FULL_JSON) + "\n```"]);
+    streams(["m".repeat(5000) + "\n\n```json\n" + JSON.stringify(MODEL_JSON) + "\n```"]);
     await runValuationPhase(ctx("valuation"), channel().ch);
     expect(warn).toHaveBeenCalledWith("[deep-value] memo truncated", 5000);
     expect(store.finishValuationPhase).toHaveBeenCalledTimes(1);
@@ -224,7 +231,7 @@ describe("runValuationPhase", () => {
   });
 
   it("succeeds with an empty memo: the numbers are the contract", async () => {
-    streams(["```json\n" + JSON.stringify(FULL_JSON) + "\n```"]);
+    streams(["```json\n" + JSON.stringify(MODEL_JSON) + "\n```"]);
     const { sent, ch } = channel();
     await runValuationPhase(ctx("valuation"), ch);
     expect(store.finishValuationPhase.mock.calls[0][1].memo).toBe("");
@@ -251,10 +258,10 @@ type SampleCall = {
   fail: (error: unknown) => void;
 };
 
-/** A valuation whose base intrinsic value is `base` (MoS 25%, no bridge). */
+/** A valuation whose base intrinsic value is `base` (no bridge, no cross-check). */
 const valuation = (base: number, overrides: Record<string, unknown> = {}) =>
   `Rationale ${base}.\n\n\`\`\`json\n` +
-  JSON.stringify({ ...FULL_JSON, bull: { fairValue: (base + 3) * 0.75 }, base: { fairValue: base * 0.75 }, bear: { fairValue: (base - 2) * 0.75 }, ...overrides }) +
+  JSON.stringify({ ...FULL_JSON, bull: { intrinsicValue: base + 3 }, base: { intrinsicValue: base }, bear: { intrinsicValue: base - 2 }, ...overrides }) +
   "\n```";
 
 /** Every call stays open until the test answers it; an abort rejects it, as the SDK does. */
@@ -296,7 +303,9 @@ const answers = (base: number, overrides?: Record<string, unknown>) => (call: Sa
 const noNumbers = (call: SampleCall) => call.answer("No numbers today.");
 const refuses = (call: SampleCall) => call.answer("", "refusal");
 const savedRun = () => (store.finishValuationPhase.mock.calls[0][1] as { result: { run: RunFacts } }).result.run;
-const savedBase = () => (store.finishValuationPhase.mock.calls[0][1] as { result: typeof FULL_JSON }).result.base.fairValue / 0.75;
+type Written = { result: AnalystResult; memo: string; mosPercent: number };
+const written = () => store.finishValuationPhase.mock.calls[0][1] as Written;
+const savedBase = () => written().result.base.intrinsic!;
 
 describe("runValuationPhase — five valuations, the median one kept", () => {
   beforeEach(() => {
@@ -523,7 +532,7 @@ describe("runValuationPhase — five valuations, the median one kept", () => {
     const arrived = vi.mocked(console.info).mock.calls.filter((c) => c[0] === "[valuation-sample]");
     expect(arrived.map((c) => c[2])).toEqual([1, 3, 4, 5]);
     expect(arrived[0].slice(1, 6)).toEqual(["an1", 1, expect.stringMatching(/^\d+ms$/), "end_turn", "-"]);
-    expect(JSON.parse(arrived[0][6] as string).base.fairValue).toBe(15);
+    expect(JSON.parse(arrived[0][6] as string).base.intrinsic).toBe(20);
     expect(vi.mocked(console.warn).mock.calls.filter((c) => c[0] === "[valuation-sample]")).toEqual([["[valuation-sample]", "an1", 2, "lost", expect.stringMatching(/^\d+ms$/), "error", lost]]);
   });
 
@@ -544,6 +553,142 @@ describe("runValuationPhase — five valuations, the median one kept", () => {
     await runValuationPhase({ ...ctx("valuation"), aiSettings: { model: "deepseek-v4-pro", effort: "high", thinking: true } }, ch);
     expect(store.finishValuationPhase).not.toHaveBeenCalled();
     expect(sent.at(-1)).toMatchObject({ type: "error", retryable: true });
+  });
+});
+
+// The margin and the buy prices are the server's (2026-12-25): the model declares intrinsic
+// values and two judgments.
+describe("runValuationPhase — the computed margin of safety", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    postcheckControl.margins.length = 0;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const judged = (cyclicality: JudgmentLevel, predictability: JudgmentLevel, note = `${cyclicality} ${predictability}`) => ({ judgments: { cyclicality, predictability, note } });
+  const pointsOf = (code: string) => written().result.marginOfSafety!.factors.find((f) => f.code === code)!;
+  /** Price 10 (the run's) × shares, in millions. */
+  const sized = (shares: number | undefined, intrinsicPerShare: number) => ({
+    units: "millions",
+    base: { intrinsicValue: intrinsicPerShare, bridge: { driver: "FCF", driverValue: 100, driverYear: 2025, netDebt: 0, minorities: 0, shares, intrinsicPerShare } },
+  });
+
+  it("writes the judgments by majority, the margin, the buy prices and the margin's column", async () => {
+    // Chosen: base 22, bear 20, bull 25. Cyclicality high in three of five, predictability low in three.
+    await runFive([
+      answers(20, judged("high", "low")),
+      answers(21, judged("high", "low")),
+      answers(22, judged("high", "low", "the chosen one's sentence")),
+      answers(23, judged("medium", "medium")),
+      answers(24, judged("low", "high")),
+    ]);
+    const { result, mosPercent } = written();
+    expect(result.judgments).toEqual({ cyclicality: "high", predictability: "low", note: "the chosen one's sentence" });
+    // 15, plus 5 for the spread (4 / 22 = 18%), 5 and 5 for the judgments; the width is 23%.
+    expect(result.marginOfSafety!.percent).toBe(30);
+    expect(mosPercent).toBe(30);
+    expect(result.base.intrinsic).toBe(22);
+    expect(result.base.fairValue).toBeCloseTo(15.4, 10);
+    expect(result.bull.fairValue).toBeCloseTo(17.5, 10);
+    expect(result.bear.fairValue).toBeCloseTo(14, 10);
+  });
+
+  it("measures the margin on the valuation it keeps, not on the first that arrived", async () => {
+    const far = { crossCheck: { method: "P/E", intrinsicPerShare: 60, reconciliation: "" } };
+    const near = { crossCheck: { method: "P/E", intrinsicPerShare: 22, reconciliation: "" } };
+    await runFive([answers(20, far), answers(21, far), answers(22, near), answers(23, far), answers(24, far)]);
+    expect(pointsOf("cross_check_far")).toEqual({ code: "cross_check_far", points: 0, value: 0 });
+  });
+
+  it("never keeps a sentence that argues for other levels than the majority's", async () => {
+    // The chosen one is in the minority: the first that said both levels speaks.
+    await runFive([
+      answers(20, judged("low", "high")),
+      answers(21, judged("high", "low", "the first that agrees")),
+      answers(22, judged("low", "high", "low cyclicality")),
+      answers(23, judged("high", "low")),
+      answers(24, judged("high", "low")),
+    ]);
+    expect(written().result.judgments).toEqual({ cyclicality: "high", predictability: "low", note: "the first that agrees" });
+
+    // Each level has its majority and no valuation said both: no sentence.
+    store.finishValuationPhase.mockClear();
+    await runFive([
+      answers(20, judged("high", "medium")),
+      answers(21, judged("high", "medium")),
+      answers(22, judged("high", "high")),
+      answers(23, judged("medium", "low")),
+      answers(24, judged("low", "low")),
+    ]);
+    expect(written().result.judgments).toEqual({ cyclicality: "high", predictability: "low", note: "" });
+  });
+
+  it("takes the note of the first valuation that judged when the chosen one did not, and no judgment when none did", async () => {
+    await runFive([answers(20), answers(21, judged("high", "high", "from the second")), answers(22), answers(23), answers(24)]);
+    expect(written().result.judgments).toEqual({ cyclicality: "high", predictability: "high", note: "from the second" });
+
+    store.finishValuationPhase.mockClear();
+    await runFive([20, 21, 22, 23, 24].map((base) => answers(base)));
+    expect(written().result).not.toHaveProperty("judgments");
+    expect(pointsOf("cyclical")).toEqual({ code: "cyclical", points: 0, value: null });
+  });
+
+  it("counts the judgments of the currency group alone", async () => {
+    const dollars = { ...judged("high", "low"), currency: "USD" };
+    await runFive([answers(20, judged("low", "high")), answers(21, dollars), answers(22, judged("low", "high")), answers(23, dollars), answers(24, judged("low", "high"))]);
+    expect(written().result.judgments).toMatchObject({ cyclicality: "low", predictability: "high" });
+  });
+
+  it("loses a valuation that writes a lone fairValue, the contract before", async () => {
+    const old = { bull: { fairValue: 40 }, base: { fairValue: 30 }, bear: { fairValue: 20 } };
+    await runFive([answers(20), answers(99, old), answers(22), answers(99, old), answers(24)]);
+    expect(savedBase()).toBe(22);
+    expect(savedRun().samples).toHaveLength(3);
+
+    store.finishValuationPhase.mockClear();
+    const { outcome } = await runFive([answers(20), answers(99, old), answers(22), answers(99, old), answers(99, old)]);
+    expect(outcome).toBe("no_valuation");
+    expect(store.finishValuationPhase).not.toHaveBeenCalled();
+  });
+
+  it("checks the gates with the margin just computed, whatever a retry left on the row", async () => {
+    const five = [20, 21, 22, 23, 24].map((base) => answers(base, sized(100, base)));
+    await runFive(five, { mosPercent: 0 });
+    const gates = savedRun().failedGates;
+    store.finishValuationPhase.mockClear();
+    await runFive(five, { mosPercent: 30 });
+    expect(savedRun().failedGates).toEqual(gates);
+    expect(postcheckControl.margins).toEqual([20, 20]);
+  });
+
+  it("reads the size from the run's price, the base bridge's shares and the declared scale", async () => {
+    const run = (extra: Record<string, unknown>) => runFive([20, 21, 22, 23, 24].map((base) => answers(base, { ...sized(20, base), ...extra })));
+    // 10 × 20 million = 200 million, under the 300 million threshold.
+    await run({});
+    expect(pointsOf("small_cap")).toEqual({ code: "small_cap", points: 5, value: 200_000_000 });
+
+    for (const lacking of [{ units: undefined }, sized(undefined, 22), { base: { intrinsicValue: 22 } }, { currency: "USD" }]) {
+      store.finishValuationPhase.mockClear();
+      await run(lacking);
+      expect(pointsOf("small_cap")).toEqual({ code: "small_cap", points: 0, value: null });
+    }
+  });
+
+  it("on DeepSeek takes the margin of its one valuation, with no points for the spread", async () => {
+    streams([valuation(20, judged("high", "low"))]);
+    await runValuationPhase({ ...ctx("valuation"), aiSettings: { model: "deepseek-v4-pro", effort: "high", thinking: true } }, channel().ch);
+    expect(pointsOf("samples_spread")).toEqual({ code: "samples_spread", points: 0, value: null });
+    expect(written().mosPercent).toBe(25);
+    expect(written().result.judgments).toMatchObject({ cyclicality: "high", predictability: "low" });
+  });
+
+  it("never keeps a margin the model wrote", async () => {
+    const forged = { marginOfSafety: { percent: 0, factors: [] } };
+    await runFive([20, 21, 22, 23, 24].map((base) => answers(base, forged)));
+    expect(written().mosPercent).toBe(20);
   });
 });
 

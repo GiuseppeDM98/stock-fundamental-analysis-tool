@@ -19,7 +19,7 @@ const ANALYST_LABEL_IT: Record<AnalystAngle, string> = {
 
 // One watched ticker, priced against the user's latest saved Deep Value analysis. All
 // fair-value fields are on the intrinsic scale; `adjustedBase` is the buy target (intrinsic
-// base discounted by the watchlist item's own MoS) — sourced from the consensus (analysis +
+// base discounted by the analysis's margin) — sourced from the consensus (analysis +
 // every analyst that ran) when available, else the analysis alone. The analyst opinions +
 // consensus are empty/null when no analyst-panel pass has run on the analysis.
 export interface DigestItem {
@@ -43,7 +43,7 @@ export interface DigestItem {
   consensusBase: number | null;
   consensusBull: number | null;
   currentPrice: number | null;
-  // Watchlist item MoS (fraction) and the resulting base buy target
+  // The analysis's margin, a fraction, and the base buy target it gives
   mosPercent: number;
   adjustedBase: number;
   // (currentPrice − adjustedBase) / adjustedBase, a fraction: negative under the buy target.
@@ -305,7 +305,7 @@ export function renderWatchlistDigestHtml(params: { runDate: string; items: Dige
 
       <p style="color:${C.muted};font-size:11px;margin-top:24px;line-height:1.6;">
         Valori dalla tua ultima analisi Deep Value salvata per ciascun titolo, riprezzati sul prezzo attuale.<br>
-        Il buy target è il fair value base (del consenso quando disponibile, altrimenti dell'analisi) scontato del tuo margine di sicurezza.<br>
+        Il buy target è il fair value base (del consenso quando disponibile, altrimenti dell'analisi) scontato del margine di sicurezza dell'analisi.<br>
         Non costituisce consulenza finanziaria.
       </p>
     </div>`;

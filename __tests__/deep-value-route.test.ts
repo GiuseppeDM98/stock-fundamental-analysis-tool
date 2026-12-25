@@ -126,7 +126,8 @@ const FULL_JSON = {
   base: { fairValue: 20 },
   bear: { fairValue: 10 },
 };
-const VALUATION_TEXT = "Rationale.\n\n```json\n" + JSON.stringify(FULL_JSON) + "\n```";
+const VALUATION_TEXT =
+  "Rationale.\n\n```json\n" + JSON.stringify({ ...FULL_JSON, bull: { intrinsicValue: 30 }, base: { intrinsicValue: 20 }, bear: { intrinsicValue: 10 } }) + "\n```";
 
 /** A row the claim hands back at `phase`, with what the earlier phases wrote. */
 function claimed(phase: DeepValuePhase, overrides: Record<string, unknown> = {}) {
@@ -182,10 +183,18 @@ describe("POST /api/ai/deep-value — a new run", () => {
     expect(evs[0]).toEqual({ type: "stage", stage: "update", analysisId: "an1", runStartedAt: STARTED.toISOString() });
     expect(store.startAnalysisRun).toHaveBeenCalledWith(
       "u1",
-      expect.objectContaining({ ticker: "AAA", companyName: "Aaa SpA", datasetId: "ds1", mosPercent: 0, reportLanguage: "English", priceAtAnalysis: 10, priceCurrency: "EUR" })
+      expect.objectContaining({ ticker: "AAA", companyName: "Aaa SpA", datasetId: "ds1", reportLanguage: "English", priceAtAnalysis: 10, priceCurrency: "EUR" })
     );
     expect(store.finishUpdatePhase).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), "## Results");
     expect(evs.at(-1)).toEqual({ type: "done", analysisId: "an1" });
+  });
+
+  it("ignores a margin of safety in the body: the valuation computes it", async () => {
+    streams(["<!--notes-->x"]);
+    const res = await POST(run({ mosPercent: 50 }));
+    expect(res.status).toBe(200);
+    await events(res);
+    expect(store.startAnalysisRun.mock.calls[0][1]).not.toHaveProperty("mosPercent");
   });
 
   it("streams only the notes after the marker", async () => {

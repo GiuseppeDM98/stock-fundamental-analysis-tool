@@ -20,6 +20,7 @@ import { APP_TO_AI_LANGUAGE } from "@/lib/i18n/translations";
 import {
   stripJsonBlock,
   stripTrailingOpenJsonFence,
+  hasDeclaredIntrinsic,
   hasFullTriple,
   sanitizeDeepValueResult,
 } from "@/lib/report/parse-deep-value-json";
@@ -35,7 +36,7 @@ import { ANALYST_COLUMNS } from "@/lib/report/consensus";
 import { lensPhaseOf } from "@/lib/report/lens-progress";
 import { ANALYST_ANGLES } from "@/types/analysis";
 import type { AnalystResult } from "@/components/report/types";
-import type { Triple } from "@/lib/report/valuation";
+import { savedIntrinsicTriple, type Triple } from "@/lib/report/valuation";
 import type { GroundedFinancials } from "@/types/grounding";
 import { checkValuationBridges, type GateCode } from "@/lib/grounding/postcheck";
 
@@ -61,6 +62,13 @@ const FINAL_CARD_GATES: GateCode[] = [
   "bear_breaks_price",
 ];
 
+/** The three values of a lens's JSON on the scale its card compares: intrinsic since 2026-12-25,
+ *  the buy prices on a lens whose numbers were saved before. */
+function cardTriple(result: AnalystResult, onIntrinsicScale: boolean, mosPercent: number): Triple {
+  if (onIntrinsicScale) return savedIntrinsicTriple(result, mosPercent / 100);
+  return { bear: result.bear.fairValue, base: result.base.fairValue, bull: result.bull.fairValue };
+}
+
 /** A persisted *BlindJson or *ResultJson back into a full result, or null — a malformed or
  *  partial blob is treated as absent, never as numbers to show. The blind one was cast
  *  unchecked until 2026-10-29, and a stored commitment missing a scenario crashed the
@@ -78,8 +86,8 @@ function parseStoredResult(raw: string | null): AnalystResult | null {
 type PanelProps = {
   analysisId: string;
   ticker: string;
-  // Margin of safety of the saved analysis — so each analyst emits its own fair values in
-  // the same (MoS-adjusted) unit, making them directly comparable and averageable.
+  // Margin of safety of the saved analysis. The route writes every lens's buy prices with it,
+  // so they compare and average; here it feeds the gates and the scale of the blind card.
   mosPercent: number;
   // Existing critique per lens, if this analysis already has one (keyed by angle).
   initialCritiques: Partial<Record<AnalystAngle, string | null>>;
@@ -300,8 +308,12 @@ function AnalystSlot({
 
   // A row saved before *ResultJson existed still has its *FairValue* columns: the drift
   // column falls back to those.
+  // The final numbers decide the scale: a commitment saved before intrinsic values were
+  // declared may have been answered after, and compared as saved the margin would read as drift.
+  const scaleSource = finalResult ?? blindResult;
+  const onIntrinsicScale = scaleSource != null && hasDeclaredIntrinsic(scaleSource);
   const finalTriple: Triple | null = finalResult
-    ? { bear: finalResult.bear.fairValue, base: finalResult.base.fairValue, bull: finalResult.bull.fairValue }
+    ? cardTriple(finalResult, onIntrinsicScale, mosPercent)
     : hasLiveRun
       ? null
       : stored.finalTriple;
@@ -419,6 +431,8 @@ function AnalystSlot({
       {blindResult && (
         <AnalystBlindCard
           blind={blindResult}
+          blindTriple={cardTriple(blindResult, onIntrinsicScale, mosPercent)}
+          scale={onIntrinsicScale ? "intrinsic" : "buyTarget"}
           final={finalTriple}
           finalKillPrice={finalResult ?? undefined}
           revisions={revisions}

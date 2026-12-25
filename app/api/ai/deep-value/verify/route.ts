@@ -13,8 +13,9 @@
 //   event; persisted with its rationale in the lens's *BlindJson.
 // - `phase: "reconcile"` — the critique alone, streamed after its start marker
 //   (lib/ai/stream-gate.ts); persisted in the lens's critique column, numbers cleared.
-// - `phase: "final"` — the lens's own JSON (same MoS-adjusted unit as the base analysis, so
-//   the base + every analyst average into a consensus), no tools, nothing streamed;
+// - `phase: "final"` — the lens's own JSON: intrinsic values, from which this route writes the
+//   buy prices with the analysis's own margin (same unit as the base analysis, so the base +
+//   every analyst average into a consensus), no tools, nothing streamed;
 //   persisted in the lens's fair-value, method and result columns.
 // A phase that the platform cuts is retried alone: what it reasons from is on the row.
 import { NextResponse } from "next/server";
@@ -47,6 +48,7 @@ import { routeErrorStatus, runErrorMessage, isRetryableRunError } from "@/lib/ai
 import { AI_EFFORT_LEVELS, callSiteDefaultEffort, capEffort, type AiEffort, type AiSettings } from "@/types/ai-settings";
 import { buildGroundingPromptContext, formatGatesForPrompt, type GroundingPromptContext } from "@/lib/grounding/prompt-format";
 import {
+  hasDeclaredIntrinsic,
   hasFullTriple,
   parseBlindJson,
   parseDeepValueJson,
@@ -58,6 +60,8 @@ import {
   type ParsedAnalystResult,
 } from "@/lib/report/parse-deep-value-json";
 import { pickBlindCommitment, buildBlindAssistantTurn, buildCritiqueAssistantTurn } from "@/lib/ai/blind-commitment";
+import { applyMarginOfSafety } from "@/lib/report/margin-of-safety";
+import { savedIntrinsicTriple } from "@/lib/report/valuation";
 import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { checkValuationBridges } from "@/lib/grounding/postcheck";
 import { createSseChannel, sseResponse } from "@/lib/ai/sse";
@@ -258,7 +262,6 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
     effort: callSiteDefaultEffort(resolved.model, capEffort(resolved.effort, LENS_PHASE_EFFORT_CEILING[body.phase])),
   };
 
-  const mosPercent = row.mosPercent;
   return {
     id: body.analysisId,
     userId,
@@ -269,14 +272,13 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
     isItalian: body.language === "Italiano" || body.language === "Italian",
     aiSettings,
     // Always blind-first: the system prompt describes every phase, the same in each request.
-    systemPrompt: buildAnalystSystemPrompt({ angle, language: body.language, currentDate, mosPercent, grounding: groundingContext }),
+    systemPrompt: buildAnalystSystemPrompt({ angle, language: body.language, currentDate, grounding: groundingContext }),
     blindUserPrompt: buildAnalystBlindUserPrompt({
       ticker: body.ticker,
       language: body.language,
       currentDate,
       currentPrice,
       currency,
-      mosPercent,
       grounding: groundingContext,
     }),
     reportMd: stripJsonBlock(row.reportMd),
@@ -355,7 +357,9 @@ async function runBlindPhase(lens: LensContext, ch: Channel): Promise<string> {
   // as a commitment: Phase 2 then degrades to a single-phase review.
   const picked = turn.stopReason === "refusal" ? null : pickBlindCommitment(turn.text);
   const clean = picked ? sanitizeDeepValueResult(picked.result) : null;
-  const blind = hasFullTriple(clean) ? clean : null;
+  // The lens declares intrinsic values; the buy prices are written with the analysis's margin,
+  // so the commitment reads on the page and in the gates like every other valuation.
+  const blind = hasFullTriple(clean) && hasDeclaredIntrinsic(clean) ? applyMarginOfSafety(clean, lens.row.mosPercent) : null;
   const phase1Quote = lens.currentPrice != null ? { price: lens.currentPrice, currency: lens.currency } : null;
   const count = await saveLensBlind(lens.id, lens.userId, lens.angle, blind && picked ? { ...blind, rationale: picked.rationale, phase1Quote } : null);
   if (count === 0) {
@@ -396,9 +400,10 @@ function reconcileMessages(lens: LensContext, blind: (AnalystResult & { rational
       },
     ];
   }
+  const mosFraction = lens.row.mosPercent / 100;
   return [
     { role: "user", content: lens.blindUserPrompt },
-    { role: "assistant", content: buildBlindAssistantTurn(blind, blind.rationale ?? "") },
+    { role: "assistant", content: buildBlindAssistantTurn(blind, blind.rationale ?? "", mosFraction) },
     {
       role: "user",
       content: buildAnalystReconcileUserPrompt({
@@ -406,7 +411,7 @@ function reconcileMessages(lens: LensContext, blind: (AnalystResult & { rational
         reportMd: lens.reportMd,
         language: lens.language,
         currentDate: lens.currentDate,
-        blind: { bear: blind.bear.fairValue, base: blind.base.fairValue, bull: blind.bull.fairValue },
+        blind: savedIntrinsicTriple(blind, mosFraction),
         gatesText: lens.baseGatesText,
       }),
     },
@@ -512,7 +517,7 @@ async function runFinalPhase(lens: LensContext, ch: Channel): Promise<string> {
   const messages: Anthropic.MessageParam[] = [
     ...reconcileMessages(lens, storedBlind(lens)),
     { role: "assistant", content: buildCritiqueAssistantTurn(critiqueMd) },
-    { role: "user", content: buildAnalystFinalUserPrompt({ language: lens.language, mosPercent: lens.row.mosPercent }) },
+    { role: "user", content: buildAnalystFinalUserPrompt({ language: lens.language }) },
   ];
 
   const turn = await runStreamWithToolLoop(
@@ -530,12 +535,12 @@ async function runFinalPhase(lens: LensContext, ch: Channel): Promise<string> {
     return "refusal";
   }
   const parsed = turn.stopReason === "max_tokens" || turn.hitIterationCap ? null : parseDeepValueJson(turn.text);
-  if (!hasFullTriple(parsed)) {
+  if (!hasFullTriple(parsed) || !hasDeclaredIntrinsic(parsed)) {
     ch.send({ type: "error", error: isItalian ? "I numeri finali non sono arrivati: riprova." : "The final numbers did not arrive: retry.", retryable: true });
     return "no_numbers";
   }
 
-  const count = await saveLensResult(lens.id, lens.userId, lens.angle, critiqueMd, parsed);
+  const count = await saveLensResult(lens.id, lens.userId, lens.angle, critiqueMd, applyMarginOfSafety(parsed, lens.row.mosPercent));
   if (count === 0) {
     // The critique is no longer the one this request read (a new Phase 1 or another tab's
     // critique), or the row is gone: numbers never sit next to a critique they don't answer.

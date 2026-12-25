@@ -33,6 +33,7 @@ import {
 import {
   NOTES_START_MARKER,
   REPORT_START_MARKER,
+  hasDeclaredIntrinsic,
   hasFullTriple,
   parseDeepValueJson,
   resultJsonForPrompt,
@@ -49,7 +50,9 @@ import {
   type ClaimedPhase,
 } from "@/lib/analyses-store";
 import { parseUpdateFacts, stripUpdateFacts } from "@/lib/report/update-facts";
-import { MIN_VALID_SAMPLES, pickMedianSample, valuationSampleCount } from "@/lib/report/valuation-samples";
+import { applyMarginOfSafety, computeMarginOfSafety, majorityJudgments, type ValuationJudgments } from "@/lib/report/margin-of-safety";
+import { UNIT_SCALE } from "@/lib/report/units";
+import { MIN_VALID_SAMPLES, intrinsicTriple, pickMedianSample, valuationSampleCount, type ValuationSample } from "@/lib/report/valuation-samples";
 import { checkValuationBridges, type GateCode } from "@/lib/grounding/postcheck";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { AnalysisRunGone } from "@/lib/analysis-run-errors";
@@ -215,7 +218,7 @@ export async function runUpdatePhase(ctx: PhaseContext, ch: Channel): Promise<st
   return turn.stopReason ?? "unknown";
 }
 
-/** A valuation of the run that counts: numbers, currency and a normal end. */
+/** A valuation of the run that counts: intrinsic values, currency and a normal end. */
 type Candidate = { index: number; result: AnalystResult; memo: string; stopReason: string | null };
 
 type SampleOutcome =
@@ -231,7 +234,7 @@ function valuationParams(ctx: PhaseContext, settings: AiSettings, updateNotes: s
     ...modelBase(settings),
     // A rationale under 400 words and a JSON of about 3.5k tokens, plus the reasoning.
     max_tokens: 32000,
-    system: buildValuationSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate, mosPercent: claimed.mosPercent, grounding: ctx.grounding }),
+    system: buildValuationSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate, grounding: ctx.grounding }),
     ...buildPromptCacheParam(settings.model),
     messages: [
       {
@@ -241,7 +244,6 @@ function valuationParams(ctx: PhaseContext, settings: AiSettings, updateNotes: s
           currentPrice: ctx.currentPrice,
           currency: ctx.currency,
           currentDate: ctx.currentDate,
-          mosPercent: claimed.mosPercent,
           grounding: ctx.grounding,
           updateNotes,
           facts: parseUpdateFacts(updateNotes),
@@ -268,6 +270,9 @@ async function runOneSample(ctx: PhaseContext, params: StreamParams, index: numb
     if (end.kind === "failed") return { ok: false, reason: end.reason === "refusal" || end.reason === "max_tokens" ? end.reason : "no_valuation" };
     // Without a currency its figures cannot be ranked with the others'.
     if (!full || !result.currency.trim()) return { ok: false, reason: "no_valuation" };
+    // Nor without its intrinsic values: a lone `fairValue` is a figure nobody can place, before
+    // or after a margin the prompt no longer names.
+    if (!hasDeclaredIntrinsic(result)) return { ok: false, reason: "no_valuation" };
     // The rationale is the text before the JSON; an empty one is accepted (the numbers are
     // the contract).
     return { ok: true, candidate: { index, result, memo: stripJsonBlock(turn.text).trim(), stopReason: turn.stopReason } };
@@ -347,9 +352,49 @@ function failedValuation(outcomes: SampleOutcome[]): FailedRunEnd {
   return { kind: "failed", reason: "no_valuation", retryable: true };
 }
 
-/** The gates the valuation fails at the price of the run, with the facts of its own notes. */
-function failedGatesOf(ctx: PhaseContext, result: AnalystResult): GateCode[] {
-  const check = checkValuationBridges(result, ctx.claimed.mosPercent, ctx.currentPrice, ctx.currency, ctx.grounding.extract, parseUpdateFacts(ctx.claimed.updateNotesMd));
+/** The two judgments of the run: the majority of the valuations that were ranked together. The
+ *  sentence is the chosen one's, or the first by index, among those that said both levels: a
+ *  note arguing "low cyclicality" beside a "high" would make the report contradict its own
+ *  margin. None said both: no sentence. The chosen one's memo is kept whole, and may still argue
+ *  for its own level. */
+function judgmentsOf(group: Candidate[], chosen: Candidate): ValuationJudgments | null {
+  const judgments = majorityJudgments(group.map((c) => c.result.judgments), "");
+  if (!judgments) return null;
+  const agrees = ({ result }: Candidate) =>
+    result.judgments?.cyclicality === judgments.cyclicality && result.judgments.predictability === judgments.predictability;
+  return { ...judgments, note: (agrees(chosen) ? chosen : group.find(agrees))?.result.judgments?.note ?? "" };
+}
+
+/** Price × shares in the analysis's currency, or null when the pieces do not allow it: a price
+ *  in another currency (never converted), no declared scale, no share count. */
+function marketCapOf(ctx: PhaseContext, result: AnalystResult): number | null {
+  const shares = result.base.bridge?.shares;
+  if (shares == null || !result.units || !sameCurrency(ctx.currency, result.currency)) return null;
+  const marketCap = ctx.currentPrice * shares * UNIT_SCALE[result.units];
+  return Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null;
+}
+
+/** The chosen valuation as the server completes it: the judgments, the computed margin, the
+ *  buy prices written with it, and the contract. */
+function pricedValuation(ctx: PhaseContext, chosen: Candidate, group: Candidate[], samples: ValuationSample[]): { result: AnalystResult; percent: number } {
+  const judgments = judgmentsOf(group, chosen);
+  const marginOfSafety = computeMarginOfSafety({
+    intrinsic: intrinsicTriple(chosen.result),
+    crossCheckIntrinsic: chosen.result.crossCheck?.intrinsicPerShare ?? null,
+    samples,
+    marketCap: marketCapOf(ctx, chosen.result),
+    judgments,
+  });
+  const { judgments: _own, ...declared } = chosen.result;
+  const completed: AnalystResult = { ...declared, ...(judgments && { judgments }), marginOfSafety, contract: VALUATION_CONTRACT };
+  return { result: applyMarginOfSafety(completed, marginOfSafety.percent), percent: marginOfSafety.percent };
+}
+
+/** The gates the valuation fails at the price of the run, with the facts of its own notes.
+ *  `mosPercent` is the margin the buy prices were just written with, never the row's: on a
+ *  retry the row still holds the one of the attempt before. */
+function failedGatesOf(ctx: PhaseContext, result: AnalystResult, mosPercent: number): GateCode[] {
+  const check = checkValuationBridges(result, mosPercent, ctx.currentPrice, ctx.currency, ctx.grounding.extract, parseUpdateFacts(ctx.claimed.updateNotesMd));
   return check?.gates.filter((gate) => gate.status === "fail").map((gate) => gate.code) ?? [];
 }
 
@@ -365,7 +410,8 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
 
   const outcomes = count === 1 ? [await runOneSample(ctx, params, 1)] : await runSamples(ctx, params, count, ch);
   const candidates = outcomes.flatMap((o) => (o.ok ? [o.candidate] : []));
-  const picked = pickMedianSample(largestCurrencyGroup(candidates), claimed.mosPercent / 100, Math.min(count, MIN_VALID_SAMPLES));
+  const group = largestCurrencyGroup(candidates);
+  const picked = pickMedianSample(group, Math.min(count, MIN_VALID_SAMPLES));
   if (!picked) {
     const failed = failedValuation(outcomes);
     await failPhase(ctx, ch, runErrorMessage(failed, ctx.language), failed.retryable);
@@ -375,11 +421,11 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
   const { chosen, samples } = picked;
   // Both report requests carry the rationale, so the store cuts a long one.
   if (chosen.memo.length > VALUATION_MEMO_MAX_CHARS) console.warn("[deep-value] memo truncated", chosen.memo.length);
-  // The one place the contract and the run's facts are stamped: from here on a missing
-  // declaration is a failed check, not an analysis saved before the checks existed.
-  const stamped: AnalystResult = { ...chosen.result, contract: VALUATION_CONTRACT };
-  const result: AnalystResult = { ...stamped, run: { samples, failedGates: failedGatesOf(ctx, stamped) } };
-  if ((await finishValuationPhase(claimed, { result, memo: chosen.memo })) === 0) return sendGone(ctx, ch);
+  // The one place the margin, the contract and the run's facts are written: from here on a
+  // missing declaration is a failed check, not an analysis saved before the checks existed.
+  const priced = pricedValuation(ctx, chosen, group, samples);
+  const result: AnalystResult = { ...priced.result, run: { samples, failedGates: failedGatesOf(ctx, priced.result, priced.percent) } };
+  if ((await finishValuationPhase(claimed, { result, memo: chosen.memo, mosPercent: priced.percent })) === 0) return sendGone(ctx, ch);
   ch.send({ type: "done", analysisId: claimed.id });
   return chosen.stopReason ?? "unknown";
 }

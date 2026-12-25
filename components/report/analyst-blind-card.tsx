@@ -22,9 +22,14 @@ export type KillPriceFields = { killPrice?: number | null; killPriceNote?: strin
 type Props = {
   // The lens's Phase-1 (blind) commitment — the full JSON so killPrice is available too.
   blind: DeepValueResult & KillPriceFields;
-  // The lens's FINAL buy-target triple: from the live run or, after a reload, from
-  // *ResultJson (the *FairValue* columns on a row saved before it) — same MoS-adjusted
-  // unit as `blind`.
+  // The three values of that commitment, on the same scale as `final` and `revisions`: the
+  // caller picks it, or a change of scale would read as drift.
+  blindTriple: Triple;
+  // Which scale that is, written on the card: a lens saved before 2026-12-25 shows buy prices,
+  // one run after shows intrinsic values, and the two can sit in one panel.
+  scale: "intrinsic" | "buyTarget";
+  // The lens's FINAL triple: from the live run or, after a reload, from *ResultJson (the
+  // *FairValue* columns on a row saved before it) — same unit as `blindTriple`.
   // null until Phase 3, the final request, has written the numbers (the card renders as
   // soon as the blind commitment parses; since 2026-11-20 the critique and the numbers are
   // two requests, so a lens can rest between them with this column empty).
@@ -56,6 +61,8 @@ export function formatKillPrice(fields: KillPriceFields | undefined): string | n
 
 export default function AnalystBlindCard({
   blind,
+  blindTriple,
+  scale,
   final,
   finalKillPrice,
   revisions,
@@ -72,7 +79,10 @@ export default function AnalystBlindCard({
 
   return (
     <div className="mt-3 rounded-lg border border-slate-700/60 bg-slate-950/40 p-3">
-      <h5 className="text-xs font-semibold text-violet-300 print:text-violet-700">{t("analystBlindCardTitle")}</h5>
+      <h5 className="text-xs font-semibold text-violet-300 print:text-violet-700">
+        {t("analystBlindCardTitle")}
+        <span className="font-normal text-slate-400"> · {t(scale === "intrinsic" ? "intrinsicBarLabel" : "buyTargetBarLabel")}</span>
+      </h5>
       <p className="mt-1 text-[11px] text-slate-500">{t("analystBlindCardHint")}</p>
 
       <table className="rtable mt-2 w-full text-xs">
@@ -86,7 +96,7 @@ export default function AnalystBlindCard({
         </thead>
         <tbody>
           {SCENARIOS.map((s) => {
-            const blindValue = blind[s].fairValue;
+            const blindValue = blindTriple[s];
             const finalValue = final?.[s] ?? null;
             const drift = finalValue != null && blindValue !== 0 ? (finalValue - blindValue) / blindValue : null;
             const driftIsWide = drift != null && Math.abs(drift) > 0.02;

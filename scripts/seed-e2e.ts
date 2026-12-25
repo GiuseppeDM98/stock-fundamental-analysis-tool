@@ -9,8 +9,8 @@
  *   - A (e2e-a@example.test) owns everything the page specs look at: a Grounded analysis in
  *     the current format (a financial dataset dated two days back, with its sources, + a
  *     report that ends with its ```json block, bridges included, plus a resultJson column
- *     that deliberately differs from that block, and a blind-first Skeptic run with its final
- *     JSON), an older Grounded save of the same ticker that still carries its extract in
+ *     that deliberately differs from that block and carries the computed margin of safety, and
+ *     a blind-first Skeptic run with its final JSON), an older Grounded save of the same ticker that still carries its extract in
  *     groundingJson, an analysis with all three analyst lenses filled
  *     in the older format (JSON block at the top, no resultJson) plus an older save of
  *     the same ticker (grouping, evolution diff), an old-format analysis with no JSON block
@@ -46,6 +46,8 @@ import {
 } from "../e2e/support/fixtures";
 import type { AnalystResult, DeepValueResult, RunFacts } from "../components/report/types";
 import { REPORT_START_MARKER, sanitizeDeepValueResult } from "../lib/report/parse-deep-value-json";
+import { applyMarginOfSafety, computeMarginOfSafety, type ValuationJudgments } from "../lib/report/margin-of-safety";
+import { UNIT_SCALE } from "../lib/report/units";
 import { VALUATION_CONTRACT } from "../lib/ai/valuation-constants";
 import { pasteSource } from "../lib/grounding/merge";
 import { emptyRowSources, type DataSource, type FinancialDataset, type ResearchMeta } from "../types/dataset";
@@ -142,6 +144,31 @@ const GROUNDED_RUN: RunFacts = {
   failedGates: [],
 };
 
+// The judgments and the margin the server computed (2026-12-25): 15 of base and 5 for scenarios
+// 7 wide on a base of 12.9 (54%). The cross-check (5%), the spread of the samples (12%), the
+// size (1.09 billion) and two medium judgments add nothing: 20, which is also what the
+// fixture's buy prices were discounted by. The other analyses keep a margin the user chose.
+const GROUNDED_JUDGMENTS: ValuationJudgments = {
+  cyclicality: "medium",
+  predictability: "medium",
+  note: "Networks are regulated, but a tenth of the revenue follows volumes. The tariff reset of 2027 is not known yet.",
+};
+const GROUNDED_PRICE = 10.9;
+const GROUNDED_MARGIN = computeMarginOfSafety({
+  intrinsic: { bear: 8.9, base: 12.9, bull: 15.9 },
+  crossCheckIntrinsic: GROUNDED_RESULT.crossCheck!.intrinsicPerShare,
+  samples: GROUNDED_RUN.samples,
+  marketCap: GROUNDED_PRICE * 100 * UNIT_SCALE.millions,
+  judgments: GROUNDED_JUDGMENTS,
+});
+
+/** A result as the server saves it since then: each scenario with the intrinsic value its
+ *  bridge declares, and the buy price written from it. */
+function withComputedMargin(result: AnalystResult): AnalystResult {
+  const declared = (s: AnalystResult["base"]) => ({ ...s, intrinsic: s.bridge!.intrinsicPerShare });
+  return applyMarginOfSafety({ ...result, bull: declared(result.bull), base: declared(result.base), bear: declared(result.bear) }, GROUNDED_MARGIN.percent);
+}
+
 // The facts block the web update closes its notes with: the inputs above, and the bridge's
 // own net debt and shares.
 const GROUNDED_UPDATE_FACTS = {
@@ -154,7 +181,8 @@ const GROUNDED_UPDATE_FACTS = {
 // The Skeptic on the grounded analysis, blind-first. A lens declares neither a sensitivity
 // grid nor a dividend path. Phase 1 commits a higher base (buy target 10.5 = intrinsic
 // 13.125 at MoS 20%: (200 × 8.1125 − 310) / 100) and a kill price of 8.10; the FINAL JSON
-// revises the base to the report's own 10.32 and lowers the kill price to 7.90. Its final
+// revises the base to the report's own 12.90, bought at 10.32 (revisions are on the intrinsic
+// scale), and lowers the kill price to 7.90. Its final
 // values equal the base analysis's, so the consensus — and every verdict on /analyses,
 // /watchlist and /portfolio — is the same as without the lens.
 const GROUNDED_LENS_SHAPE: AnalystResult = {
@@ -180,7 +208,7 @@ const GROUNDED_REVIEW_BLIND: AnalystResult = {
 const GROUNDED_REVIEW_FINAL: AnalystResult = {
   ...GROUNDED_LENS_SHAPE,
   killPrice: 7.9,
-  revisions: [{ scenario: "base", from: 10.5, to: 10.32, reason: `${DECOY.groundedRevisionReason}: the 2027 tariff reset lowers the allowed return` }],
+  revisions: [{ scenario: "base", from: 13.125, to: 12.9, reason: `${DECOY.groundedRevisionReason}: the 2027 tariff reset lowers the allowed return` }],
 };
 
 const GROUNDED_YEARS = [2021, 2022, 2023, 2024, 2025];
@@ -622,8 +650,8 @@ async function seedAnalyses(db: PrismaClient, today: Date): Promise<void> {
       runStatus: "done",
       ticker: TICKERS.grounded,
       companyName: DECOY.groundedCompany,
-      mosPercent: 20,
-      priceAtAnalysis: 10.9,
+      mosPercent: GROUNDED_MARGIN.percent,
+      priceAtAnalysis: GROUNDED_PRICE,
       priceCurrency: "EUR",
       fairValueBull: GROUNDED_RESULT.bull.fairValue,
       fairValueBase: GROUNDED_RESULT.base.fairValue,
@@ -647,14 +675,19 @@ async function seedAnalyses(db: PrismaClient, today: Date): Promise<void> {
         GROUNDED_RESULT,
         `## 1. Overview\n\nGrounded report ${DECOY.groundedReport}: regulated networks with a stable EBITDA path.\n\n## 2. Moat\n\nConcession-based moat.\n\n## 8. Summary\n\nBase case EV/EBITDA 8.0x on FY2025 EBITDA.`
       ),
-      resultJson: JSON.stringify({ ...sanitizeDeepValueResult({ ...GROUNDED_RESULT_COLUMN, ...GROUNDED_LEVERS }), contract: VALUATION_CONTRACT, run: GROUNDED_RUN }),
+      resultJson: JSON.stringify({
+        ...sanitizeDeepValueResult(withComputedMargin({ ...GROUNDED_RESULT_COLUMN, ...GROUNDED_LEVERS, judgments: GROUNDED_JUDGMENTS })),
+        marginOfSafety: GROUNDED_MARGIN,
+        contract: VALUATION_CONTRACT,
+        run: GROUNDED_RUN,
+      }),
       reviewMd: `## Skeptic\n\n${DECOY.groundedSkepticCritique}: the tariff reset is not in the base case.`,
       reviewFairValueBull: GROUNDED_REVIEW_FINAL.bull.fairValue,
       reviewFairValueBase: GROUNDED_REVIEW_FINAL.base.fairValue,
       reviewFairValueBear: GROUNDED_REVIEW_FINAL.bear.fairValue,
       reviewValuationMethod: GROUNDED_REVIEW_FINAL.method,
-      reviewBlindJson: JSON.stringify(GROUNDED_REVIEW_BLIND),
-      reviewResultJson: JSON.stringify(sanitizeDeepValueResult(GROUNDED_REVIEW_FINAL)),
+      reviewBlindJson: JSON.stringify(withComputedMargin(GROUNDED_REVIEW_BLIND)),
+      reviewResultJson: JSON.stringify(sanitizeDeepValueResult(withComputedMargin(GROUNDED_REVIEW_FINAL))),
       // A lens stopped at its critique: no numbers, no result, so the page offers
       // "Retry phase 3" and /analyses marks the card "Phase 3 pending".
       optimistCritiqueMd: `## Bull\n\n${DECOY.groundedOptimistCritique}: backlog supports growth.`,
@@ -869,12 +902,12 @@ async function seedPositions(db: PrismaClient): Promise<void> {
 }
 
 async function seedWatchlist(db: PrismaClient): Promise<void> {
-  // mosPercent here is a FRACTION (0.2 = 20%), unlike Analysis.mosPercent — see the
-  // WatchlistItem model default.
+  // mosPercent is a column no code reads any more (2026-12-25). The two analysed tickers hold
+  // 10%, which is neither analysis's margin: a reader left on it would show 10 for 20 and 25.
   await db.watchlistItem.createMany({
     data: [
-      { userId: USER_A.id, ticker: TICKERS.grounded, companyName: DECOY.groundedCompany, mosPercent: 0.2, notes: DECOY.watchlistNote, addedAt: new Date("2026-09-16T08:00:00Z") },
-      { userId: USER_A.id, ticker: TICKERS.panel, companyName: DECOY.panelCompany, mosPercent: 0.25, addedAt: new Date("2026-09-21T08:00:00Z") },
+      { userId: USER_A.id, ticker: TICKERS.grounded, companyName: DECOY.groundedCompany, mosPercent: 0.1, notes: DECOY.watchlistNote, addedAt: new Date("2026-09-16T08:00:00Z") },
+      { userId: USER_A.id, ticker: TICKERS.panel, companyName: DECOY.panelCompany, mosPercent: 0.1, addedAt: new Date("2026-09-21T08:00:00Z") },
       { userId: USER_A.id, ticker: TICKERS.watchOnly, companyName: DECOY.watchlistOnlyCompany, mosPercent: 0.3, addedAt: new Date("2026-09-25T08:00:00Z") },
       // Only unfinished runs on this ticker: the watchlist shows it with no verdict.
       { userId: USER_A.id, ticker: TICKERS.cut, companyName: DECOY.cutCompany, mosPercent: 0.25, addedAt: new Date("2026-09-27T08:00:00Z") },

@@ -209,7 +209,7 @@ model WatchlistItem {
   userId      String
   ticker      String
   companyName String
-  mosPercent  Float    @default(0.20)
+  mosPercent  Float    @default(0.20) // not read or written since 2026-12-25: the margin is the analysis's
   notes       String?
   addedAt     DateTime @default(now())
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)

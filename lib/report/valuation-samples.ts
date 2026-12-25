@@ -4,7 +4,7 @@
 // an average of figures: the saved JSON is one real valuation, whose own bridges add up.
 // Pure: read by the server's valuation phase and by the checks card.
 import type { AnalystResult } from "@/components/report/types";
-import { grossUpToIntrinsic, type Triple } from "@/lib/report/valuation";
+import type { Triple } from "@/lib/report/valuation";
 import { AI_MODEL_CATALOG, type AiModelId } from "@/types/ai-settings";
 
 export const VALUATION_SAMPLES = 5;
@@ -19,9 +19,11 @@ export function valuationSampleCount(model: AiModelId): number {
 /** One valuation of the run, as the row keeps it: the method and the INTRINSIC triple. */
 export type ValuationSample = { method: string; bear: number; base: number; bull: number };
 
-/** Each scenario's intrinsic value: the bridge's own figure, or the buy target grossed up. */
-export function intrinsicTriple(result: AnalystResult, mosFraction: number): Triple {
-  const intrinsicOf = (s: AnalystResult["base"]) => s.bridge?.intrinsicPerShare ?? grossUpToIntrinsic(s.fairValue, mosFraction);
+/** Each scenario's intrinsic value as the model declared it. For a valuation fresh from the
+ *  model, whose `fairValue` is still that same figure: on a saved result without `intrinsic`
+ *  the fallback is a buy price. */
+export function intrinsicTriple(result: AnalystResult): Triple {
+  const intrinsicOf = (s: AnalystResult["base"]) => s.intrinsic ?? s.fairValue;
   return { bear: intrinsicOf(result.bear), base: intrinsicOf(result.base), bull: intrinsicOf(result.bull) };
 }
 
@@ -33,12 +35,11 @@ export function intrinsicTriple(result: AnalystResult, mosFraction: number): Tri
  */
 export function pickMedianSample<T extends { result: AnalystResult }>(
   candidates: T[],
-  mosFraction: number,
   minValid: number = MIN_VALID_SAMPLES
 ): { chosen: T; samples: ValuationSample[] } | null {
   if (candidates.length < minValid || candidates.length === 0) return null;
   const sorted = candidates
-    .map((candidate) => ({ candidate, triple: intrinsicTriple(candidate.result, mosFraction) }))
+    .map((candidate) => ({ candidate, triple: intrinsicTriple(candidate.result) }))
     .sort((a, b) => a.triple.base - b.triple.base);
   return {
     chosen: sorted[Math.floor((sorted.length - 1) / 2)].candidate,

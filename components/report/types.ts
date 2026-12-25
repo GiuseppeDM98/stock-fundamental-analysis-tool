@@ -3,6 +3,7 @@
 // Analysis.resultJson column, or reconstructed from a saved Analysis.reportMd.
 
 import type { GateCode } from "@/lib/grounding/gate-codes";
+import type { MarginOfSafety, ValuationJudgments } from "@/lib/report/margin-of-safety";
 import type { ValuationSample } from "@/lib/report/valuation-samples";
 
 /**
@@ -32,7 +33,13 @@ export type ValuationBridge = {
 };
 
 export type Scenario = {
+  /** The buy price: the intrinsic value after the analysis's margin of safety. Written by the
+   *  server since 2026-12-25 (the model declares the intrinsic value alone), by the model
+   *  before. */
   fairValue: number;
+  /** The intrinsic value the model declared, before any margin. Absent on a result saved
+   *  before 2026-12-25: grossUpToIntrinsic(fairValue) then. */
+  intrinsic?: number;
   /** 0..1 — bull+base+bear should sum to ≈1. Feeds the probabilities gate and
    *  PostCheck.expectedValue. Optional: absent on older saved reports and on any report
    *  where the model didn't declare one. */
@@ -161,6 +168,13 @@ export type DeepValueResult = {
   costOfCapital?: CostOfCapital;
   leverBasis?: LeverBasis;
   dcf?: DcfDeclaration;
+  /** How cyclical and how predictable the business is, on closed levels: asked of the
+   *  valuation only. On a saved analysis, the majority of its samples. */
+  judgments?: ValuationJudgments;
+  /** The margin the buy prices were written with, and the points it is made of. Written and
+   *  read back like `contract`, never kept from a model's text. Absent on a result whose
+   *  margin the user chose, and on a lens (it takes the analysis's). */
+  marginOfSafety?: MarginOfSafety;
   /** The contract the valuation was written under (VALUATION_CONTRACT). Written by the server
    *  when the valuation ends and read back only by readSavedResult: the sanitizer never keeps
    *  it from a model's text. Absent on a result saved before it, and on a lens. */

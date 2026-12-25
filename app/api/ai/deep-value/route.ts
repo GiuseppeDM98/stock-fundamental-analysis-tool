@@ -46,7 +46,6 @@ export const maxDuration = 300;
 const newRunSchema = z.object({
   ticker: z.string().min(1).max(20),
   language: z.string().min(1).max(30).default("English"),
-  mosPercent: z.number().min(0).max(80).default(0),
   model: aiModelIdSchema.optional(),
   effort: z.enum(AI_EFFORT_LEVELS).optional(),
   thinking: z.boolean().optional(),
@@ -58,7 +57,7 @@ const newRunSchema = z.object({
 });
 
 // A continuation carries only the row's id (and, for a chain, the phase): every input comes
-// from the row, so a retry cannot re-run a saved analysis with another dataset, MoS or model
+// from the row, so a retry cannot re-run a saved analysis with another dataset or model
 // than the one it records.
 const continueSchema = z.object({ analysisId: z.string().min(1), phase: z.enum(DEEP_VALUE_PHASES).optional() }).strict();
 
@@ -102,7 +101,6 @@ async function prepareNewRun(userId: string, body: z.infer<typeof newRunSchema>)
     ticker,
     companyName: quote.shortName || ticker,
     datasetId: stored.id,
-    mosPercent: body.mosPercent,
     reportLanguage: body.language,
     aiModel: aiSettings.model,
     aiEffort: aiSettings.effort,
@@ -118,6 +116,7 @@ async function prepareNewRun(userId: string, body: z.infer<typeof newRunSchema>)
     restarted: false,
     createdAt: handle.runStartedAt,
     updateNotesMd: null,
+    mosPercent: 0,
     resultJson: null,
     valuationMemo: null,
     reportMd: "",

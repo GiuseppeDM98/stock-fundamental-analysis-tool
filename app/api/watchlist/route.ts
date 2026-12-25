@@ -12,7 +12,6 @@ import { tickerSchema } from "@/lib/ticker";
 const addSchema = z.object({
   ticker: tickerSchema,
   companyName: z.string().min(1).max(100),
-  mosPercent: z.number().min(0).max(0.8).default(0.2),
   notes: z.string().max(500).optional(),
 });
 
@@ -39,7 +38,6 @@ export async function GET() {
     id: item.id,
     ticker: item.ticker,
     companyName: item.companyName,
-    mosPercent: item.mosPercent,
     notes: item.notes,
     addedAt: item.addedAt.toISOString(),
   }));
@@ -73,7 +71,6 @@ export async function POST(request: Request) {
         userId: session.user.id,
         ticker: body.ticker,
         companyName: body.companyName,
-        mosPercent: body.mosPercent,
         notes: body.notes ?? null,
       },
     });

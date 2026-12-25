@@ -112,3 +112,12 @@ describe("watchlist digest — a price is weighed only in its own currency", () 
     expect(html).not.toContain("+20.0%");
   });
 });
+
+describe("watchlist digest — whose margin the buy target line names", () => {
+  it("prints the analysis's margin and says it is the analysis's", async () => {
+    const html = await renderDigest({ mosPercent: 0.3, adjustedBase: 70 });
+    expect(html).toContain("analisi base −30%");
+    expect(html).toContain("scontato del margine di sicurezza dell'analisi");
+    expect(html).not.toContain("tuo margine");
+  });
+});

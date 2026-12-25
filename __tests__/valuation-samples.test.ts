@@ -3,7 +3,7 @@ import { MIN_VALID_SAMPLES, VALUATION_SAMPLES, intrinsicTriple, pickMedianSample
 import type { AnalystResult, Scenario } from "@/components/report/types";
 
 const bridge = (intrinsicPerShare: number) => ({ driver: "EBITDA", driverValue: 200, driverYear: 2025, multiple: 8, netDebt: 0, minorities: 0, shares: 100, intrinsicPerShare });
-const at = (intrinsic: number): Scenario => ({ fairValue: intrinsic * 0.75, bridge: bridge(intrinsic) });
+const at = (intrinsic: number): Scenario => ({ fairValue: intrinsic, intrinsic, bridge: bridge(intrinsic) });
 /** A candidate with this base, a bear 2 under it and a bull 3 over it. */
 const candidate = (base: number, index = 0, method = "EV/EBITDA") => ({
   index,
@@ -14,32 +14,32 @@ const sample = (base: number): ValuationSample => ({ method: "P/B", bear: base -
 describe("pickMedianSample", () => {
   it("keeps the candidate with the median base and lists them all by base, whatever the arrival order", () => {
     const candidates = [10, 14, 11, 20, 12].map((base, i) => candidate(base, i + 1));
-    const picked = pickMedianSample(candidates, 0.25)!;
+    const picked = pickMedianSample(candidates)!;
     expect(picked.chosen).toBe(candidates[4]);
     expect(picked.samples.map((s) => s.base)).toEqual([10, 11, 12, 14, 20]);
     expect(picked.samples[0]).toEqual({ method: "EV/EBITDA", bear: 8, base: 10, bull: 13 });
   });
 
   it("with an even count keeps the lower of the two central ones", () => {
-    expect(pickMedianSample([20, 10, 14, 11].map((b) => candidate(b)), 0.25)!.chosen.result.base.bridge!.intrinsicPerShare).toBe(11);
+    expect(pickMedianSample([20, 10, 14, 11].map((b) => candidate(b)))!.chosen.result.base.bridge!.intrinsicPerShare).toBe(11);
   });
 
   it("gives nothing under the minimum, which the caller may lower to one", () => {
-    expect(pickMedianSample([candidate(10), candidate(11)], 0.25)).toBeNull();
-    expect(pickMedianSample([], 0.25, 0)).toBeNull();
+    expect(pickMedianSample([candidate(10), candidate(11)])).toBeNull();
+    expect(pickMedianSample([], 0)).toBeNull();
     const alone = candidate(10);
-    const picked = pickMedianSample([alone], 0.25, 1)!;
+    const picked = pickMedianSample([alone], 1)!;
     expect(picked.chosen).toBe(alone);
     expect(picked.samples).toHaveLength(1);
   });
 
   it("trims a method, so that one written with a space more is not a second one", () => {
-    const picked = pickMedianSample([candidate(10, 1, "DCF"), candidate(11, 2, "DCF "), candidate(12, 3, " ")], 0.25)!;
+    const picked = pickMedianSample([candidate(10, 1, "DCF"), candidate(11, 2, "DCF "), candidate(12, 3, " ")])!;
     expect(picked.samples.map((s) => s.method)).toEqual(["DCF", "DCF", ""]);
   });
 
   it("on equal bases keeps the order the candidates came in", () => {
-    expect(pickMedianSample([candidate(12, 1), candidate(12, 2), candidate(15, 3)], 0.25)!.chosen.index).toBe(2);
+    expect(pickMedianSample([candidate(12, 1), candidate(12, 2), candidate(15, 3)])!.chosen.index).toBe(2);
   });
 });
 
@@ -57,9 +57,9 @@ describe("samplesSpread", () => {
 });
 
 describe("intrinsicTriple", () => {
-  it("reads the bridge's own figure, and grosses the buy target up without one", () => {
-    const result = { ...candidate(10).result, base: { fairValue: 9, bridge: bridge(13) }, bull: { fairValue: 15 } };
-    expect(intrinsicTriple(result, 0.25)).toEqual({ bear: 8, base: 13, bull: 20 });
+  it("reads the declared intrinsic value, not the bridge's nor a buy price written beside it", () => {
+    const result = { ...candidate(10).result, base: { fairValue: 9, intrinsic: 12, bridge: bridge(13) }, bull: { fairValue: 15 } };
+    expect(intrinsicTriple(result)).toEqual({ bear: 8, base: 12, bull: 15 });
   });
 });
 

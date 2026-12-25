@@ -25,7 +25,7 @@ const GROUNDING = buildGroundingPromptContext(BLOCKS, EXTRACT, 10, "EUR");
 // calls buildGroundingPromptContext([], ...) after re-reading the analysis's dataset.
 const LENS_GROUNDING = { ...GROUNDING, blocks: [] };
 
-const SYSTEM = buildValuationSystemPrompt({ language: "English", currentDate: "July 12, 2026", mosPercent: 20, grounding: GROUNDING });
+const SYSTEM = buildValuationSystemPrompt({ language: "English", currentDate: "July 12, 2026", grounding: GROUNDING });
 // The web update's notes (invented), as the valuation and the report read them from the row.
 const UPDATE_NOTES = "## 1. After the dataset\nH1 2026 revenue 600 (https://example.com/h1, July 1, 2026)";
 const VALUATION_USER = buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: 10, currency: "EUR", currentDate: "July 12, 2026", grounding: GROUNDING, updateNotes: UPDATE_NOTES, facts: null });
@@ -84,7 +84,7 @@ describe("The dataset rules block and the data section", () => {
 
 describe("The dataset reaches the analyst lenses too", () => {
   it("buildAnalystSystemPrompt injects DATASET_RULES_BLOCK between the structural checks and the valuation section", () => {
-    const sys = buildAnalystSystemPrompt({ angle: "skeptic", language: "English", mosPercent: 20, grounding: LENS_GROUNDING });
+    const sys = buildAnalystSystemPrompt({ angle: "skeptic", language: "English", grounding: LENS_GROUNDING });
     const structuralIdx = sys.indexOf("Structural checks");
     const rulesIdx = sys.indexOf("## Financial dataset — how to use it");
     const valuationIdx = sys.indexOf("Your own independent valuation");
@@ -153,7 +153,7 @@ describe("The web update's notes replace the valuation's own web search", () => 
 
 describe("Analyst prompts: three-phase wording, Skeptic framing, basis check, kill price note", () => {
   it("names the two JSON blocks, in Phase 1 and Phase 3 (Phase 2 is the critique alone)", () => {
-    const sys = buildAnalystSystemPrompt({ angle: "optimist", mosPercent: 20, grounding: LENS_GROUNDING });
+    const sys = buildAnalystSystemPrompt({ angle: "optimist", grounding: LENS_GROUNDING });
     expect(sys).toContain("The ONLY JSON you emit is the two valuation blocks above (one in Phase 1, one in Phase 3);");
     expect(sys).not.toContain("The ONLY JSON you emit is the valuation block above;");
   });
@@ -182,7 +182,7 @@ describe("Analyst prompts: three-phase wording, Skeptic framing, basis check, ki
 
 describe("Analyst lenses do not tell the model to re-search the dataset's history", () => {
   it("rescopes the spot-check to the dataset", () => {
-    const sys = buildAnalystSystemPrompt({ angle: "skeptic", language: "English", mosPercent: 20, grounding: LENS_GROUNDING });
+    const sys = buildAnalystSystemPrompt({ angle: "skeptic", language: "English", grounding: LENS_GROUNDING });
     const usr = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R", language: "English", grounding: LENS_GROUNDING });
     expect(sys).toContain("The dataset's historical figures are authoritative");
     expect(sys).not.toContain("against primary sources");

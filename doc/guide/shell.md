@@ -8,7 +8,7 @@ Adaptive landing framing Discover→Decide→Monitor: 3 pipeline cards + "Start 
 
 ## Deep Dive — the `/analyze` page
 
-Single path: ticker search → `GET /api/quote` (price header + reference price) → MoS slider (0–80%, `sfa:mosPercent`) → **financial dataset** (web research or paste, previewed with a source per row) → **Deep Value** panel, disabled until a dataset is confirmed (dataset.md § 5.2 and valutazione.md § 2.2). No Yahoo fundamentals fetch. `analyze-client.tsx` reads `?ticker=` (and `?resume=`, the id of a cut run of that ticker: valutazione.md § 2.2) on mount, then `replaceState` clears the query. **Always position-blind** — no WAC/prevFv from URL or props (valutazione.md § 2.6).
+Single path: ticker search → `GET /api/quote` (price header + reference price; under it a line says the analysis computes the margin of safety, valutazione.md § 1.4) → **financial dataset** (web research or paste, previewed with a source per row) → **Deep Value** panel, disabled until a dataset is confirmed (dataset.md § 5.2 and valutazione.md § 2.2). No Yahoo fundamentals fetch. `analyze-client.tsx` reads `?ticker=` (and `?resume=`, the id of a cut run of that ticker: valutazione.md § 2.2) on mount, then `replaceState` clears the query. **Always position-blind** — no WAC/prevFv from URL or props (valutazione.md § 2.6).
 
 ## NavBar and language
 

@@ -61,7 +61,7 @@ export type SavedAnalysis = {
   // The base report's final JSON block, sanitized by the server when the run ends
   // (JSON.stringify'd ParsedAnalystResult). Null for reports saved before 2026-10 or
   // whose block lacked a full bull/base/bear triple: those parse reportMd instead. It also
-  // carries what the server itself writes (`contract`, `run`): read it with readSavedResult.
+  // carries what the server itself writes (`contract`, `run`, `marginOfSafety`): read it with readSavedResult.
   resultJson?: string | null;
   // The run's metadata. currency/sector come from the model's block (validated and
   // trimmed by the server); aiModel/aiEffort/aiThinking are the settings the SERVER

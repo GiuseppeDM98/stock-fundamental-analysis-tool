@@ -33,7 +33,7 @@ function input(overrides: Partial<TickerSummaryInput>): TickerSummaryInput {
     currency: "USD",
     positions: [],
     positionCurrency: null,
-    watchlistItem: null,
+    onWatchlist: false,
     earnings: null,
     dividendsReceivedEur: null,
     ...overrides,
@@ -131,11 +131,12 @@ describe("buildTickerSummary", () => {
     expect(formatTickerSummaryForPrompt(s)).toContain("price 85.00 GBp (analysis in USD: no verdict)");
   });
 
-  it("should discount the verdict basis (the consensus when there is one) with the watchlist item's MoS", () => {
-    const s = buildTickerSummary(input({ watchlistItem: { mosPercent: 0.25 } }));
+  it("should say the ticker is on the watchlist, with no buy target of its own", () => {
+    const line = formatTickerSummaryForPrompt(buildTickerSummary(input({ onWatchlist: true })));
 
-    expect(s.watchlistBuyTarget).toBe(verdictBasis(newest)!.intrinsicBase * (1 - 0.25));
-    expect(s.watchlistBuyTarget).toBe(67.5);
+    expect(line).toContain(" · on watchlist");
+    expect(line).not.toContain("watchlist target");
+    expect(formatTickerSummaryForPrompt(buildTickerSummary(input({})))).not.toContain("watchlist");
   });
 
   it("should report the holding's P&L as a percentage", () => {
@@ -157,7 +158,7 @@ describe("formatTickerSummaryForPrompt", () => {
       input({
         positions: [{ shares: 10, purchasePrice: 50 }],
         positionCurrency: "USD",
-        watchlistItem: { mosPercent: 0.25 },
+        onWatchlist: true,
         earnings: { nextEarningsDate: "2099-01-15T00:00:00.000Z", confidence: "confirmed", fetchedAt: "2026-03-02T00:00:00.000Z" },
       })
     );
@@ -166,7 +167,7 @@ describe("formatTickerSummaryForPrompt", () => {
 
     expect(line).not.toContain("\n");
     expect(line).toBe(
-      `- TEST [DCF, 2 analyses, saved Mar 1, 2026] intrinsic bear/base/bull 75.00/100.00/125.00 · buy target (−20%) 60.00/80.00/100.00 · consensus base 90.00 (1 lens) · verdict WATCH (consensus) · signal low · price 85.00 USD · next earnings 2099-01-15 (confirmed) · watchlist target 67.50 · held 10 sh @ 50.00 (+70.0%)`
+      `- TEST [DCF, 2 analyses, saved Mar 1, 2026] intrinsic bear/base/bull 75.00/100.00/125.00 · buy target (−20%) 60.00/80.00/100.00 · consensus base 90.00 (1 lens) · verdict WATCH (consensus) · signal low · price 85.00 USD · next earnings 2099-01-15 (confirmed) · on watchlist · held 10 sh @ 50.00 (+70.0%)`
     );
   });
 

@@ -26,7 +26,7 @@
 // "unavailable — currency mismatch".
 import type { GroundedFinancials, FiscalYearFinancials } from "@/types/grounding";
 import type { Scenario, ValuationBridge, AnalystResult } from "@/components/report/types";
-import { grossUpToIntrinsic } from "@/lib/report/valuation";
+import { grossUpToIntrinsic, withoutFloatNoise } from "@/lib/report/valuation";
 import { contractOf, sanitizeDeepValueResult, type ParsedAnalystResult } from "@/lib/report/parse-deep-value-json";
 import type { UpdateFacts } from "@/lib/report/update-facts";
 import { computeMarketImplied, computeMultipleStats, percentileOf, type MarketImplied, type MultipleKey } from "@/lib/grounding/anchors";
@@ -317,9 +317,10 @@ function checkOneScenario(
     arithmeticOk = relDiff(recomputedIntrinsic, bridge.intrinsicPerShare) < ARITHMETIC_TOLERANCE;
   }
 
-  // Check B — does the app's own MoS gross-up of the reported fairValue land back on the
-  // model's declared intrinsic? Independent of Check A: this catches a wrong MoS
-  // application even when the bridge's internal arithmetic (Check A) is fine.
+  // Check B — does the reported fairValue, grossed up by the margin, land on the bridge's own
+  // intrinsic value? Independent of Check A. Since 2026-12-25 the server applies the margin, so
+  // what it catches is a model whose `intrinsicValue` is not its bridge's; on an older analysis,
+  // a margin the model applied wrong.
   const mosOk = relDiff(statedIntrinsic, bridge.intrinsicPerShare) < MOS_TOLERANCE;
 
   // The implied EV/EBITDA, derived from the model's OWN intrinsicPerShare rather than its
@@ -517,7 +518,8 @@ function checkCrossCheck(result: ParsedAnalystResult, baseIntrinsic: number | nu
   if (baseIntrinsic == null) {
     return { code: "cross_check", status: "unavailable", detail: "base scenario unavailable" };
   }
-  const delta = (result.crossCheck.intrinsicPerShare - baseIntrinsic) / (Math.abs(baseIntrinsic) || 1);
+  // Without the noise, as the margin's cross_check_far factor: at exactly 25% the two must agree.
+  const delta = withoutFloatNoise((result.crossCheck.intrinsicPerShare - baseIntrinsic) / (Math.abs(baseIntrinsic) || 1));
   const status: Gate["status"] = Math.abs(delta) <= CROSS_CHECK_DELTA_TOLERANCE ? "pass" : "fail";
   const detail = `${result.method} ${baseIntrinsic.toFixed(2)} · ${result.crossCheck.method} ${result.crossCheck.intrinsicPerShare.toFixed(2)} · delta ${(delta * 100).toFixed(0)}%`;
   return { code: "cross_check", status, detail };

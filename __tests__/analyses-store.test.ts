@@ -201,7 +201,6 @@ describe("startAnalysisRun", () => {
       ticker: "AAA",
       companyName: "Aaa SpA",
       datasetId: "ds1",
-      mosPercent: 25,
       reportLanguage: "English",
       aiModel: "claude-opus-4-8",
       aiEffort: "high",
@@ -212,6 +211,8 @@ describe("startAnalysisRun", () => {
     expect(create.mock.calls[0][0].data).toMatchObject({
       userId: "u1",
       reportMd: "",
+      // The valuation writes the margin with the numbers.
+      mosPercent: 0,
       runStatus: "running",
       runPhase: "update",
       runStartedAt: NOW,
@@ -231,10 +232,10 @@ describe("phase writes", () => {
   });
 
   it("finishValuationPhase writes the numbers and the memo and leaves the row running", async () => {
-    await finishValuationPhase(HANDLE, { result: FULL as never, memo: "x".repeat(5000) });
+    await finishValuationPhase(HANDLE, { result: FULL as never, memo: "x".repeat(5000), mosPercent: 30 });
     const { where, data } = updateMany.mock.calls[0][0];
     expect(where).toEqual({ id: "an1", userId: "u1", runStartedAt: HANDLE.runStartedAt });
-    expect(data).toMatchObject({ fairValueBull: 30, fairValueBase: 20, fairValueBear: 10, currency: "EUR", sector: "Utilities", runPhase: "report1", runStartedAt: null });
+    expect(data).toMatchObject({ mosPercent: 30, fairValueBull: 30, fairValueBase: 20, fairValueBear: 10, currency: "EUR", sector: "Utilities", runPhase: "report1", runStartedAt: null });
     expect(data).not.toHaveProperty("runStatus");
     expect(data.valuationMethod).toHaveLength(40);
     expect(data.valuationMemo).toHaveLength(4000);
@@ -242,7 +243,7 @@ describe("phase writes", () => {
   });
 
   it("finishValuationPhase drops a currency that is not ISO", async () => {
-    await finishValuationPhase(HANDLE, { result: { ...FULL, currency: "EUR (euro)" } as never, memo: "" });
+    await finishValuationPhase(HANDLE, { result: { ...FULL, currency: "EUR (euro)" } as never, memo: "", mosPercent: 25 });
     expect(updateMany.mock.calls[0][0].data.currency).toBeNull();
   });
 

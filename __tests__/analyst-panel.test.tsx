@@ -19,6 +19,7 @@ vi.mock("@/components/report/report-body", () => ({
 import AnalystPanel from "@/components/analyst-panel";
 import { fetchAnalysis } from "@/lib/analyses";
 import { makeExtract, makeMeta, makeFinancialsRow } from "./grounding-test-helpers";
+import { checkValuationBridges } from "@/lib/grounding/postcheck";
 import { sseOk } from "./sse-test-helpers";
 
 const en = translations.en;
@@ -416,5 +417,68 @@ describe("AnalystPanel after a reload reads the FINAL JSON from *ResultJson", ()
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByTestId("critique")).toHaveTextContent("old critique");
     vi.unstubAllGlobals();
+  });
+});
+
+// Invented: an analysis at a 30% margin. The Skeptic is worth 130 blind and 120 after the report.
+describe("AnalystPanel — a lens that declares intrinsic values", () => {
+  const scenario = (intrinsic: number) => ({
+    fairValue: intrinsic * 0.7,
+    intrinsic,
+    bridge: { driver: "Net income", driverValue: intrinsic, driverYear: 2026, multiple: 1, netDebt: 0, minorities: 0, shares: 1, intrinsicPerShare: intrinsic },
+  });
+  const lens = (base: number) => ({ method: "P/E", sector: "U", currency: "EUR", bull: scenario(150), base: scenario(base), bear: scenario(80) });
+  const FINAL = { ...lens(120), revisions: [{ scenario: "base", from: 130, to: 120, reason: "a quokka-sized recall" }] };
+  const renderAt30 = (blind: unknown, final: unknown) =>
+    render(
+      <AnalystPanel
+        analysisId="a1"
+        ticker="IRE.MI"
+        mosPercent={30}
+        initialCritiques={{ skeptic: "critique" }}
+        initialBlind={{ skeptic: JSON.stringify(blind) }}
+        initialFinal={{ skeptic: { bull: 105, base: 84, bear: 56 } }}
+        initialResult={{ skeptic: JSON.stringify(final) }}
+        groundingExtract={null}
+        hasDataset
+        currentPrice={100}
+        currency="EUR"
+        priceSource="live"
+      />
+    );
+
+  it("compares blind and final on the scale of its revisions, not on the buy prices", () => {
+    renderAt30(lens(130), FINAL);
+    expect(screen.getByText("130.00")).toBeInTheDocument();
+    expect(screen.getByText("120.00")).toBeInTheDocument();
+    expect(screen.getByText("-7.7%")).toBeInTheDocument();
+    expect(screen.queryByText("84.00")).not.toBeInTheDocument();
+    expect(screen.getByText(`· ${en.intrinsicBarLabel}`)).toBeInTheDocument();
+  });
+
+  it("passes the gates that gross its buy prices up by the analysis's margin", () => {
+    // Bear worth 80 against a price of 100: on a buy price taken for the intrinsic value the
+    // gross-up would read 114.29 and the gate would fail.
+    renderAt30(lens(130), FINAL);
+    expect(screen.getByText(/✓ Bear breaks current price — bear 80\.00/)).toBeInTheDocument();
+    expect(checkValuationBridges(FINAL as never, 30, 100, "EUR", null)!.scenarios.map((s) => s.mosOk)).toEqual([true, true, true]);
+  });
+
+  it("answers an older commitment on one scale, so the margin never reads as drift", () => {
+    // Saved with buy prices alone: 91 at 30% is the same 130.
+    const older = { ...lens(130), bull: { fairValue: 105 }, base: { fairValue: 91 }, bear: { fairValue: 56 } };
+    renderAt30(older, FINAL);
+    expect(screen.getByText("130.00")).toBeInTheDocument();
+    expect(screen.getByText("-7.7%")).toBeInTheDocument();
+    expect(screen.queryByText("91.00")).not.toBeInTheDocument();
+  });
+
+  it("keeps a lens saved before on its buy prices, blind and final", () => {
+    const old = (base: number) => ({ method: "P/E", sector: "U", currency: "EUR", bull: { fairValue: 105 }, base: { fairValue: base }, bear: { fairValue: 56 } });
+    renderAt30(old(91), old(84));
+    expect(screen.getByText("91.00")).toBeInTheDocument();
+    expect(screen.getByText("84.00")).toBeInTheDocument();
+    expect(screen.getByText("-7.7%")).toBeInTheDocument();
+    expect(screen.getByText(`· ${en.buyTargetBarLabel}`)).toBeInTheDocument();
   });
 });

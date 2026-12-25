@@ -174,7 +174,6 @@ export type Translations = {
   loadingAnalysis: string;
   errorUnableAnalysis: string;
   chartScenarioTitle: string;
-  chartScenarioNote: string;
   errorUnableQuote: string;
   errorUnableFundamentals: string;
   errorUnableValuation: string;
@@ -232,7 +231,7 @@ export type Translations = {
   customSource: string;
   recalculate: string;
   runningState: string;
-  marginOfSafety: string;
+  marginComputedHint: string;
   analystEstimatesLabel: string;
   analystsUnit: string;
   revGrowth5yr: string;
@@ -260,7 +259,6 @@ export type Translations = {
   scenarioBear: string;
   currentPriceLabel: string;
   fairValueLabel: string;
-  fairValueMosLabel: string;
   upsideLabel: string;
 
   // ─── Deep value recap table ─────────────────────────────────────────────────
@@ -311,7 +309,6 @@ export type Translations = {
   watchlistEmpty: string;
   watchlistEmptyHint: string;
   watchlistAddTicker: string;
-  watchlistMosPercent: string;
   watchlistNotes: string;
   watchlistLastRun: string;
   watchlistNotifEmail: string;
@@ -901,7 +898,6 @@ const en: Translations = {
   loadingAnalysis: "Loading market and valuation data...",
   errorUnableAnalysis: "Unable to complete analysis",
   chartScenarioTitle: "Scenario fair value vs current price",
-  chartScenarioNote: "Scenario note: each fair value includes the global margin of safety slider.",
   errorUnableQuote: "Unable to load quote.",
   errorUnableFundamentals: "Unable to load fundamentals.",
   errorUnableValuation: "Unable to run valuation.",
@@ -956,7 +952,7 @@ const en: Translations = {
   customSource: "Custom",
   recalculate: "Recalculate",
   runningState: "Running...",
-  marginOfSafety: "Margin of safety:",
+  marginComputedHint: "The margin of safety is computed by the analysis: from the width of its scenarios, its cross-check, the spread of its valuations, the company's size and how cyclical and predictable the business is.",
   analystEstimatesLabel: "Analyst estimates",
   analystsUnit: "analysts",
   revGrowth5yr: "Rev. growth 5yr:",
@@ -984,7 +980,6 @@ const en: Translations = {
   scenarioBear: "bear scenario",
   currentPriceLabel: "Current price:",
   fairValueLabel: "Fair value:",
-  fairValueMosLabel: "Fair value (MoS):",
   upsideLabel: "Upside vs price:",
 
   // Deep value recap table
@@ -1035,7 +1030,6 @@ const en: Translations = {
   watchlistEmpty: "No tickers in watchlist.",
   watchlistEmptyHint: "Add your first ticker to start automatic monitoring.",
   watchlistAddTicker: "+ Add ticker",
-  watchlistMosPercent: "Margin of safety",
   watchlistNotes: "Notes",
   watchlistLastRun: "Last update",
   watchlistNotifEmail: "Notification email",
@@ -1326,7 +1320,7 @@ const en: Translations = {
   deepValueNeedsDataset: "Prepare or research a dataset first",
   analystNeedsDataset: "Re-run the analysis with a dataset to use the lenses",
   groundingCardArithmeticLabel: "Bridge arithmetic",
-  groundingCardMosLabel: "MoS applied",
+  groundingCardMosLabel: "Intrinsic value matches its bridge",
   groundingCardNoBridge: "The model did not declare a valuation bridge for this scenario.",
   groundingCardBaseMultipleLabel: "Your base multiple",
   groundingCardGapLabel: "gap",
@@ -1623,7 +1617,6 @@ const it: Translations = {
   loadingAnalysis: "Caricamento dati di mercato e valutazione...",
   errorUnableAnalysis: "Impossibile completare l'analisi",
   chartScenarioTitle: "Scenario fair value vs prezzo corrente",
-  chartScenarioNote: "Nota: ogni fair value include il margine di sicurezza globale.",
   errorUnableQuote: "Impossibile caricare il prezzo.",
   errorUnableFundamentals: "Impossibile caricare i fondamentali.",
   errorUnableValuation: "Impossibile eseguire la valutazione.",
@@ -1678,7 +1671,7 @@ const it: Translations = {
   customSource: "Personalizzato",
   recalculate: "Ricalcola",
   runningState: "Calcolo...",
-  marginOfSafety: "Margine di sicurezza:",
+  marginComputedHint: "Il margine di sicurezza lo calcola l'analisi: dall'ampiezza degli scenari, dal metodo di controllo, dalla dispersione delle valutazioni, dalla dimensione della società e da quanto il business è ciclico e prevedibile.",
   analystEstimatesLabel: "Stime analisti",
   analystsUnit: "analisti",
   revGrowth5yr: "Crescita ricavi 5a:",
@@ -1706,7 +1699,6 @@ const it: Translations = {
   scenarioBear: "scenario bear",
   currentPriceLabel: "Prezzo corrente:",
   fairValueLabel: "Fair value:",
-  fairValueMosLabel: "Fair value (MoS):",
   upsideLabel: "Upside vs prezzo:",
 
   // Deep value recap table
@@ -1757,7 +1749,6 @@ const it: Translations = {
   watchlistEmpty: "Nessun titolo in watchlist.",
   watchlistEmptyHint: "Aggiungi il primo ticker per iniziare il monitoraggio automatico.",
   watchlistAddTicker: "+ Aggiungi ticker",
-  watchlistMosPercent: "Margine di sicurezza",
   watchlistNotes: "Note",
   watchlistLastRun: "Ultimo aggiornamento",
   watchlistNotifEmail: "Email notifiche",
@@ -2049,7 +2040,7 @@ const it: Translations = {
   deepValueNeedsDataset: "Prepara o cerca prima un dataset",
   analystNeedsDataset: "Rilancia l'analisi con un dataset per usare le lenti",
   groundingCardArithmeticLabel: "Aritmetica del ponte",
-  groundingCardMosLabel: "MoS applicata",
+  groundingCardMosLabel: "Valore intrinseco coerente col ponte",
   groundingCardNoBridge: "Il modello non ha dichiarato un ponte di valutazione per questo scenario.",
   groundingCardBaseMultipleLabel: "Il tuo multiplo base",
   groundingCardGapLabel: "gap",

@@ -1,12 +1,12 @@
 // The deterministic summary of one ticker: which saved analysis speaks for it, what the
-// price says against it, how the estimate moved, what the user holds and watches. One
+// price says against it, how the estimate moved, what the user holds and whether they watch it. One
 // computation for every surface that sums a ticker up (the Advisor's prompt, the hub's
 // recent strip), so they cannot disagree on the verdict the lists already show: the verdict,
 // its base, the distance and the signal are readLatestValuation's (lib/report/valuation-read.ts),
 // only gathered with the rest. Pure — no I/O, shared by client and server.
 //
 // Scales: `intrinsic`, `consensus` and `analysts` are fair values (grossed up with the
-// analysis's own MoS); `basis.buyTargetBase` and `watchlistBuyTarget` are buy targets.
+// analysis's own MoS); `basis.buyTargetBase` is a buy target.
 // `distanceToBuyTargetPct` and `holding.pnlPct` are PERCENTAGES (10.2 = +10.2%), like the
 // figures the lists print, not fractions.
 import type { SavedAnalysis, AnalystAngle } from "@/types/analysis";
@@ -16,7 +16,7 @@ import { sameCurrency } from "@/lib/grounding/currency";
 import { isAnalysisStalePreEarnings, isFutureEarnings } from "@/lib/earnings";
 import { consensusTriple, presentAnalysts } from "@/lib/report/consensus";
 import { computeEvolutionChain, type Evolution } from "@/lib/report/evolution";
-import { watchlistBuyTarget, type VerdictBasis } from "@/lib/report/latest-analysis";
+import type { VerdictBasis } from "@/lib/report/latest-analysis";
 import { isDone } from "@/lib/report/run-status";
 import type { SignalStrength } from "@/lib/report/signal";
 import { grossUpTriple, type Triple } from "@/lib/report/valuation";
@@ -34,8 +34,8 @@ export type TickerSummaryInput = {
   positions: OpenLot[];
   /** The lots' currency, null when they mix currencies (then no P&L). */
   positionCurrency: string | null;
-  /** The watchlist item's MoS, a FRACTION (0.25), unlike Analysis.mosPercent. */
-  watchlistItem: { mosPercent: number } | null;
+  /** The user has the ticker on the watchlist. */
+  onWatchlist: boolean;
   earnings: { nextEarningsDate: string | null; confidence: EarningsConfidence; fetchedAt: string } | null;
   dividendsReceivedEur: number | null;
 };
@@ -63,7 +63,7 @@ export type TickerSummary = {
   /** One step per adjacent pair of finished saves, newest step first. */
   evolution: Evolution[];
   holding: { totalShares: number; weightedAvgCost: number; pnlPct: number | null } | null;
-  watchlistBuyTarget: number | null;
+  onWatchlist: boolean;
   earnings: TickerSummaryInput["earnings"];
   dividendsReceivedEur: number | null;
   /** The latest analysis likely predates the last earnings release. */
@@ -116,7 +116,7 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
     signal: read?.signal ?? null,
     evolution: computeEvolutionChain(analyses),
     holding,
-    watchlistBuyTarget: latest && input.watchlistItem ? watchlistBuyTarget(latest, input.watchlistItem.mosPercent) : null,
+    onWatchlist: input.onWatchlist,
     earnings: input.earnings,
     dividendsReceivedEur: input.dividendsReceivedEur,
     staleForEarnings: latest != null && isAnalysisStalePreEarnings(latest.createdAt, input.earnings?.nextEarningsDate ?? null),
@@ -137,7 +137,7 @@ function holdingPart(holding: TickerSummary["holding"]): string | null {
  * One line per ticker for the Advisor's system prompt. Every figure is computed in code
  * from saved analyses and the live quote: the model reads a verdict, it does not derive
  * one. Parts with nothing to say are left out (no price: no verdict, signal or P&L; a past
- * or missing earnings date; no watchlist item), and a ticker with no valued analysis reads
+ * or missing earnings date; a ticker not on the watchlist), and a ticker with no valued analysis reads
  * "no valuation" — it still has a line when the user holds it.
  */
 export function formatTickerSummaryForPrompt(s: TickerSummary): string {
@@ -175,7 +175,7 @@ export function formatTickerSummaryForPrompt(s: TickerSummary): string {
   if (s.earnings?.nextEarningsDate && isFutureEarnings(s.earnings.nextEarningsDate)) {
     parts.push(`next earnings ${s.earnings.nextEarningsDate.slice(0, 10)} (${s.earnings.confidence})`);
   }
-  if (s.watchlistBuyTarget != null) parts.push(`watchlist target ${n2(s.watchlistBuyTarget)}`);
+  if (s.onWatchlist) parts.push("on watchlist");
   const held = holdingPart(s.holding);
   if (held) parts.push(held);
 

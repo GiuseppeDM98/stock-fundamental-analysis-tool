@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SavedAnalysis } from "@/types/analysis";
 
 const fetchAnalysesMock = vi.fn();
@@ -19,17 +19,17 @@ vi.mock("@/components/report/valuation-ruler", () => ({
 
 import WatchlistClient from "@/components/watchlist-client";
 
-// Round, invented figures: MoS 0, base 100, item MoS 20% → buy target 80.
+// Round, invented figures: base 100 bought at 80, after the analysis's 20%.
 const ANALYSIS = {
   id: "an1",
   ticker: "ORNT",
   companyName: "Orient Co",
   reportMd: "",
-  mosPercent: 0,
+  mosPercent: 20,
   priceAtAnalysis: 90,
-  fairValueBull: 130,
-  fairValueBase: 100,
-  fairValueBear: 70,
+  fairValueBull: 104,
+  fairValueBase: 80,
+  fairValueBear: 56,
   valuationMethod: "DCF",
   currency: "GBP",
   createdAt: "2026-10-01T00:00:00.000Z",
@@ -43,7 +43,7 @@ function stubFetch(quote: { regularMarketPrice: number; currency: string }) {
       json: async () =>
         url === "/api/watchlist"
           ? {
-              items: [{ id: "w1", ticker: "ORNT", companyName: "Orient Co", mosPercent: 0.2, notes: null, addedAt: "2026-10-01T00:00:00.000Z" }],
+              items: [{ id: "w1", ticker: "ORNT", companyName: "Orient Co", mosPercent: 0.1, notes: null, addedAt: "2026-10-01T00:00:00.000Z" }],
               settings: { watchlistEmail: null, watchlistEnabled: true },
             }
           : quote,
@@ -79,13 +79,46 @@ describe("WatchlistClient — the verdict weighs only a quote in the analysis's 
     expect(screen.queryByText(/No verdict/)).not.toBeInTheDocument();
   });
 
-  it("the verdict is read on the item's margin, not on the analysis's own", async () => {
-    // Item margin 20% on a base of 100: buy at 80, so 88 is a watch, 10% above. On the
-    // analysis's own margin (none) the buy target would be 100, and 88 a buy.
+  it("the verdict and the badge read the analysis's margin, never one left on the watchlist row", async () => {
+    // Bought at 80, so 88 is a watch, 10% above. On the 10% an old row may still carry the
+    // buy target would be 90, and 88 a buy.
     stubFetch({ regularMarketPrice: 88, currency: "GBP" });
     render(<WatchlistClient />);
 
     expect(await screen.findByText("WATCH +10%")).toBeInTheDocument();
+    expect(screen.getByText("MoS −20%")).toBeInTheDocument();
+    expect(screen.queryByText("MoS −10%")).not.toBeInTheDocument();
+  });
+
+  it("a ticker never analysed shows no margin", async () => {
+    fetchAnalysesMock.mockResolvedValue([]);
+    stubFetch({ regularMarketPrice: 88, currency: "GBP" });
+    render(<WatchlistClient />);
+
+    expect(await screen.findByText("Not yet analyzed")).toBeInTheDocument();
+    expect(screen.queryByText(/MoS/)).not.toBeInTheDocument();
+  });
+
+  it("adds and edits a row without a margin: no field for it, and none in the request", async () => {
+    stubFetch({ regularMarketPrice: 88, currency: "GBP" });
+    const { container } = render(<WatchlistClient />);
+    await screen.findByText("WATCH +10%");
+    const bodyOf = (method: string) => {
+      const call = vi.mocked(fetch).mock.calls.find(([, init]) => init?.method === method);
+      return call && JSON.parse(call[1]!.body as string);
+    };
+
+    fireEvent.change(screen.getByPlaceholderText("AAPL"), { target: { value: "QKKA" } });
+    fireEvent.change(screen.getByPlaceholderText("Apple Inc."), { target: { value: "Quokka Co" } });
+    fireEvent.submit(container.querySelector("form")!);
+    await waitFor(() => expect(bodyOf("POST")).toEqual({ ticker: "QKKA", companyName: "Quokka Co" }));
+
+    fireEvent.click(screen.getByLabelText("Expand"));
+    fireEvent.click(screen.getByText("Edit"));
+    expect(container.querySelector('input[type="range"]')).toBeNull();
+    fireEvent.change(screen.getAllByPlaceholderText("Notes").at(-1)!, { target: { value: "nota" } });
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(bodyOf("PATCH")).toEqual({ notes: "nota" }));
   });
 
   it("a base case worth nothing keeps its verdict, without a distance", async () => {
