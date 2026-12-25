@@ -279,7 +279,7 @@ Gli avvisi si compongono in tre punti, e `warningsForProfile` si applica in ognu
 | `buildGroundingPromptContext` (`lib/grounding/prompt-format.ts:410`, i prompt), che guadagna in coda il parametro `profile: ValuationProfile = "operating"` | `app/api/ai/deep-value/route.ts` passa `readSavedResult(claimed.resultJson)?.run?.profile ?? datasetProfile(stored.dataset)`; `verify/route.ts` passa il `run.profile` dell'analisi, altrimenti `operating` |
 | `computeCardData` (`components/report/valuation-checks-card.tsx:116`, la pagina dell'analisi) | `result.run?.profile ?? "operating"`, lo stesso che passa a `checkValuationBridges` |
 
-- `GateCode` + `"justified_ptbv"`, in coda prima di `kill_price`: i codici diventano 25. `buildGates` lo aggiunge **solo** quando il profilo è `financial`: su un altro profilo non si calcola e non entra in nessun conto. In `lib/grounding/declared-levers.ts`:
+- `GATE_CODES` (`lib/grounding/gate-codes.ts`, T-167) + `"justified_ptbv"`, in `buildGates` in coda prima di `kill_price`: i codici diventano 25. `buildGates` lo aggiunge **solo** quando il profilo è `financial`: su un altro profilo non si calcola e non entra in nessun conto. In `lib/grounding/declared-levers.ts`:
 
 ```ts
 const DRIVER_TOLERANCE = 0.03;

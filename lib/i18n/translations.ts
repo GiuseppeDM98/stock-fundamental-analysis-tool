@@ -205,6 +205,7 @@ export type Translations = {
   runPhaseReport1: string;
   runPhaseReport2: string;
   runPhaseTypical: string;
+  valuationSampleProgress: string;
   runRetryFrom: string;
   runRetryRestart: string;
   runRunningPhase: string;
@@ -638,6 +639,9 @@ export type Translations = {
   valuationChecksPriceLive: string;
   valuationChecksPriceAtAnalysis: string;
   valuationChecksNoDataset: string;
+  runSamplesLine: string;
+  runSamplesOneMethod: string;
+  runSamplesMethodCount: string;
   valuationChecksNoPrice: string;
   analystFinalCardTitle: string;
   groundingCrossCheckBridgeLabel: string;
@@ -922,9 +926,10 @@ const en: Translations = {
   deepValueReloadForNumbers: "The report is saved. Reload the page to see its numbers.",
   runPhaseUpdate: "Web update",
   runPhaseValuation: "Valuation",
-  runPhaseReport1: "Report, sections 1–5",
-  runPhaseReport2: "Report, sections 6–10",
+  runPhaseReport1: "Report, sections 1–4",
+  runPhaseReport2: "Report, sections 5–10",
   runPhaseTypical: "usually ~{minutes} min",
+  valuationSampleProgress: "valuation {done} of {total}",
   runRetryFrom: "Retry from: {phase}",
   runRetryRestart: "Retry from the start, with a new quote",
   runRunningPhase: "Running: {phase}",
@@ -1358,6 +1363,9 @@ const en: Translations = {
   valuationChecksPriceLive: "checks against the live price",
   valuationChecksPriceAtAnalysis: "checks against the price at analysis (live quote unavailable)",
   valuationChecksNoDataset: "No dataset: basis, market-implied and net-debt gates unavailable",
+  runSamplesLine: "{count} valuations, {methods} · base intrinsic value {low} to {high} {currency} (spread {pct}) · the median is the one shown above",
+  runSamplesOneMethod: "all by {method}",
+  runSamplesMethodCount: "{n} by {method}",
   valuationChecksNoPrice: "Deterministic checks need a price: no live quote and no price saved with this analysis.",
   analystFinalCardTitle: "Final valuation checks",
   groundingCrossCheckBridgeLabel: "Cross-check bridge",
@@ -1640,9 +1648,10 @@ const it: Translations = {
   deepValueReloadForNumbers: "Il report è salvato. Ricarica la pagina per vederne i numeri.",
   runPhaseUpdate: "Aggiornamento dal web",
   runPhaseValuation: "Valutazione",
-  runPhaseReport1: "Report, sezioni 1-5",
-  runPhaseReport2: "Report, sezioni 6-10",
+  runPhaseReport1: "Report, sezioni 1-4",
+  runPhaseReport2: "Report, sezioni 5-10",
   runPhaseTypical: "di solito ~{minutes} min",
+  valuationSampleProgress: "valutazione {done} di {total}",
   runRetryFrom: "Riprova da: {phase}",
   runRetryRestart: "Riprova da capo, con una quotazione nuova",
   runRunningPhase: "In corso: {phase}",
@@ -2077,6 +2086,9 @@ const it: Translations = {
   valuationChecksPriceLive: "verifiche sul prezzo live",
   valuationChecksPriceAtAnalysis: "verifiche sul prezzo all'epoca dell'analisi (quotazione live non disponibile)",
   valuationChecksNoDataset: "Nessun dataset: i gate su base contabile, multiplo implicito e debito netto non sono verificabili",
+  runSamplesLine: "{count} valutazioni, {methods} · valore intrinseco base da {low} a {high} {currency} (scarto {pct}) · qui sopra c'è la mediana",
+  runSamplesOneMethod: "tutte con {method}",
+  runSamplesMethodCount: "{n} con {method}",
   valuationChecksNoPrice: "Le verifiche deterministiche richiedono un prezzo: nessuna quotazione live e nessun prezzo salvato con questa analisi.",
   analystFinalCardTitle: "Verifiche sulla valutazione finale",
   groundingCrossCheckBridgeLabel: "Ponte del cross-check",

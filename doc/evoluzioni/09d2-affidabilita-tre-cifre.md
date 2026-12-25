@@ -1,7 +1,7 @@
 # 09d2 — L'affidabilità accanto al verdetto, la card del margine, tre cifre significative
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.9, proposta 4) come seconda metà della 09d, divisa in 09d1 e 09d2 alla lettura adversariale (D-189); riletta in modo adversariale il 2026-11-29: 31 rilievi sulla 09d intera, 13 decisioni (D-189, D-190, D-191, D-192, D-195, D-196, D-204, T-118, T-129…T-133).
-> **Branch**: `feature/verdict-reliability` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, i sei motivi di `ReliabilityReason`, il badge del verdetto sulla pagina), 09b unita il 2026-12-24 (i gate di conto, `SEVERE_FAIL_GATES`), 09c (`run.samples`, `run.failedGates`, `samplesSpread`, la riga `runSamplesLine`), 09d1 (`marginOfSafety`, `mosSource`, `intrinsic` nel JSON salvato). **La leggono**: 09e (le lenti nell'affidabilità, il digest), 09f e 09g (un gate in più in `ARITHMETIC_GATES` ciascuna), 07b (l'affidabilità sulla pagina del titolo). **Dalla 09a (D-214, 2026-12-24)**: accanto al badge della pagina dell'analisi va scritto il prezzo d'acquisto su cui la distanza è misurata (quello del consenso quando una lente ha girato): oggi si legge «15.2% above buy target (consensus)» accanto a una base del report che non è quella.
+> **Branch**: `feature/verdict-reliability` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, i sei motivi di `ReliabilityReason`, il badge del verdetto sulla pagina), 09b unita il 2026-12-24 (i gate di conto, `SEVERE_FAIL_GATES`), 09c unita il 2026-12-25 (`run.samples`, `run.failedGates`, `samplesSpread`, la riga `runSamplesLine`), 09d1 (`marginOfSafety`, `mosSource`, `intrinsic` nel JSON salvato). **La leggono**: 09e (le lenti nell'affidabilità, il digest), 09f e 09g (un gate in più in `ARITHMETIC_GATES` ciascuna), 07b (l'affidabilità sulla pagina del titolo). **Dalla 09a (D-214, 2026-12-24)**: accanto al badge della pagina dell'analisi va scritto il prezzo d'acquisto su cui la distanza è misurata (quello del consenso quando una lente ha girato): oggi si legge «15.2% above buy target (consensus)» accanto a una base del report che non è quella.
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-186, D-187, D-189, D-190, D-191, D-192, D-195, D-196, D-204; scelte T-92, T-101, T-118, T-129…T-133; contratto C-31 (e C-12, C-28, che qui cambiano); regole § 7: 1, 9, 13, 17.
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `revisione3.json`)
@@ -94,7 +94,7 @@ export function computeReliability(input: ReliabilityInput): Reliability {
   if (samples.length >= 2) {
     const spread = samplesSpread(samples);
     if (spread != null && spread > SPREAD_HIGH) reasons.push("samples_spread");
-    if (new Set(samples.map((s) => s.method)).size > 1) reasons.push("methods_differ");
+    if (new Set(samples.map((s) => s.method).filter(Boolean)).size > 1) reasons.push("methods_differ");
   }
   if (crossCheckIntrinsic != null && baseIntrinsic > 0 && Math.abs(crossCheckIntrinsic - baseIntrinsic) / baseIntrinsic > CROSS_CHECK_FAR) {
     reasons.push("cross_check_far");
@@ -149,7 +149,7 @@ Il raggruppamento delle migliaia è quello di default di `Intl` per la lingua: `
 
 1. **Il margine.** Con `read.mosSource === "analysis"`: il titolo `mosCardTitle` e l'elenco dei fattori di `read.marginOfSafety.factors` che hanno punti, ognuno con la sua etichetta e i punti: «partenza 15 · scenari larghi (98 % del base) +10 · capitalizzazione sotto 300 milioni +5». Sotto, quando `result.judgments` c'è, `judgmentsLine` e la nota. Con `"user"`: `mosCardTitle` seguito da « — » e `mosCardUserChosen`, senza fattori.
 2. **L'affidabilità.** Con `read.reliability`: `reliabilityLabel` e sotto i motivi, uno per riga; con zero motivi `reliabilityNoReasons`. Con `null` il blocco manca.
-3. **I campioni.** Con `result.run` di almeno due campioni: la riga `runSamplesLine` della 09c, che si sposta qui da `valuation-checks-card.tsx` (funzione e test compresi) e scrive `low` e `high` con `formatEstimate`. Sulla card dei controlli la riga sparisce.
+3. **I campioni.** Con `result.run` di almeno due campioni: la riga `runSamplesLine` della 09c, che si sposta qui da `valuation-checks-card.tsx` (funzione e test compresi) e scrive `low` e `high` con `formatEstimate`, seguiti dalla valuta della valutazione (`result.currency`). Il testo è già quello giusto dal 2026-12-25 (D-218: «tutte con EV/EBITDA», mai «×5», la valuta, la mediana detta, la riga prima del prezzo di mercato); restano due punti da correggere qui: l'intervallo è sull'intrinseco mentre si decide sul prezzo d'acquisto, e «qui sopra». «Qui sopra» vale finché la card sta sotto la tabella dei valori e nessun'altra cifra sta fra le due: qui la riga avrà sopra il margine e l'affidabilità, quindi si propone «the median is the one in the table» / «in tabella c'è la mediana». È un testo dell'owner (D-218): glielo si conferma nella pagina del collaudo, e con lui cambiano i test della 09c e `e2e/pages.spec.ts`. Sulla card dei controlli la riga sparisce.
 
 La card sta subito sopra `ValuationChecksCard`, in `components/analysis-detail-body.tsx` e in `components/deep-value-panel.tsx`. Su phone le righe vanno a capo; nella stampa resta.
 
@@ -157,6 +157,9 @@ La card sta subito sopra `ValuationChecksCard`, in `components/analysis-detail-b
 
 | Chiave | EN | IT |
 |---|---|---|
+| `runSamplesLine` (già in codice, 09c; la fine cambia, punto 3) | `{count} valuations, {methods} · base intrinsic value {low} to {high} {currency} (spread {pct}) · the median is the one shown above` | `{count} valutazioni, {methods} · valore intrinseco base da {low} a {high} {currency} (scarto {pct}) · qui sopra c'è la mediana` |
+| `runSamplesOneMethod` (già in codice, 09c) | `all by {method}` | `tutte con {method}` |
+| `runSamplesMethodCount` (già in codice, 09c: un metodo ogni voce, separate da virgola) | `{n} by {method}` | `{n} con {method}` |
 | `mosCardTitle` | `Margin of safety {percent}%` | `Margine di sicurezza {percent} %` |
 | `mosCardUserChosen` | `chosen by the user` | `scelto dall'utente` |
 | `mosFactorBase` | `starting point` | `partenza` |
@@ -239,7 +242,7 @@ Cifre inventate e tonde.
 | Riepilogo | `ticker-summary.test.ts`: la riga porta `reliability low (samples spread, cross-check far)`, `reliability high` senza parentesi, niente quando è `null`; nessun `signal`; le stime a tre cifre, il prezzo a due decimali | — |
 | Advisor | `advisor-prompts.test.ts`: il prompt contiene «Never recommend buying or adding on a verdict whose reliability is low» e non contiene «signal low» | — |
 | Digest | nuovo `__tests__/email-digest-reliability.test.ts`: « · affidabilità bassa» accanto alla distanza; assente con `null`; le stime in «12,3 EUR», il prezzo corrente col suo formato. `email-digest-currency.test.ts` tiene i suoi casi e aggiorna le sole stringhe delle stime | — |
-| Componenti | `margin-reliability-card.test.tsx`: fattori coi punti e solo quelli con punti; analisi vecchia → «scelto dall'utente» e nessun blocco dell'affidabilità; zero motivi → «nessun segnale d'allarme»; la riga dei campioni con `formatEstimate` | — |
+| Componenti | `margin-reliability-card.test.tsx`: fattori coi punti e solo quelli con punti; analisi vecchia → «scelto dall'utente» e nessun blocco dell'affidabilità; zero motivi → «nessun segnale d'allarme»; la riga dei campioni con `formatEstimate`, «tutte con EV/EBITDA» con un metodo solo e «3 con P/B, 2 con P/E» coi metodi misti (mai «×3»), test che la 09c ha già e che si spostano con la funzione | — |
 | Componenti | `ReliabilityBadge` assente con `null`; presente accanto al verdetto su `/analyses`, watchlist, hub, portafoglio; assente senza verdetto; nessun testo «weak signal» / «segnale debole» | — |
 | Componenti | `deep-value-panel.test.tsx`: a run finita il pannello mostra il badge del verdetto con «Prezzo all'analisi», il badge dell'affidabilità e la card del margine; senza riga rileggibile nessuno dei tre | — |
 | Componenti | card dello scenario base: «(17,5–20,5)» accanto a `FV` in italiano; assente con un campione; il prezzo corrente «20.00» | intervallo sulla card bull |

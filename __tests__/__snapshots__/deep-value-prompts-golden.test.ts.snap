@@ -1469,7 +1469,7 @@ You have no tools. Facts come from the dataset, from WEB UPDATE (cite its source
 Where a section below asks you to compute or value something (the cross-check, what must be true for the current price, the sensitivity, the dividend path), take the figure from FIXED VALUATION and the reasoning from RATIONALE; a reference to a step or a rigor check names a rule the valuation already applied.
 
 ## Two answers
-You write sections 1–5 in your first answer and sections 6–10 in your second. Start each answer with the exact line:
+You write sections 1–4 in your first answer and sections 5–10 in your second. Start each answer with the exact line:
 <!--report-->
 Anything before it is discarded. Then write that answer's sections straight through, each under its numbered heading (## 1. … ## 10.), and nothing else: no JSON block.
 
@@ -1727,7 +1727,7 @@ Market-implied: the current price implies 5.52x EV/EBITDA on the income-statemen
 What must be true for the current price to be right: at the same-basis historical median multiple, the implied EBITDA is 204 (-18% vs. the latest reported EBITDA). Your task is to judge whether that implied level is plausible, not to assume the market is wrong.
 --- END DETERMINISTIC ANCHORS ---
 
-Write sections 1 to 5 now, in Italiano."
+Write sections 1 to 4 now, in Italiano."
 `;
 
-exports[`Deep Value prompts on a dataset — golden > (8) report: system prompt, first message and continuation 3`] = `"Continue with sections 6 to 10, in Italiano, then the disclaimer. Do not repeat or revise sections 1–5."`;
+exports[`Deep Value prompts on a dataset — golden > (8) report: system prompt, first message and continuation 3`] = `"Continue with sections 5 to 10, in Italiano, then the disclaimer. Do not repeat or revise sections 1–4."`;

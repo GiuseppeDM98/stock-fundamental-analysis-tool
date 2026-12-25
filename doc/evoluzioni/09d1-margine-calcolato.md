@@ -1,7 +1,7 @@
 # 09d1 — Il margine di sicurezza calcolato dal codice: conto, prompt, server, lettura
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.5, proposta 4) come prima metà della 09d, divisa in 09d1 e 09d2 alla lettura adversariale (D-189); riletta in modo adversariale il 2026-11-29: 31 rilievi sulla 09d intera, 12 decisioni (D-189, D-192, T-118, T-120…T-128).
-> **Branch**: `feature/computed-margin` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, `grossUpTriple`), 09b unita il 2026-12-24 (`readSavedResult`, `contract`, i gate di conto, `scripts/comparison-run.ts`), 09c (i campioni, `run`, `pickMedianSample`, `samplesSpread`). **La leggono**: 09d2 (la card del margine, l'affidabilità), 09e (le lenti sulla scala intrinseca), 09f, 07b.
+> **Branch**: `feature/computed-margin` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, `grossUpTriple`), 09b unita il 2026-12-24 (`readSavedResult`, `contract`, i gate di conto, `scripts/comparison-run.ts`), 09c unita il 2026-12-25 (i campioni, `run`, `pickMedianSample`, `samplesSpread`). **La leggono**: 09d2 (la card del margine, l'affidabilità), 09e (le lenti sulla scala intrinseca), 09f, 07b.
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-177, D-178, D-185, D-189, D-192; scelte T-89, T-90, T-91, T-93, T-101, T-118, T-120, T-121, T-122, T-123…T-128; contratto C-31 (e C-12, C-26, C-28, C-30, che qui cambiano); regole § 7: 1, 8, 9 (position-blind), 13 (valute), 16, 17.
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `revisione.json`, `revisione2.json`)
@@ -232,18 +232,18 @@ Nessun parametro `mosPercent` resta nelle firme dei builder della valutazione e 
 
 ### 4.4 La fase `valuation` (`lib/ai/deep-value-phases.ts`)
 
-Sui passi della 09c § 4.2:
+Su `runValuationPhase`, `runOneSample` e `largestCurrencyGroup` (`lib/ai/deep-value-phases.ts`, in codice dalla 09c):
 
 - **Campione valido** (in `runOneSample`): alle condizioni della 09c si aggiunge `hasDeclaredIntrinsic(result)`. Un campione che scrive il solo `fairValue` (il contratto vecchio) è perso con motivo `no_valuation`.
-- **Passo 7**: `pickMedianSample(group, minValid)`. In `lib/report/valuation-samples.ts`, `intrinsicTriple(result: AnalystResult): Triple` legge `s.intrinsic ?? s.fairValue` di ogni scenario (nella fase i due coincidono) e `pickMedianSample` perde `mosFraction` (T-122). `claimed.mosPercent` non si legge più in nessun punto della fase `valuation`.
-- **Passo 8**, riscritto. Sul campione scelto, nell'ordine:
+- **La scelta**: `pickMedianSample(group, minValid)`. In `lib/report/valuation-samples.ts`, `intrinsicTriple(result: AnalystResult): Triple` legge `s.intrinsic ?? s.fairValue` di ogni scenario (nella fase i due coincidono) e `pickMedianSample` perde `mosFraction` (T-122). `claimed.mosPercent` non si legge più in nessun punto della fase `valuation`.
+- **Ciò che il server timbra** (oggi `contract` e `run`), riscritto. Sul campione scelto, nell'ordine:
   1. `judgments = majorityJudgments(group.map((c) => c.result.judgments), note)`, dove `group` sono i campioni validi del gruppo di valuta e `note` è la nota del campione scelto se ha dichiarato i giudizi, altrimenti quella del campione di indice più basso che li ha dichiarati. `null` se nessuno li ha dichiarati.
   2. `marketCap` (T-126): `null` se `!sameCurrency(ctx.currency, chosen.result.currency)`, o se mancano `chosen.result.base.bridge` o `chosen.result.units`; altrimenti `ctx.currentPrice × base.bridge.shares × UNIT_SCALE[units]`, e `null` se il prodotto non è un numero finito e positivo.
   3. `marginOfSafety = computeMarginOfSafety({ intrinsic: intrinsicTriple(chosen.result), crossCheckIntrinsic: chosen.result.crossCheck?.intrinsicPerShare ?? null, samples, marketCap, judgments })`.
   4. `result = applyMarginOfSafety({ ...chosen.result, judgments (la chiave manca quando è null), marginOfSafety, contract: VALUATION_CONTRACT }, marginOfSafety.percent)`.
   5. `failedGates`: i codici `fail` di `checkValuationBridges(result, marginOfSafety.percent, ctx.currentPrice, ctx.currency, ctx.grounding.extract, parseUpdateFacts(claimed.updateNotesMd))`. Il margine passato è quello appena calcolato: con `fairValue` già scontato e un margine diverso, il controllo B (`mosOk`, `postcheck.ts:333`) risalirebbe a un intrinseco sbagliato. Dopo questa spec il controllo B verifica che `intrinsicValue` e `bridge.intrinsicPerShare` dichiarati coincidano entro l'1 %.
   6. `result.run = { samples, failedGates }`.
-- **Passo 9**: `finishValuationPhase(claimed, { result, memo, mosPercent: marginOfSafety.percent })`. In `lib/analyses-store.ts:235` la funzione scrive anche la colonna `mosPercent` (modifica C-26); le colonne `fairValue*` continuano a venire da `result.<scenario>.fairValue`, che ora è il prezzo d'acquisto scritto dal server.
+- **La scrittura**: `finishValuationPhase(claimed, { result, memo, mosPercent: marginOfSafety.percent })`. In `lib/analyses-store.ts:235` la funzione scrive anche la colonna `mosPercent` (modifica C-26); le colonne `fairValue*` continuano a venire da `result.<scenario>.fairValue`, che ora è il prezzo d'acquisto scritto dal server.
 - Le fasi del report leggono `claimed.mosPercent`, che a quel punto è quello calcolato (`deep-value-phases.ts:263` e `:285`).
 
 Una ripartenza oltre l'ora rifà la valutazione e riscrive `mosPercent`: il valore rimasto sulla riga dalla run precedente non entra in nessun conto.

@@ -243,6 +243,42 @@ describe("useDeepValueRun — four requests chained", () => {
     expect(bodies(fetchMock)).toEqual([{ analysisId: "an1" }, { analysisId: "an1", phase: "report2" }]);
   });
 
+  it("counts the valuations of the phase in flight, and forgets them when the next one opens", async () => {
+    let next: (v: unknown) => void = () => {};
+    let push: (event: AiRunEvent) => void = () => {};
+    let close = () => {};
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        push = (event) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+        close = () => c.close();
+      },
+    });
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update"))
+      .mockResolvedValueOnce({ ok: true, status: 200, body, headers: new Headers(), json: async () => ({}) })
+      .mockReturnValueOnce(new Promise((r) => (next = r)));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.phases.valuation).toBe("running"));
+    expect(result.current.samples).toBeNull();
+    await act(async () => {
+      push(stage("valuation"));
+      for (const n of [1, 2, 3]) push({ type: "sample", done: n, total: 5 });
+    });
+    await waitFor(() => expect(result.current.samples).toEqual({ done: 3, total: 5 }));
+
+    await act(async () => {
+      push(done);
+      close();
+    });
+    await waitFor(() => expect(result.current.phases.report1).toBe("running"));
+    // Before the third request has even answered.
+    expect(result.current.samples).toBeNull();
+    next(jsonResponse(500, {}));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+  });
+
   it("refuses a second start while one is in flight", async () => {
     let release: (v: unknown) => void = () => {};
     fetchMock.mockReturnValueOnce(new Promise((r) => (release = r)));

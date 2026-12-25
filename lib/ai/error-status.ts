@@ -49,8 +49,8 @@ const RUN_ERROR_TEXT = {
     it: "Il modello non ha risposto: riprova.",
   },
   no_valuation: {
-    en: "The valuation came back without a complete bull/base/bear: retry.",
-    it: "La valutazione è arrivata senza la terna completa: riprova.",
+    en: "The valuation did not succeed. Retry in a few minutes.",
+    it: "La valutazione non è riuscita. Riprova fra qualche minuto.",
   },
   gone: {
     en: "This analysis was deleted.",

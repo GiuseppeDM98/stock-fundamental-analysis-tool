@@ -197,10 +197,10 @@ describe("Deep Value report prompt — the fixed numbers explained, in two answe
     expect(report).toContain("no JSON block.");
   });
 
-  it("opens each answer with the report marker and splits the sections 1–5 / 6–10", () => {
+  it("opens each answer with the report marker and splits the sections 1–4 / 5–10", () => {
     expect(report).toContain(`Start each answer with the exact line:\n${REPORT_START_MARKER}\n`);
-    expect(report).toContain("You write sections 1–5 in your first answer and sections 6–10 in your second.");
-    expect(buildReportContinuationPrompt({ language: "English" })).toContain("Continue with sections 6 to 10, in English");
+    expect(report).toContain("You write sections 1–4 in your first answer and sections 5–10 in your second.");
+    expect(buildReportContinuationPrompt({ language: "English" })).toContain("Continue with sections 5 to 10, in English, then the disclaimer. Do not repeat or revise sections 1–4.");
   });
 
   it("closes section 10 with the disclaimer in the report's language", () => {
@@ -224,7 +224,8 @@ describe("Deep Value report prompt — the fixed numbers explained, in two answe
     expect(user).toContain("--- FIXED VALUATION ---\n{\n");
     expect(user).toContain("--- RATIONALE ---\nMedian multiple.");
     expect(user).toContain("Nothing after FY2025.");
-    expect(user).toContain("Write sections 1 to 5 now, in English.");
+    expect(user).toContain("Write sections 1 to 4 now, in English.");
+    expect(user).not.toContain("1 to 5");
   });
 });
 
