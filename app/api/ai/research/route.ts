@@ -29,6 +29,7 @@ import { auth } from "@/lib/auth";
 import { getQuote } from "@/lib/yahoo-client";
 import { tickerSchema } from "@/lib/ticker";
 import { aiModelIdSchema, researchAiSettings } from "@/lib/ai/ai-preferences";
+import { decideProfile } from "@/lib/ai/profile-decider";
 import { buildEffortConfig, buildResearchTools, buildThinkingParam, getAiClient } from "@/lib/ai/client";
 import { buildPromptCacheParam, runStreamWithToolLoop } from "@/lib/ai/tool-loop";
 import { routeErrorStatus } from "@/lib/ai/error-status";
@@ -39,7 +40,7 @@ import { collectSeenUrls } from "@/lib/ai/transcript-urls";
 import { lastJsonFence } from "@/lib/report/parse-deep-value-json";
 import { computeDatasetAnchors } from "@/lib/datasets/anchors-bundle";
 import { DATASET_WARNING_CODES } from "@/lib/datasets/parse";
-import { getFinancialDataset, saveFinancialDataset } from "@/lib/datasets/store";
+import { getFinancialDataset, saveFinancialDataset, userChosenProfile } from "@/lib/datasets/store";
 import { deleteResearchRun, readResearchRun, type ResearchRunRow, saveResearchPart, startResearchRun } from "@/lib/datasets/research-run-store";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
 import type { ResearchPartRecords } from "@/lib/ai/research-parts";
@@ -110,6 +111,11 @@ async function runPart(userId: string, run: Run, part: ResearchPart): Promise<Ne
   const keyError = missingKeyError(run.model);
   if (keyError) return fail(keyError, 503, context);
 
+  // The company's valuation profile, before the search and outside its time: the one the user
+  // chose, else the classifier's, at most ten seconds and never a reason to fail the part.
+  const profile =
+    part === "statements" ? ((await userChosenProfile(userId, run.ticker)) ?? (await decideProfile({ ticker: run.ticker, companyName: run.companyName }))) : null;
+
   const budget = RESEARCH_PART_BUDGET[part];
   const currentDate = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
   const startedAt = Date.now();
@@ -175,6 +181,7 @@ async function runPart(userId: string, run: Run, part: ResearchPart): Promise<Ne
     fetches: seen.fetches,
     durationMs,
     servedBy: result.servedBy,
+    ...profile,
   });
   return written === 0 ? fail("research run not found", 404, context) : null;
 }

@@ -73,10 +73,15 @@ function formatRawBlocks(blocks: GroundingBlock[]): string | null {
 
 // The JSON carries the numbers; where each row came from is printed once, as plain lines,
 // in the ROW SOURCES section (formatRowSources) — a URL per field would bloat the extract.
-const PROVENANCE_KEYS = new Set(["sources", "source", "datasetMeta"]);
+const PROVENANCE_KEYS = ["sources", "source", "datasetMeta"];
+// The company's profile reaches the valuation and the report as METHOD RULE, the one the run
+// uses. Left in the extract it would reach the lenses too, which choose their own method, and
+// after a correction it would contradict the rule beside it.
+const PROFILE_KEYS = ["profile", "profileSource", "profileReason"];
+const UNPRINTED_KEYS = new Set([...PROVENANCE_KEYS, ...PROFILE_KEYS]);
 
 function formatExtract(extract: GroundedFinancials, researchNotes: string | null): string {
-  const json = JSON.stringify(extract, (key, value) => (PROVENANCE_KEYS.has(key) ? undefined : value), 2);
+  const json = JSON.stringify(extract, (key, value) => (UNPRINTED_KEYS.has(key) ? undefined : value), 2);
   const notes = researchNotes ? `Research notes: ${researchNotes}\n` : "";
   return `--- STRUCTURED EXTRACT (transcribed or researched, previewed by the user) ---\n${notes}\`\`\`json\n${json}\n\`\`\`\n--- END STRUCTURED EXTRACT ---`;
 }

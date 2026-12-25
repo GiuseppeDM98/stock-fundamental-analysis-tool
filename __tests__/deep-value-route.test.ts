@@ -275,7 +275,7 @@ describe("POST /api/ai/deep-value — each phase's call", () => {
     // The dataset's extract is a json block of its own, after the notes.
     expect(content.split("--- END WEB UPDATE ---")[0]).not.toContain("```json");
     expect(content).not.toContain('"riskFree"');
-    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(2);
+    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(3);
   });
 
   it.each(["report1", "report2"] as const)("%s: the row's model, no tools, 24000 tokens, one round, the prompt cache", async (phase) => {

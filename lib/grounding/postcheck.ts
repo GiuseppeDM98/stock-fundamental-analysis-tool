@@ -17,7 +17,9 @@
 //
 // Since 2026-12-24 the model also declares its levers (the cost of capital piece by piece,
 // where the multiple comes from, a DCF's flows) and lib/grounding/declared-levers.ts redoes
-// them; one of those gates reads a third source, the facts of the web update's notes.
+// them; one of those gates reads a third source, the facts of the web update's notes. Since
+// 2026-12-25 the company's profile sets the methods (lib/grounding/method-rule.ts): the gates
+// check that they were used, redo a DDM cross-check and weigh each scenario's dividend.
 //
 // Design invariant: "the model declares, the code verifies."
 // A gate that cannot verify its condition returns "unavailable", never "pass" — an
@@ -25,7 +27,7 @@
 // value in different currencies are never compared either (sameCurrency): that gate reads
 // "unavailable — currency mismatch".
 import { formatBarePrice } from "@/lib/format";
-import type { GroundedFinancials, FiscalYearFinancials } from "@/types/grounding";
+import type { GroundedFinancials, FiscalYearFinancials, ValuationProfile } from "@/types/grounding";
 import type { Scenario, ValuationBridge, AnalystResult } from "@/components/report/types";
 import { grossUpToIntrinsic, withoutFloatNoise } from "@/lib/report/valuation";
 import { contractOf, sanitizeDeepValueResult, type ParsedAnalystResult } from "@/lib/report/parse-deep-value-json";
@@ -37,6 +39,7 @@ import { computeBasisReconciliation, bridgeToProviderMultiple, type BasisReconci
 import { sameCurrency } from "@/lib/grounding/currency";
 import type { GateCode } from "@/lib/grounding/gate-codes";
 import { methodFamily, type MethodFamily } from "@/lib/grounding/method-family";
+import { describePayout, impliedReturn, isHighPayout, recomputeDdm, requiredMethods, type RequiredMethods } from "@/lib/grounding/method-rule";
 
 // Re-exported because this module's tests/callers import these names from here — the
 // canonical definitions live on the Deep Value JSON contract (components/report/types.ts).
@@ -164,6 +167,16 @@ const CROSS_CHECK_DELTA_TOLERANCE = 0.25;
 // dividend_coverage: how many of the latest reported FCF years the dividend is weighed
 // against — the same window as reconcile.ts's dividend_not_covered warning.
 const DIVIDEND_FCF_LOOKBACK_YEARS = 3;
+// dividend_payable: a dividend and its cover are written rounded.
+const PAYABLE_TOLERANCE = 0.01;
+// implied_return: how far the implied return may sit on the other side of the cost of equity.
+const IMPLIED_RETURN_GAP_PP = 0.5;
+// cross_check_basis on a DDM: the path is written rounded, as a DCF's flows are.
+const DDM_TOLERANCE = 0.02;
+// The first contract that sets the methods and asks for the growth and cover of the dividends.
+const METHOD_RULE_CONTRACT = 3;
+const SAVED_BEFORE = "saved before this check";
+const LENS_NO_DIVIDENDS = "a lens declares no dividend path";
 
 function relDiff(value: number, reference: number): number {
   return Math.abs(value - reference) / (Math.abs(reference) || 1);
@@ -554,7 +567,11 @@ function checkCrossCheckBridge(
  *  cross-check rather than the primary bridge. A multiple close to NEITHER median (the
  *  Webuild case: a peer average) proves nothing about its basis, so it reads unavailable,
  *  exactly as in checkBasisSame — it passed until 2026-10. */
-function checkCrossCheckBasis(result: ParsedAnalystResult, { dataset, basis }: DatasetContext): Gate {
+function checkCrossCheckBasis(result: ParsedAnalystResult, { dataset, basis }: DatasetContext, contract: number, isLens: boolean): Gate {
+  // A dividend model has no basis to share: its check is its own sum, which needs no dataset.
+  if (result.crossCheck && methodFamily(result.crossCheck.method) === "ddm" && (isLens || contract >= METHOD_RULE_CONTRACT)) {
+    return checkDdmCrossCheck(result, result.crossCheck.intrinsicPerShare, isLens);
+  }
   if (!dataset) return unavailableNoDataset("cross_check_basis");
   if (!result.crossCheck) {
     return { code: "cross_check_basis", status: "unavailable", detail: "no cross-check declared" };
@@ -579,6 +596,27 @@ function checkCrossCheckBasis(result: ParsedAnalystResult, { dataset, basis }: D
   if (closeToRaw && isSameBasisStatistic(declaredMultiple, basis.adjustedEvEbitda)) return { code: "cross_check_basis", status: "unavailable", detail: `${detail} · also a same-basis statistic` };
   if (closeToRaw) return { code: "cross_check_basis", status: "fail", detail };
   return { code: "cross_check_basis", status: "unavailable", detail: `${detail} · matches neither median` };
+}
+
+/** The DDM cross-check redone from the declared base path, growth and cost of equity. One the
+ *  code cannot redo is a failure, not a doubt: the prompt asks for every piece. */
+function checkDdmCrossCheck(result: ParsedAnalystResult, declared: number, isLens: boolean): Gate {
+  const code = "cross_check_basis" as const;
+  if (isLens) return { code, status: "unavailable", detail: LENS_NO_DIVIDENDS };
+  const path = result.dividends?.path;
+  const growth = result.dividends?.longTermGrowth;
+  const costOfEquity = result.costOfCapital?.costOfEquity;
+  if (!path || growth == null || costOfEquity == null) {
+    const missing = [!path && "dividend path", growth == null && "long-term growth", costOfEquity == null && "cost of equity"].filter(Boolean);
+    return { code, status: "fail", detail: `DDM not recomputable: no ${missing.join(", no ")}` };
+  }
+  const recomputed = recomputeDdm([path[0].base, path[1].base, path[2].base], growth, costOfEquity);
+  if (recomputed == null) return { code, status: "fail", detail: `cost of equity ${costOfEquity.toFixed(1)}% ≤ growth ${growth.toFixed(1)}%` };
+  return {
+    code,
+    status: relDiff(declared, recomputed) <= DDM_TOLERANCE ? "pass" : "fail",
+    detail: `declared ${formatBarePrice(declared)} vs recomputed ${formatBarePrice(recomputed)}`,
+  };
 }
 
 // A kill-price note is model prose shown inside a one-line gate detail — bounded so a
@@ -726,9 +764,12 @@ function checkDividendCoverage(result: ParsedAnalystResult, dataset: GroundedFin
     return { code: "dividend_coverage", status: "unavailable", detail: CURRENCY_MISMATCH };
   }
   const path = result.dividends?.path;
-  const coverage = path ? dividendCoverageRatio(path[0].base, dataset.financials) : null;
-  if (!path || !coverage) {
-    return { code: "dividend_coverage", status: "unavailable", detail: "dividend path, FCF or shares missing" };
+  if (!path) return { code: "dividend_coverage", status: "unavailable", detail: "no dividend path" };
+  const coverage = dividendCoverageRatio(path[0].base, dataset.financials);
+  if (!coverage) {
+    // Its two pieces are the reported ones: a scenario may declare its own cash flow all the same.
+    const missing = [!dataset.financials.at(-1)?.sharesDiluted && "share count", dataset.financials.every((f) => f.freeCashFlow == null) && "free cash flow"].filter(Boolean);
+    return { code: "dividend_coverage", status: "unavailable", detail: `dataset without ${missing.join(" or ")}` };
   }
   const { ratio, meanFcf, shares, years } = coverage;
   if (meanFcf <= 0) return { code: "dividend_coverage", status: "fail", detail: `mean FCF ${meanFcf.toFixed(0)} ≤ 0` };
@@ -738,6 +779,77 @@ function checkDividendCoverage(result: ParsedAnalystResult, dataset: GroundedFin
     status: ratio <= 1 ? "pass" : "fail",
     detail: `DPS ${formatBarePrice(path[0].base)} × shares ${shares.toFixed(0)} = ${total.toFixed(0)} · mean FCF(${years}y) ${meanFcf.toFixed(0)} · ratio ${ratio.toFixed(2)}`,
   };
+}
+
+const inFamilies = (method: string, allowed: string[]): boolean => {
+  const family = methodFamily(method);
+  return family !== null && allowed.some((a) => methodFamily(a) === family);
+};
+
+/** The two methods are the ones the company's profile sets. Amber, and no reason against the
+ *  verdict: the model may have had to use the nearest one, and its report says why. */
+function checkMethodByProfile(result: ParsedAnalystResult, required: RequiredMethods | null, contract: number, isLens: boolean): Gate {
+  const code = "method_by_profile" as const;
+  if (isLens) return { code, status: "unavailable", detail: "a lens chooses its own method" };
+  if (contract < METHOD_RULE_CONTRACT) return { code, status: "unavailable", detail: SAVED_BEFORE };
+  if (!required) return unavailableNoDataset(code);
+  const primaryOk = inFamilies(result.method, required.primary);
+  const crossOk = result.crossCheck ? inFamilies(result.crossCheck.method, required.crossCheck) : false;
+  const detail = `${required.profile} · ${describePayout(required.payout)} · primary ${result.method} (rule: ${required.primary.join(" or ")}) · cross-check ${result.crossCheck?.method ?? "none"} (rule: ${required.crossCheck.join(" or ")})`;
+  return { code, status: primaryOk && crossOk ? "pass" : "fail", detail };
+}
+
+/** Every scenario can pay its own dividend, every year of the path: dividend_coverage weighs
+ *  the first base year against the reported past, this one each scenario against itself. The
+ *  cover is declared: the code checks that the dividend fits in it, not that it will be earned. */
+function checkDividendPayable(result: ParsedAnalystResult, contract: number, isLens: boolean): Gate {
+  const code = "dividend_payable" as const;
+  if (isLens) return { code, status: "unavailable", detail: LENS_NO_DIVIDENDS };
+  if (result.dividends === null) return { code, status: "pass", detail: "no dividend" };
+  if (!result.dividends) return { code, status: "unavailable", detail: "no dividend path" };
+  const { path, coverKind } = result.dividends;
+  // A zero dividend is always payable, with a cover or without.
+  if (path.some((y) => !y.cover && (y.bear > 0 || y.base > 0 || y.bull > 0))) {
+    return contract < METHOD_RULE_CONTRACT ? { code, status: "unavailable", detail: SAVED_BEFORE } : { code, status: "fail", detail: "no cover declared for the path" };
+  }
+  const kind = coverKind?.toUpperCase() ?? "cover";
+  const short = path.flatMap((y) =>
+    (["bear", "base", "bull"] as const)
+      // A loss covers nothing.
+      .filter((s) => y[s] > 0 && y[s] > Math.max(0, y.cover![s]) * (1 + PAYABLE_TOLERANCE))
+      .map((s) => `${s} ${y.year}: DPS ${formatBarePrice(y[s])} > ${kind} ${formatBarePrice(y.cover![s])}`)
+  );
+  return short.length > 0
+    ? { code, status: "fail", detail: short.slice(0, 3).join(" · ") + (short.length > 3 ? ` · +${short.length - 3}` : "") }
+    : { code, status: "pass", detail: `every scenario's dividend is within its ${kind}` };
+}
+
+/** The return the price implies and the valuation must point the same way: a price that pays
+ *  more than the cost of equity is a cheap one. Only on a company that pays out most of what it
+ *  earns, where dividend plus growth is a fair read of the return. */
+function checkImpliedReturn(result: ParsedAnalystResult, required: RequiredMethods | null, price: number, isPriceComparable: boolean, baseIntrinsic: number | null, contract: number, isLens: boolean): Gate {
+  const code = "implied_return" as const;
+  if (isLens) return { code, status: "unavailable", detail: LENS_NO_DIVIDENDS };
+  if (contract < METHOD_RULE_CONTRACT) return { code, status: "unavailable", detail: SAVED_BEFORE };
+  if (!required) return unavailableNoDataset(code);
+  if (!isHighPayout(required.payout)) return { code, status: "unavailable", detail: required.payout ? `${describePayout(required.payout)}, under the 50% threshold` : describePayout(null) };
+  // Its payout is history: a company that has suspended the dividend declares none.
+  if (result.dividends === null || result.dividends?.path[0].base === 0) return { code, status: "unavailable", detail: "no dividend next year" };
+  if (!isPriceComparable) return { code, status: "unavailable", detail: CURRENCY_MISMATCH };
+  const { dividends } = result;
+  const costOfEquity = result.costOfCapital?.costOfEquity;
+  if (!dividends || dividends.longTermGrowth == null || costOfEquity == null) return { code, status: "fail", detail: "dividend growth or cost of equity not declared" };
+  const terminal = result.assumptions?.terminalGrowth;
+  if (terminal != null && dividends.longTermGrowth > terminal) {
+    return { code, status: "fail", detail: `dividend growth ${withoutFloatNoise(dividends.longTermGrowth)}% above terminal growth ${withoutFloatNoise(terminal)}%` };
+  }
+  const implied = impliedReturn(required, dividends, costOfEquity, price);
+  if (!implied || baseIntrinsic == null) return { code, status: "unavailable", detail: "no price or base value" };
+  const returnGap = withoutFloatNoise(implied.impliedPp - costOfEquity); // > 0: the price pays more than the cost of equity
+  const valueGap = baseIntrinsic - price; // > 0: the valuation says the stock is cheap
+  const isOpposite = Math.sign(returnGap) !== Math.sign(valueGap) && Math.abs(returnGap) > IMPLIED_RETURN_GAP_PP;
+  const detail = `implied ${implied.impliedPp.toFixed(1)}% (yield ${implied.yieldPp.toFixed(1)}% + growth ${implied.growthPp.toFixed(1)}%) vs cost of equity ${costOfEquity.toFixed(1)}% · base ${formatBarePrice(baseIntrinsic)} vs price ${formatBarePrice(price)}`;
+  return { code, status: isOpposite ? "fail" : "pass", detail };
 }
 
 /** The scale the bridges were written in must be the dataset's: a bridge in millions on a
@@ -902,14 +1014,18 @@ type GateInputs = {
   contract: number;
   isLens: boolean;
   mosPercent: number;
+  /** The methods the run's profile sets; null without a dataset or a known profile. */
+  required: RequiredMethods | null;
 };
 
 /** The gate array, in its fixed display order: the original ones, the contract-only ones, the
- *  declared levers, then kill_price when the caller is checking a lens. sections_present is never here (it
+ *  declared levers, the ones on the profile's methods and the dividends, then kill_price when the caller is checking a lens. sections_present is never here (it
  *  needs the Markdown): ValuationChecksCard appends it from checkReportStructure. */
-function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket, baseOffEbitda, facts, contract, isLens, mosPercent }: GateInputs): Gate[] {
+function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket, baseOffEbitda, facts, contract, isLens, mosPercent, required }: GateInputs): Gate[] {
   const baseCheck = scenarios.find((s) => s.scenario === "base")!;
   const bearCheck = scenarios.find((s) => s.scenario === "bear")!;
+  // A scenario before any margin of safety, as declared or grossed up: `fairValue` is a buy price.
+  const intrinsicOf = (s: Scenario | undefined) => (s ? (s.intrinsic ?? grossUpToIntrinsic(s.fairValue, mosPercent / 100)) : null);
   const gates: Gate[] = [
     checkBasisSame(ctx, scenarioSet.base, baseOffEbitda),
     checkHorizonConsistent(scenarioSet),
@@ -920,23 +1036,24 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
     checkRoicVsWacc(result, scenarioSet.base, ctx, baseOffEbitda),
     checkProbabilities(scenarioSet),
     checkCrossCheck(result, baseCheck.statedIntrinsic),
-    checkCrossCheckBasis(result, ctx),
+    checkCrossCheckBasis(result, ctx, contract, isLens),
     checkScenarioOrder(scenarios),
     checkMethodDistinct(result),
     checkSensitivityCenter(result, scenarioSet.base),
     checkDividendCoverage(result, ctx.dataset),
     checkUnitsMatch(result, ctx.dataset),
     ...checkDeclaredLevers(result, ctx, facts, contract, isLens),
+    checkMethodByProfile(result, required, contract, isLens),
+    checkImpliedReturn(result, required, price, isPriceComparable, intrinsicOf(scenarioSet.base), contract, isLens),
+    checkDividendPayable(result, contract, isLens),
   ];
   // kill_price only applies to analyst lenses — its presence in `gates` is gated on the
   // caller having included the `killPrice` key at all (even as null), not on its value,
   // so a base-report call (no such key) never gets a spurious kill_price entry. The
   // sanitizer preserves that key's presence exactly for this reason.
   if ("killPrice" in result) {
-    // On the intrinsic scale, like the kill price itself: `fairValue` is a buy price.
-    const { bear } = scenarioSet;
-    const bearIntrinsic = bear && (bear.intrinsic ?? grossUpToIntrinsic(bear.fairValue, mosPercent / 100));
-    gates.push(checkKillPrice(result.killPrice, result.killPriceNote, bearIntrinsic));
+    // On the intrinsic scale, like the kill price itself.
+    gates.push(checkKillPrice(result.killPrice, result.killPriceNote, intrinsicOf(scenarioSet.bear)));
   }
   return gates;
 }
@@ -947,7 +1064,8 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
  * same-ness, horizon consistency, bear validity, trailing/forward normalization, net-debt
  * trajectory, returns vs cost of capital, probabilities + expected value, cross-check,
  * scenario order, method family, sensitivity centre, dividend coverage, units, the declared
- * cost of capital, lever and DCF flows) — the layer that turns "the model declares" into "the code verifies".
+ * cost of capital, lever and DCF flows, the methods the profile sets, the implied return, each
+ * scenario's dividend) — the layer that turns "the model declares" into "the code verifies".
  *
  * @param rawResult its `contract` is read here, before the re-sanitization drops it: a caller
  *   that wants the declared-lever gates judged passes a result that still carries it: read
@@ -959,7 +1077,9 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
  * @param facts the web update's structured facts (parseUpdateFacts), for fixed_inputs; null when
  *   the notes carry none.
  * @param opts.isLens the result is an analyst lens's: it declares its cost of capital, never a
- *   lever basis or a DCF's flows.
+ *   lever basis, a DCF's flows or a dividend path, and chooses its own method.
+ * @param opts.profile the profile the valuation was made under (`run.profile` of a saved
+ *   result), never the dataset's current one; without it the gates that need it say so.
  * @returns null only when `result` isn't an object. Never throws on malformed model output:
  *   `result` is re-sanitized on entry (sanitizeDeepValueResult), so a null/string/missing
  *   field reaches every gate as "not declared", never as a wrong-typed number.
@@ -971,7 +1091,7 @@ export function checkValuationBridges(
   quoteCurrency: string,
   extract: GroundedFinancials | null,
   facts?: UpdateFacts | null,
-  opts?: { isLens?: boolean }
+  opts?: { isLens?: boolean; profile?: ValuationProfile | null }
 ): PostCheck | null {
   const contract = contractOf(rawResult) ?? 1;
   const result = sanitizeDeepValueResult(rawResult);
@@ -991,12 +1111,13 @@ export function checkValuationBridges(
   const marketImplied = hasMarketRead ? computeMarketImplied(price, quoteCurrency, ctx.dataset!, ctx.basis) : null;
   const anchoring = checkMultipleVsMarket(scenarios.find((s) => s.scenario === "base")!, marketImplied, ctx.dataset != null, baseOffEbitda);
   const isPriceComparable = sameCurrency(result.currency, quoteCurrency);
+  const required = ctx.dataset && opts?.profile ? requiredMethods(ctx.dataset, opts.profile, facts?.sharesOutstanding?.value ?? null) : null;
 
   return {
     scenarios,
     marketImplied,
     priceAnchoringFlag: anchoring.priceAnchoringFlag,
-    gates: buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket: anchoring.gate, baseOffEbitda, facts, contract, isLens: opts?.isLens ?? false, mosPercent }),
+    gates: buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket: anchoring.gate, baseOffEbitda, facts, contract, isLens: opts?.isLens ?? false, mosPercent, required }),
     basis: ctx.basis,
     expectedValue: isPriceComparable ? computeExpectedValue(scenarios, scenarioSet, mosPercent, price) : null,
     crossCheckBridge: checkCrossCheckBridge(result, ctx.series, ctx.basis),

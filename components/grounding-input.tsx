@@ -17,12 +17,15 @@ import {
   type GroundedFinancials,
   type GroundingBlock,
   type GroundingBlockKind,
+  type ProfileFields,
+  type ValuationProfile,
 } from "@/types/grounding";
 import { extractGrounding, type GroundingExtractResponse } from "@/lib/grounding-client";
-import { createPasteDataset } from "@/lib/dataset-client";
+import { createPasteDataset, setDatasetProfile } from "@/lib/dataset-client";
 import { chooseStartingBlocks, remapFailedBlockPositions, selectSubmittableBlocks } from "@/lib/grounding-blocks";
 import { blockFailureWarning } from "@/lib/grounding-warnings";
 import type { BlockExtractResult } from "@/lib/grounding/merge";
+import { withChosenProfile } from "@/components/report/dataset-profile";
 import { GroundingPreview } from "@/components/report/grounding-preview";
 
 // The caps are enforced server-side too (the client is never trusted); checking them here
@@ -97,6 +100,12 @@ function AutoGrowTextarea({
   );
 }
 
+/** The profile an extract carries, to send back so that the route keeps it. */
+function profileOf(extract: GroundedFinancials): ProfileFields | undefined {
+  const { profile, profileSource, profileReason } = extract.meta;
+  return profile && profileSource ? { profile, profileSource, profileReason: profileReason ?? null } : undefined;
+}
+
 function loadDraftBlocks(ticker: string): GroundingBlock[] {
   if (typeof window === "undefined") return [];
   try {
@@ -151,6 +160,15 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [confirmStatus, setConfirmStatus] = useState<"idle" | "saving" | "error">("idle");
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [profileStatus, setProfileStatus] = useState<"idle" | "saving" | "error">("idle");
+  // The editor is remounted on another ticker: an answer that comes after must touch nothing.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // The dataset this editor saved last: "✓ Ready" in the preview only while it is the run's.
   const [savedId, setSavedId] = useState<string | null>(null);
 
@@ -301,7 +319,7 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
   const allBlocksEmpty = blocks.length > 0 && submittableBlocks.length === 0;
   const someBlocksEmpty = submittableBlocks.length > 0 && submittableBlocks.length < blocks.length;
   const hasEmptyPeerTicker = submittableBlocks.some((b) => b.kind === "peer_valuation" && !b.peerTicker?.trim());
-  const busy = extractStatus === "loading" || retryingId !== null || confirmStatus === "saving";
+  const busy = extractStatus === "loading" || retryingId !== null || confirmStatus === "saving" || profileStatus === "saving";
   const canPrepare = submittableBlocks.length > 0 && !overCap && !hasEmptyPeerTicker && !busy;
 
   /** Shows an extraction response: `ordered` = the submittable blocks, in editor order. */
@@ -314,10 +332,13 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
 
   async function handlePrepare() {
     const sent = submittableBlocks;
+    // A profile the user chose survives a new extraction of the same paste; the classifier's own
+    // is asked again, with the rest.
+    const chosen = extractResult?.extract.meta.profileSource === "user" ? profileOf(extractResult.extract) : undefined;
     setExtractStatus("loading");
     setExtractError(null);
     try {
-      const result = await extractGrounding(ticker, sent, sent.map((b) => b.id));
+      const result = await extractGrounding(ticker, sent, sent.map((b) => b.id), { profile: chosen });
       setFailedBlockIds(new Set(result.failedBlockIds));
       showResult(result, sent);
       setExtractStatus("idle");
@@ -340,6 +361,7 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
     try {
       const result = await extractGrounding(ticker, sent, blockOrder, {
         priorResults: Object.values(blockResults).filter((r) => blockOrder.includes(r.blockId)),
+        profile: extractResult ? profileOf(extractResult.extract) : undefined,
       });
       setFailedBlockIds(new Set([...[...failedBlockIds].filter((id) => !sentIds.has(id) && blockOrder.includes(id)), ...result.failedBlockIds]));
       // The route reports only this request's failures. A block that failed before and was
@@ -370,6 +392,31 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
       setConfirmError(err instanceof Error ? err.message : "");
       setConfirmStatus("error");
     }
+  }
+
+  /** The profile the user chose: on the extract alone while the paste is not saved (it travels
+   *  with it), on the stored row too once the run holds that dataset, which until the row has it
+   *  is withdrawn from the run. */
+  async function handleProfileChange(profile: ValuationProfile) {
+    if (!extractResult) return;
+    const next = withChosenProfile(extractResult.extract, profile);
+    setProfileStatus("idle");
+    if (savedId === null || savedId !== valueId) {
+      setExtractResult({ ...extractResult, extract: next });
+      return;
+    }
+    setProfileStatus("saving");
+    onInvalidate();
+    let saved = true;
+    try {
+      await setDatasetProfile(savedId, profile);
+    } catch {
+      saved = false;
+    }
+    if (!mountedRef.current) return;
+    if (saved) setExtractResult({ ...extractResult, extract: next });
+    setProfileStatus(saved ? "idle" : "error");
+    await onConfirm({ id: savedId, extract: saved ? next : extractResult.extract });
   }
 
   const failedBlocks = blocks.flatMap((b, i) => (failedBlockIds.has(b.id) ? [{ id: b.id, position: i + 1 }] : []));
@@ -519,6 +566,7 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
           onConfirm={handleConfirm}
           failedBlocks={failedBlocks}
           onRetry={handleRetry}
+          onProfileChange={handleProfileChange}
           busy={busy}
           showPasteHint
         />
@@ -527,6 +575,11 @@ export function GroundingInput({ ticker, seedBlocks, valueId, onConfirm, onInval
       {extractError && (
         <p className="text-xs text-danger">
           {t("groundingExtractErrorPrefix")} {extractError}
+        </p>
+      )}
+      {profileStatus === "error" && (
+        <p className="text-xs text-warning" role="alert">
+          {t("datasetProfileError")}
         </p>
       )}
       {confirmStatus === "error" && (

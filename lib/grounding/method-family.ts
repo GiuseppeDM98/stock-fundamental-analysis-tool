@@ -7,15 +7,17 @@
 // once read "Peer EV/EBITDA" as P/E, and method_distinct passed it against an EV/EBITDA
 // primary (2026-10-29).
 const METHOD_FAMILIES = [
-  ["evebitda", /^ev\s*[/\-_.]?\s*ebitda\b/],
+  ["evebitda", /^ev\s*[/\-_.]?\s*(to[\s\-_]*)?ebitda\b/],
   ["evrab", /^ev\s*[/\-_.]?\s*rab\b/],
   ["residualincome", /^residual[\s\-_]*income\b/],
-  ["dcf", /^dcf\b/],
-  ["ddm", /^ddm\b/],
-  ["sotp", /^sotp\b/],
-  ["nav", /^nav\b/],
-  ["pe", /^p\s*[/\-_.]?\s*e\b/],
-  ["pb", /^p\s*[/\-_.]?\s*b\b/],
+  // Spelled in full too: read as no family, a dividend model was judged as an EV/EBITDA one,
+  // and a declared DCF failed the check that its flows belong to a DCF.
+  ["dcf", /^(dcf|discounted[\s\-_]*cash[\s\-_]*flows?)\b/],
+  ["ddm", /^(ddm|dividend[\s\-_]*discount)\b/],
+  ["sotp", /^(sotp|sum[\s\-_]*of[\s\-_]*(the[\s\-_]*)?parts)\b/],
+  ["nav", /^(nav|net[\s\-_]*asset[\s\-_]*value)\b/],
+  ["pe", /^(p|price)\s*[/\-_.]?\s*(to[\s\-_]*)?(e|earnings)\b/],
+  ["pb", /^(justified\s+)?(p|price)\s*[/\-_.]?\s*(to[\s\-_]*)?(b|book)\b/],
 ] as const;
 
 export type MethodFamily = (typeof METHOD_FAMILIES)[number][0];

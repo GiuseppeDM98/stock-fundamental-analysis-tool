@@ -108,6 +108,17 @@ function ctx(phase: DeepValuePhase, overrides: Record<string, unknown> = {}): Ph
   };
 }
 
+/** The same run on a regulated company whose dataset states its dividends and no share count;
+ *  the web update's notes do. */
+function regulated(): PhaseContext {
+  const dataset = makeExtract({
+    meta: makeMeta({ reportingCurrency: "EUR", units: "millions", profile: "regulated" }),
+    financials: [makeFinancialsRow({ fiscalYear: 2025, netIncome: 100, dividendsPerShare: 0.6 })],
+  });
+  const base = ctx("valuation", { updateNotesMd: "## Results\n\n```json\n" + JSON.stringify({ riskFree: null, beta: null, netDebt: null, sharesOutstanding: { value: 100, asOf: null, source: null } }) + "\n```" });
+  return { ...base, grounding: buildGroundingPromptContext([], dataset, 10, "EUR", [], null) };
+}
+
 /** A channel that keeps what it was sent. */
 function channel() {
   const sent: AiRunEvent[] = [];
@@ -207,7 +218,7 @@ describe("runValuationPhase", () => {
   it("stamps the contract on the result, whatever the model wrote", async () => {
     streams(["```json\n" + JSON.stringify({ ...MODEL_JSON, contract: 9 }) + "\n```"]);
     await runValuationPhase(ctx("valuation"), channel().ch);
-    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(2);
+    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(3);
   });
 
   it("streams nothing and saves the memo without its fence", async () => {
@@ -491,6 +502,21 @@ describe("runValuationPhase — five valuations, the median one kept", () => {
     expect(savedRun().failedGates).toContain("fixed_inputs");
   });
 
+  it("tells every valuation the methods the dataset's profile sets, and saves that profile", async () => {
+    const context = regulated();
+    runStreamMock.mockImplementation(async () => ({ stopReason: "end_turn", hitIterationCap: false, servedBy: null, text: "```json\n" + JSON.stringify(MODEL_JSON) + "\n```", messages: [] }));
+    await runValuationPhase(context, channel().ch);
+    const prompts = runStreamMock.mock.calls.map((call) => (call[1] as SentParams).messages[0].content);
+    expect(prompts).toHaveLength(5);
+    for (const prompt of prompts) {
+      // The dataset has no share count: the notes' own makes the payout 60%.
+      expect(prompt).toContain("- Profile: regulated\n- Primary method: EV/EBITDA\n- Cross-check: DDM — the company paid out 60%");
+    }
+    expect(savedRun().profile).toBe("regulated");
+    // A DCF where the rule asks for EV/EBITDA.
+    expect(savedRun().failedGates).toContain("method_by_profile");
+  });
+
   it("records no failed gate when there is nothing to check", async () => {
     postcheckControl.returnsNull = true;
     await runFive([20, 21, 22, 23, 24].map((base) => answers(base)));
@@ -720,6 +746,19 @@ describe("runReportPart", () => {
       expect(content).not.toContain('"samples"');
     }
     expect((store.finishReportPart.mock.calls[1][1] as { reportMd: string }).reportMd).toContain('"samples"');
+  });
+
+  it("gives the report the rule the valuation was made under, also when the profile was corrected since", async () => {
+    const run = { samples: [{ method: "P/B", bear: 1, base: 2, bull: 3 }], failedGates: [], profile: "financial" };
+    streams(["<!--report-->## 1. X"]);
+    const sent = async (resultJson: string) => {
+      runStreamMock.mockClear();
+      await runReportPart({ ...regulated(), claimed: { ...regulated().claimed, phase: "report1", resultJson } }, channel().ch);
+      return (runStreamMock.mock.calls[0][1] as SentParams).messages[0].content;
+    };
+    expect(await sent(JSON.stringify({ ...FULL_JSON, run }))).toContain("- Profile: financial\n- Primary method: P/B\n- Cross-check: DDM");
+    // A valuation saved without one: the dataset's.
+    expect(await sent(JSON.stringify(FULL_JSON))).toContain("- Profile: regulated");
   });
 
   it("fails, not retryable and without a model call, on report1 with no result", async () => {

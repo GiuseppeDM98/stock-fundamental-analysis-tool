@@ -117,7 +117,7 @@ export default function ReportShell({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <MethodBadges sector={result.sector} method={result.method} />
+        <MethodBadges sector={result.sector} method={result.method} profile={result.run?.profile} />
         {verdictLabels && (verdict || lensRange) && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span className={verdictPieces} aria-hidden={isPlaceholder || undefined}>

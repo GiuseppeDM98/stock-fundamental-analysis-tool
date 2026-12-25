@@ -25,6 +25,10 @@ export const GATE_CODES = [
   "fixed_inputs",
   "lever_basis",
   "dcf_recompute",
+  // 2026-12-25: the methods the profile sets and the dividends (lib/grounding/method-rule.ts).
+  "method_by_profile",
+  "implied_return",
+  "dividend_payable",
   "sections_present", // from the Markdown, via checkReportStructure — never in checkValuationBridges' array
 ] as const;
 

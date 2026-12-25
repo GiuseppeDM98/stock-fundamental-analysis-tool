@@ -25,7 +25,12 @@ export const ARITHMETIC_GATES: GateCode[] = [
   "cost_of_capital",
   "lever_basis",
   "dcf_recompute",
+  "dividend_payable",
 ];
+
+// One method under two names, the sum of what a company owns: a holding's rule offers either,
+// so five valuations split between them have not disagreed.
+const ASSET_SUMS = ["nav", "sotp"];
 
 const SPREAD_HIGH = 0.15; // the margin's own threshold
 const CROSS_CHECK_FAR = 0.25; // the cross_check gate's own tolerance
@@ -56,7 +61,7 @@ export function computeReliability(input: ReliabilityInput): Reliability {
     const spread = samplesSpread(samples);
     if (spread != null && withoutFloatNoise(spread) > SPREAD_HIGH) reasons.push("samples_spread");
     // By family: "EV/EBITDA (peers)" beside "EV/EBITDA" is a wording, not another method.
-    const methods = samples.filter((s) => s.method).map((s) => methodKey(s.method));
+    const methods = samples.filter((s) => s.method).map((s) => (ASSET_SUMS.includes(methodKey(s.method)) ? ASSET_SUMS[0] : methodKey(s.method)));
     if (new Set(methods).size > 1) reasons.push("methods_differ");
   }
   // On |base|, as the cross_check gate: a stock valued at zero or less, with a second method

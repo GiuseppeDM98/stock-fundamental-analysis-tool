@@ -56,7 +56,9 @@ const SCENARIOS = ["bear", "base", "bull"] as const;
 // Red rather than the standard amber "fail". A fail on any of the first three would, on its
 // own, have invalidated the Iren report; the others are sums the code redid, and a fail means
 // the numbers contradict themselves. fixed_inputs stays amber: it compares a declared input
-// with a fact found on the web, and the model may have a reason to use another.
+// with a fact found on the web, and the model may have a reason to use another. So do
+// method_by_profile (the rule's method may not apply to the company) and implied_return (it
+// weighs the valuation against the market's price).
 const SEVERE_FAIL_GATES: GateCode[] = [
   "basis_same",
   "bear_breaks_price",
@@ -66,6 +68,7 @@ const SEVERE_FAIL_GATES: GateCode[] = [
   "cost_of_capital",
   "lever_basis",
   "dcf_recompute",
+  "dividend_payable",
 ];
 
 // The reader-facing name of each gate; the codes are for the prompts and the tests. The
@@ -92,6 +95,9 @@ export const GATE_LABEL_KEY: Record<GateCode, keyof Translations> = {
   fixed_inputs: "groundingGateFixedInputs",
   lever_basis: "groundingGateLeverBasis",
   dcf_recompute: "groundingGateDcfRecompute",
+  method_by_profile: "groundingGateMethodByProfile",
+  implied_return: "groundingGateImpliedReturn",
+  dividend_payable: "groundingGateDividendPayable",
   sections_present: "groundingGateSectionsPresent",
 };
 
@@ -133,7 +139,7 @@ function computeCardData(
 ): CardData | null | "failed" {
   try {
     const dataset = datasetOrNull(extract);
-    const postCheck = checkValuationBridges(result, mosPercent, currentPrice, currency, dataset, parseUpdateFacts(updateNotesMd));
+    const postCheck = checkValuationBridges(result, mosPercent, currentPrice, currency, dataset, parseUpdateFacts(updateNotesMd), { profile: result.run?.profile ?? null });
     if (!postCheck) return null;
     const gates = reportMd != null ? [...postCheck.gates, checkReportStructure(reportMd)] : postCheck.gates;
     // The market-implied warnings explain a missing price-implied read (currency mismatch,

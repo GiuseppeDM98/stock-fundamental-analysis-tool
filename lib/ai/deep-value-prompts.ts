@@ -1,8 +1,9 @@
 // Prompt builders for the autonomous deep-value AI analysis.
 // One path since 2026-11-09: every report and every lens starts from a financial dataset
 // (pasted and/or researched from primary sources, a source per row, previewed by the
-// user), so `grounding` is required everywhere. The model picks the valuation method and
-// uses web search only for what the dataset cannot hold. Until then a report without a
+// user), so `grounding` is required everywhere. The company's profile sets the valuation
+// methods (METHOD RULE, lib/grounding/method-rule.ts; until 2026-12-25 the model picked them) and
+// web search is used only for what the dataset cannot hold. Until then a report without a
 // dataset (Quick mode) gathered every figure via web search while it wrote, and that branch
 // kept two contracts alive in every builder.
 // Business logic lives here (not in the API route) per project conventions.
@@ -56,7 +57,7 @@ These are non-negotiable. A valuation that fails them is not defensible.
 
 8. **Complete the EV→equity bridge.** When converting enterprise value to equity, do NOT stop at EV − net debt. Subtract minority (non-controlling) interests, preferred equity and unfunded pension/decommissioning liabilities, and add associates/JVs carried at equity. This matters most when consolidated EBITDA already includes subsidiaries the company does not wholly own (third-party or private-equity stakes, JVs): that minority share of value is not shareholders', so treating EV − net debt as equity overstates fair value per share. State each bridge item you deduct, or note "not material" explicitly. **The bridge is scenario-dependent, not a constant:** net debt moves with each scenario's cash generation (a bear with low prices, a suspended buyback and maintained capex de-levers slower or re-levers — net debt RISES; a bull generates more cash — net debt falls); and minority interests move with the value of the partially-owned subsidiaries (a bull that marks the satellites to higher valuations must deduct a correspondingly HIGHER minority share — you cannot claim higher segment value AND deduct constant minorities). Never carry the same net-debt and minority figures unchanged across bull, base and bear.
 
-9. **Method ↔ narrative coherence (no disguised sum-of-the-parts).** If your thesis leans on segment-specific value — a demerger, stake sales at segment multiples, "crystallizing" or "unlocking" the value of a division — then value the company as a genuine SUM-OF-THE-PARTS (each segment at its own appropriate multiple/method, then minus net debt and minorities), not as a single blended multiple on consolidated EBITDA. You may not narrate SOTP upside AND add it on top of a consolidated multiple that already captures the whole group: that double-counts. Pick one framework and apply it consistently.
+9. **Method ↔ narrative coherence (no disguised sum-of-the-parts).** If your thesis leans on segment-specific value — a demerger, stake sales at segment multiples, "crystallizing" or "unlocking" the value of a division — then value the company as a genuine SUM-OF-THE-PARTS (each segment at its own appropriate multiple/method, then minus net debt and minorities), not as a single blended multiple on consolidated EBITDA. You may not narrate SOTP upside AND add it on top of a consolidated multiple that already captures the whole group: that double-counts. Pick one framework and apply it consistently. METHOD RULE comes first: when it names another primary method, keep that method on the group as it is, the segment's own flows included, leave any re-rating of that segment and any disposal premium out of the three scenarios, and tell it in words as an upside your number does not hold.
 
 10. **Anchor the valuation lever to something INDEPENDENT of today's price — the market-implied read is a control, never the input.** The fair value of a multiple method is dominated by one number (the multiple); of a DCF/DDM, by the key lever (WACC, terminal growth, cost of equity). That lever must be anchored to evidence that does NOT depend on the current price:
    - FIRST commit to the base-case lever justified ONLY from (a) the company's OWN historical distribution as given in the dataset's anchors (median/percentile) and (b) the closest peers with an explicit, reasoned discount/premium. Do this BEFORE, and WITHOUT reference to, the current price or the multiple the price implies.
@@ -84,7 +85,7 @@ When the evidence is split between two levels, choose the more prudent one (high
 
 16. **Returns vs cost of capital.** If ROIC is below WACC, a company investing at returns beneath its cost of capital deserves to trade BELOW its own historical median multiple. You may not set a base multiple at or above the historical median without naming the specific mechanism that would produce the re-rating, and stating why it is more likely than continued de-rating. Assuming mean reversion of the multiple with no named mechanism is the single heaviest assumption a valuation can carry — never leave it implicit.
 
-17. **Second method (mandatory).** Every valuation must be cross-checked with a SECOND, structurally different method, and the delta reconciled explicitly. Pick the method the asset's own economics suggest: a regulated utility has a natural anchor in RAB (EV/RAB, or a regulated/unregulated SOTP) and — where the dividend policy is explicit and the payout is central to the thesis — a DDM. A section explaining WHY you chose your primary method is not a cross-check: a cross-check produces a second number and reconciles it to the first.
+17. **Second method (mandatory).** Every valuation is cross-checked with the cross-check METHOD RULE names, and the delta reconciled explicitly. A section explaining WHY the primary method fits is not a cross-check: a cross-check produces a second number and reconciles it to the first.
 
 18. **Scenario probabilities.** Assign an explicit probability to bull, base and bear (summing to 1). Three scenarios without weights do not produce an expected value, so a statement like "the price is below the intrinsic value in all scenarios" carries far less information than it appears to.
 
@@ -165,11 +166,15 @@ function scenarioJsonLine(name: "bull" | "base" | "bear"): string {
 // surfaces even when the PRIMARY method (a DCF there) has no `multiple` at all for the
 // basis_same gate to check.
 // The assumptions are in percentage points: "%" alone let the model write 0.085.
-function assumptionsCrossCheckJson(): string {
+// `methodRule`: the valuation's second method is the one the rule names; a lens chooses its own.
+function assumptionsCrossCheckJson({ methodRule }: { methodRule: boolean }): string {
   const unit = BRIDGE_UNIT;
+  const method = methodRule
+    ? "<the cross-check METHOD RULE names>"
+    : '<a SECOND method, structurally different from the primary one, from the same list as \\"method\\" — e.g. DDM, EV/RAB, SOTP>';
   return `  "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
   "crossCheck": {
-    "method": "<a SECOND method, structurally different from the primary one, from the same list as \\"method\\" — e.g. DDM, EV/RAB, SOTP>",
+    "method": "${method}",
     "intrinsicPerShare": <BASE scenario, pre-MoS, from the second method>,
     "reconciliation": "<1-2 sentences: why the two methods diverge>",
     "bridge": {
@@ -267,10 +272,10 @@ Does the company have a durable competitive advantage? Analyze:
 Rate the moat: **Wide** / **Narrow** / **None**, with justification.
 
 ## 3. Valuation Method — Why ${language === "Italiano" ? "questo metodo" : "this method"}?
-Explain why the chosen method is the most appropriate for this company and sector.
+State the company's valuation profile and the two methods METHOD RULE sets for it — the primary one and the cross-check — then explain in two or three sentences why that pair fits this company's economics. If FIXED VALUATION used another method, say which one and why.
 
 ### Cross-check (second method)
-Value the company with a SECOND, structurally different method (per rigor check 17 — not an explanation of why you picked the primary method, an actual second number) and reconcile the delta against your primary base-case intrinsic value explicitly.
+Present the cross-check METHOD RULE names — the second number of FIXED VALUATION, not an explanation of the primary method — and reconcile the delta against the primary base-case intrinsic value explicitly.
 
 ## 4. Key Financial Data & Quality Metrics
 Present the key data gathered in Step 2 in a structured way:
@@ -280,6 +285,7 @@ Present the key data gathered in Step 2 in a structured way:
 - Historical valuation context (how current multiples compare to the 3–5 year average)
 
 ### Dividend outlook — latest DPS, stated policy, three-year path per scenario and FCF coverage (omit for a non-payer, say so in one line)
+What pays each projected dividend is an amount PER SHARE, never a ratio: "coverPerShare" is that scenario's earnings ("coverKind": "eps") or free cash flow ("fcf") per share, and "paidOutPercentOfCover" the part of it the dividend takes (over 101, or null when the scenario earns nothing, it cannot pay a dividend above zero). Write the percentage as the payout, and the amount only as an amount.
 
 Then add a **"What must be true for the current price to be right"** subsection. Starting from the *authoritative current price*, do not stop at reporting what multiple it implies — SOLVE FOR WHAT MUST BE TRUE at your independently-anchored (history + peers) base multiple: the EBITDA/earnings level, or — for a commodity/cyclical name — the commodity price (once you FIX the multiple, per rigor check 10), that the current price would require to be correct. This is a **CONTROL, not the source of your base multiple** (rigor check 10). Then JUDGE whether those implied conditions are plausible — that judgment, not the bare gap, is the signal (e.g. "at ${language === "Italiano" ? "il prezzo corrente" : "the current price"} to be right at my Wx anchored multiple, EBITDA would need to be €Y bn, ${language === "Italiano" ? "il" : ""} Z% below/above the latest reported figure — I judge this [plausible/unlikely] because …"). If the price-implied level coincides with your anchored base, say so as a finding ("the market already prices my anchored multiple; there is little valuation edge here"), not as your method.
 
@@ -412,15 +418,19 @@ ${dateClause}
 ## No tools in this step
 You have no web search here. A separate research step already ran: its notes are in the user message under WEB UPDATE, with a source and a date for every fact. Wherever a rule in this prompt tells you to search, verify or check on the web, read WEB UPDATE instead; what it does not cover you state as unverified in your rationale — never as a fact, never a guess. Wherever a rule in this prompt asks for a report section or subsection, decide its content now: the figures go in the JSON, the reasoning in your rationale.
 
-## Step 1 — Identify sector and method
-Identify the company's sector and choose the valuation method:
-- **DCF** (discounted cash flow, 5 to 10 explicit years): Technology, Healthcare, Consumer Goods, Industrials, Communication Services
-- **DDM** (dividend discount model): Utilities, companies with stable multi-year dividend history
-- **EV/EBITDA** (enterprise value multiple): Energy, Materials, Mining
-- **P/B** (price-to-book): Banks, Insurance, Financial Services
-- **NAV / SOTP**: REITs, holding companies, conglomerates with separable segments, asset-heavy businesses valued on appraised assets
-- **P/E**: mature, stable-margin businesses where earnings are the cleanest driver (consumer staples, some industrials) — only when EV/EBITDA bridge items are immaterial
-- **EV/RAB**: regulated networks (as the primary method when regulation sets the return; otherwise as the cross-check of rigor 17)
+## Step 1 — The method is set by the company's profile
+The user message carries METHOD RULE: the company's valuation profile and the two methods you must use — the primary one, which gives the bull/base/bear values, and the cross-check. The rule is computed by the tool from the dataset; you do not choose the methods.
+
+| Profile | Primary method | Cross-check |
+|---|---|---|
+| operating | DCF on the flows you declare in "dcf" | EV/EBITDA on the company's own history (leverBasis is for the primary method only) |
+| financial | P/B, justified: (ROE − g) / (cost of equity − g), leverBasis.kind "formula" | P/E on the company's own history |
+| regulated | EV/EBITDA on the company's own history | DCF (its flows stay in your rationale: "dcf" is for a primary DCF only) |
+| holding | NAV or SOTP: the sum of the assets or stakes, each at its own value | P/B on the company's own history |
+
+Whatever the profile, when the company has paid out at least half of its earnings over the last three years, the cross-check is a DDM: METHOD RULE says so, with the payout it measured.
+Still identify the sector in "sector": it describes the company, it no longer selects the method.
+If the method the rule asks for cannot be applied to this company, use the nearest one, say why in your rationale, and expect the method check to fail: an explained failure is right, a silent substitution is not.
 
 ${step2Intro}
 
@@ -442,20 +452,20 @@ Do not fabricate numbers. If a data point is in neither the dataset nor WEB UPDA
 ${DATASET_RULES_BLOCK}
 ${COST_OF_CAPITAL_BLOCK}
 ## Step 3 — Compute 3 scenarios (Bull / Base / Bear)
-Apply the chosen method with three scenario sets. For each scenario compute:
+Apply the primary method METHOD RULE names with three scenario sets. For each scenario compute:
 - Intrinsic fair value per share
 - Upside/downside of the intrinsic value vs current price (%)
 You do not apply a margin of safety and you do not compute a buy price. The tool computes the margin itself — from the width of your scenarios, the distance of your cross-check, the spread of independent valuations of this company when the run makes several, its size, and the two judgments below — and writes the buy price from your intrinsic values.
 
-**DDM**: 2-stage — 10 explicit dividend years + Gordon Growth terminal. Cost of equity via CAPM.
+**DDM (as the cross-check).** Three explicit years — your BASE dividend path — then Gordon growth at "dividends.longTermGrowth", each dividend discounted at the end of its year at costOfCapital.costOfEquity: value = Σ DPS_t / (1 + Ke)^t + [DPS_3 × (1 + g) / (Ke − g)] / (1 + Ke)^3. The code redoes this sum from your JSON.
 **EV/EBITDA**: EV = EBITDA × multiple → subtract net debt → subtract minority interests, preferred equity and unfunded pension/decommissioning liabilities → add associates/JVs carried at equity → divide by shares. When consolidated EBITDA includes subsidiaries that are not wholly owned (third-party or JV stakes), the minority share of that value is not shareholders' — never treat EV − net debt as equity.
-**P/B**: Fair value = Book Value per Share × target P/B multiple.
+**P/B (financial profile).** Fair value = book value per share × the justified multiple (ROE − g) / (Ke − g). The ROE is the return you expect the company to earn through the cycle, not last year's; say where it comes from in leverBasis.note.
 
 ${LEVER_AND_DCF_BLOCK}
 
 **Sensitivity (mandatory).** Choose the two levers that move your BASE value most — the valuation lever (multiple, WACC, cost of equity, cap rate) and the operating driver (EBITDA/FCF/DPS of the driver year, or terminal growth) — and recompute the base-case intrinsic value per share on a 3×3 grid (low/base/high for each lever, the base of each lever being exactly what your base case uses). The centre cell IS your base intrinsic value: if it is not, your base case is not what you say it is. Report the grid in the JSON "sensitivity" field.
 
-**Dividend path (mandatory when the company pays a dividend).** State the latest complete fiscal year's total ordinary DPS (interim + final, specials excluded) and the company's stated payout policy, then project the annual ORDINARY DPS for the next three fiscal years under each scenario, on the same basis as that latest DPS (interim + final, specials excluded), consistent with that scenario's cash generation (rigor check 15: a dividend that FCF cannot cover is a risk, not a support). Report it in the JSON "dividends" field; emit "dividends": null for a non-payer.
+**Dividend path (mandatory when the company pays a dividend).** State the latest complete fiscal year's total ordinary DPS (interim + final, specials excluded) and the company's stated payout policy, then project the annual ORDINARY DPS for the next three fiscal years under each scenario, on the same basis. Each scenario's dividend must be payable by THAT scenario: beside every year give "cover", the earnings per share of that scenario and year — or its free cash flow per share when the company pays out of cash flow rather than earnings (say which in "coverKind"). A bear case that keeps the base case's dividend while its earnings fall is not a bear case. Give "longTermGrowth", the growth of the dividend after the third year, in percentage points: it cannot exceed assumptions.terminalGrowth, and the code checks it. Report it all in the JSON "dividends" field; emit "dividends": null for a non-payer.
 
 **Units.** Every monetary figure inside the bridges (driverValue, netDebt, minorities) is on ONE scale, declared once in "units"; shares are on the same scale (millions of currency ⇔ millions of shares). Per-share values (intrinsicValue, intrinsicPerShare, DPS) are plain currency units.
 
@@ -473,7 +483,7 @@ ${UNITS_JSON_LINE}
 ${scenarioJsonLine("bull")},
 ${scenarioJsonLine("base")},
 ${scenarioJsonLine("bear")},
-${assumptionsCrossCheckJson()},
+${assumptionsCrossCheckJson({ methodRule: true })},
 ${declaredLeversJson()}
   "judgments": { "cyclicality": "low" | "medium" | "high", "predictability": "low" | "medium" | "high", "note": "<one sentence for each judgment>" },
   "sensitivity": {
@@ -481,7 +491,7 @@ ${declaredLeversJson()}
     "leverB": { "name": "<the operating driver, e.g. \\"EBITDA 2026e\\" or \\"terminal growth\\">", "values": [<low>, <base>, <high>] },
     "intrinsicPerShare": [[<a1b1>, <a1b2>, <a1b3>], [<a2b1>, <BASE — must equal base.bridge.intrinsicPerShare>, <a2b3>], [<a3b1>, <a3b2>, <a3b3>]]
   },
-  "dividends": null | { "policy": "<one sentence>", "lastDps": <total ordinary DPS of the latest complete fiscal year>, "path": [ { "year": <next FY end year>, "bull": <DPS>, "base": <DPS>, "bear": <DPS> }, { "year": <+1> ... }, { "year": <+2> ... } ] } — every "path" DPS is the annual ORDINARY DPS, on the same basis as lastDps (interim + final, specials excluded)
+  "dividends": null | { "policy": "<one sentence>", "lastDps": <total ordinary DPS of the latest complete fiscal year>, "longTermGrowth": <pp, growth of the dividend after the third year>, "coverKind": "eps" | "fcf", "path": [ { "year": <next FY end year>, "bull": <DPS>, "base": <DPS>, "bear": <DPS>, "cover": { "bull": <EPS or FCF per share of that scenario>, "base": <…>, "bear": <…> } }, { "year": <+1> ... }, { "year": <+2> ... } ] } — every "path" DPS is the annual ORDINARY DPS, on the same basis as lastDps (interim + final, specials excluded)
 }
 \`\`\`
 
@@ -497,8 +507,9 @@ function priceClauses(currentDate: string): { dateClause: string } {
 
 /**
  * User message of the valuation: the ticker, the run's price (the quote taken when the run
- * started), the web update's notes, its facts as FIXED INPUTS and the dataset section (raw paste, extract, row sources,
- * anchors, warnings).
+ * started), the web update's notes, its facts as FIXED INPUTS, the methods its profile sets as
+ * METHOD RULE and the dataset section (raw paste, extract, row sources, anchors, warnings).
+ * @param methodRuleText formatMethodRuleForPrompt (lib/grounding/method-rule.ts).
  */
 export function buildValuationUserPrompt({
   ticker,
@@ -508,6 +519,7 @@ export function buildValuationUserPrompt({
   grounding,
   updateNotes,
   facts,
+  methodRuleText,
 }: {
   ticker: string;
   currentPrice: number;
@@ -518,17 +530,20 @@ export function buildValuationUserPrompt({
   // The notes' facts block, parsed; null when they carry none (then every line but the
   // premium says "not found").
   facts: UpdateFacts | null;
+  methodRuleText: string;
 }): string {
   const { dateClause } = priceClauses(currentDate);
   return `Value ${ticker}. Current price: ${formatBarePrice(currentPrice)} ${currency} — this is the authoritative market price of this run. Use it for all upside/downside math.${dateClause}
 
-Take the historical financial data from the authoritative data below and the recent facts from WEB UPDATE. Then choose the appropriate valuation method and compute the fair values for the bull/base/bear scenarios, following the required format.
+Take the historical financial data from the authoritative data below and the recent facts from WEB UPDATE. Then apply the methods METHOD RULE names and compute the intrinsic values for the bull/base/bear scenarios, following the required format.
 
 --- WEB UPDATE (researched ${currentDate}) ---
 ${stripUpdateFacts(updateNotes)}
 --- END WEB UPDATE ---
 
 ${formatUpdateFactsForPrompt(facts, EQUITY_RISK_PREMIUM_PP)}
+
+${methodRuleText}
 
 ${formatGroundingForPrompt(grounding)}`;
 }
@@ -564,13 +579,14 @@ Rules:
 - The headings above are a template written in English: translate every heading and subheading into ${language} (keep each section's "## N." number, its order and its figures), never copy their English words.
 - Write the entire report in ${language} — every word, header, and disclaimer. Use ONLY the writing system of ${language}: never emit stray characters from another script (e.g. no CJK/Chinese/Japanese/Korean characters when the language is not one of those). If a foreign-script word slips in, replace it with its ${language} equivalent.
 - Cite your sources (e.g. "According to [source]...")
-- The reader sees the report alone. Never write the name of a block of the user message or of a JSON field (FIXED VALUATION, RATIONALE, WEB UPDATE, "marginOfSafety.factors"): say what it holds, in plain words, and cite the source a fact came from.
+- The reader sees the report alone. Never write the name of a block of the user message or of a JSON field (FIXED VALUATION, RATIONALE, WEB UPDATE, METHOD RULE, "marginOfSafety.factors"): say what it holds, in plain words, and cite the source a fact came from.
 - Close section 10 with this disclaimer, written in ${language}: "⚠️ This report is for informational purposes only and does not constitute financial advice."`;
 }
 
 /**
  * First message of both report halves, byte for byte the same in each (the cached prefix):
- * the fixed valuation, its rationale, the web notes and the dataset, all read from the row.
+ * the fixed valuation, its rationale, the web notes, the methods its profile set and the
+ * dataset, all read from the row.
  */
 export function buildReportUserPrompt({
   ticker,
@@ -583,6 +599,7 @@ export function buildReportUserPrompt({
   updateNotes,
   resultJson,
   memo,
+  methodRuleText,
 }: {
   ticker: string;
   currentPrice: number;
@@ -594,6 +611,7 @@ export function buildReportUserPrompt({
   updateNotes: string;
   resultJson: string;
   memo: string;
+  methodRuleText: string;
 }): string {
   const { dateClause } = priceClauses(currentDate);
   const mosClause = ` The margin of safety is ${mosPercent}%, computed by the tool (FIXED VALUATION, "marginOfSafety" lists its factors): each scenario's "fairValue" is the buy price after it.`;
@@ -606,6 +624,8 @@ ${memo}
 --- WEB UPDATE (researched ${currentDate}) ---
 ${updateNotes}
 --- END ---
+
+${methodRuleText}
 
 ${formatGroundingForPrompt(grounding)}
 
@@ -780,7 +800,7 @@ ${UNITS_JSON_LINE}
 ${scenarioJsonLine("bull")},
 ${scenarioJsonLine("base")},
 ${scenarioJsonLine("bear")},
-${assumptionsCrossCheckJson()},
+${assumptionsCrossCheckJson({ methodRule: false })},
 ${costOfCapitalJsonLine()}${killPriceLine}
 }
 \`\`\`
@@ -798,7 +818,7 @@ ${UNITS_JSON_LINE}
 ${scenarioJsonLine("bull")},
 ${scenarioJsonLine("base")},
 ${scenarioJsonLine("bear")},
-${assumptionsCrossCheckJson()},
+${assumptionsCrossCheckJson({ methodRule: false })},
 ${costOfCapitalJsonLine()}${killPriceLine},
   "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact your critique argued, or \\"gate: <code>\\" when repairing a failed gate moved the number — required for every entry>" }]
 }

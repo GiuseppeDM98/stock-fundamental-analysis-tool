@@ -23,6 +23,7 @@ import OpenPositionBanner from "@/components/open-position-banner";
 import { formatLensRange, lensSide } from "@/lib/format-estimate";
 import { lensSideWords } from "@/lib/i18n/lens-side";
 import { sameCurrency } from "@/lib/grounding/currency";
+import { requiredMethods } from "@/lib/grounding/method-rule";
 import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { readValuation } from "@/lib/report/valuation-read";
 import type { DeepValueResult } from "@/components/report/types";
@@ -152,6 +153,11 @@ function ValuationBody({
   const ready = price.status === "ready" ? price : null;
   const updateFacts = useMemo(() => parseUpdateFacts(updateNotesMd), [updateNotesMd]);
 
+  // The methods the profile of THIS analysis set, never the dataset's current one: it can have
+  // been corrected since.
+  const profile = result.run?.profile;
+  const required = groundingExtract && profile ? requiredMethods(groundingExtract, profile, updateFacts?.sharesOutstanding?.value ?? null) : null;
+
   // The verdict of THIS analysis (not of the ticker's newest one) against the page's one
   // price; on the price saved with the analysis it still shows, and says which price it is.
   // A lens finishing here never moves the verdict: its value enters the lenses' range and the
@@ -242,6 +248,7 @@ function ValuationBody({
             extract={groundingExtract}
             price={ready ? { value: ready.value, currency: ready.currency } : null}
             position={position ? { weightedAvgCost: position.weightedAvgCost, currency: position.currency } : null}
+            required={required}
           />
         </div>
       )}

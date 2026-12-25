@@ -31,6 +31,7 @@ import {
   buildReportContinuationPrompt,
 } from "@/lib/ai/deep-value-prompts";
 import {
+  readSavedResult,
   NOTES_START_MARKER,
   REPORT_START_MARKER,
   hasDeclaredIntrinsic,
@@ -55,12 +56,14 @@ import { UNIT_SCALE } from "@/lib/report/units";
 import { MIN_VALID_SAMPLES, intrinsicTriple, pickMedianSample, valuationSampleCount, type ValuationSample } from "@/lib/report/valuation-samples";
 import { checkValuationBridges, type GateCode } from "@/lib/grounding/postcheck";
 import { sameCurrency } from "@/lib/grounding/currency";
+import { datasetProfile, formatMethodRuleForPrompt, requiredMethods } from "@/lib/grounding/method-rule";
 import { AnalysisRunGone } from "@/lib/analysis-run-errors";
 import { callSiteDefaultEffort, capEffort, type AiEffort, type AiModelId, type AiSettings } from "@/types/ai-settings";
 import type { AnalystResult } from "@/components/report/types";
 import type { DeepValuePhase } from "@/types/ai-run";
 import type { GroundingPromptContext } from "@/lib/grounding/prompt-format";
 import type { StoredDataset } from "@/types/dataset";
+import type { ValuationProfile } from "@/types/grounding";
 
 /** When the valuations still in flight are dropped and the run decides with those that
  *  arrived: the one lever that keeps the phase under 240 s (the slowest single valuation
@@ -226,9 +229,16 @@ type SampleOutcome =
   | { ok: false; reason: "refusal" | "max_tokens" | "no_valuation" | "deadline" }
   | { ok: false; reason: "error"; error: unknown };
 
+/** The methods `profile` sets on this run's dataset, as the prompts print them. The shares are the
+ *  web update's where the dataset has none. */
+function methodRuleText(ctx: PhaseContext, profile: ValuationProfile, updateNotes: string): string {
+  const shares = parseUpdateFacts(updateNotes)?.sharesOutstanding?.value ?? null;
+  return formatMethodRuleForPrompt(requiredMethods(ctx.grounding.extract, profile, shares));
+}
+
 /** The request every valuation of the run sends, byte for byte the same: the second to the
  *  fifth read the prompt cache the first one writes, and none can know which one it is. */
-function valuationParams(ctx: PhaseContext, settings: AiSettings, updateNotes: string): StreamParams {
+function valuationParams(ctx: PhaseContext, settings: AiSettings, updateNotes: string, profile: ValuationProfile): StreamParams {
   const { claimed } = ctx;
   return {
     ...modelBase(settings),
@@ -247,6 +257,7 @@ function valuationParams(ctx: PhaseContext, settings: AiSettings, updateNotes: s
           grounding: ctx.grounding,
           updateNotes,
           facts: parseUpdateFacts(updateNotes),
+          methodRuleText: methodRuleText(ctx, profile, updateNotes),
         }),
       },
     ],
@@ -397,8 +408,8 @@ function pricedValuation(ctx: PhaseContext, chosen: Candidate, group: Candidate[
 /** The gates the valuation fails at the price of the run, with the facts of its own notes.
  *  `mosPercent` is the margin the buy prices were just written with, never the row's: on a
  *  retry the row still holds the one of the attempt before. */
-function failedGatesOf(ctx: PhaseContext, result: AnalystResult, mosPercent: number): GateCode[] {
-  const check = checkValuationBridges(result, mosPercent, ctx.currentPrice, ctx.currency, ctx.grounding.extract, parseUpdateFacts(ctx.claimed.updateNotesMd));
+function failedGatesOf(ctx: PhaseContext, result: AnalystResult, mosPercent: number, profile: ValuationProfile): GateCode[] {
+  const check = checkValuationBridges(result, mosPercent, ctx.currentPrice, ctx.currency, ctx.grounding.extract, parseUpdateFacts(ctx.claimed.updateNotesMd), { profile });
   return check?.gates.filter((gate) => gate.status === "fail").map((gate) => gate.code) ?? [];
 }
 
@@ -409,7 +420,10 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
   const { claimed } = ctx;
   if (!claimed.updateNotesMd) return failMissingInput(ctx, ch, "web update");
   const settings = phaseModelSettings("valuation", ctx.aiSettings);
-  const params = valuationParams(ctx, settings, claimed.updateNotesMd);
+  // The profile of this request, for its prompt, its gates and the row: a correction made while
+  // it runs is for the next one.
+  const profile = datasetProfile(ctx.grounding.extract);
+  const params = valuationParams(ctx, settings, claimed.updateNotesMd, profile);
   const count = valuationSampleCount(settings.model);
 
   const outcomes = count === 1 ? [await runOneSample(ctx, params, 1)] : await runSamples(ctx, params, count, ch);
@@ -428,7 +442,7 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
   // The one place the margin, the contract and the run's facts are written: from here on a
   // missing declaration is a failed check, not an analysis saved before the checks existed.
   const priced = pricedValuation(ctx, chosen, group, samples);
-  const result: AnalystResult = { ...priced.result, run: { samples, failedGates: failedGatesOf(ctx, priced.result, priced.percent) } };
+  const result: AnalystResult = { ...priced.result, run: { samples, failedGates: failedGatesOf(ctx, priced.result, priced.percent, profile), profile } };
   if ((await finishValuationPhase(claimed, { result, memo: chosen.memo, mosPercent: priced.percent })) === 0) return sendGone(ctx, ch);
   ch.send({ type: "done", analysisId: claimed.id });
   return chosen.stopReason ?? "unknown";
@@ -458,6 +472,8 @@ export async function runReportPart(ctx: PhaseContext, ch: Channel): Promise<str
     // The chosen valuation alone, without the others it was picked from.
     resultJson: resultJsonForPrompt(claimed.resultJson),
     memo: claimed.valuationMemo ?? "",
+    // The rule the valuation was made under, also when the dataset's profile was corrected since.
+    methodRuleText: methodRuleText(ctx, readSavedResult(claimed.resultJson)?.run?.profile ?? datasetProfile(ctx.grounding.extract), claimed.updateNotesMd ?? ""),
   });
   const messages: Anthropic.MessageParam[] = last
     ? [

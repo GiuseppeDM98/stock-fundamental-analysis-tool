@@ -40,6 +40,8 @@ const GROUNDING = buildGroundingPromptContext(
   "EUR"
 );
 
+const METHOD_RULE = "METHOD RULE (computed by the tool from the dataset)\n- Profile: operating\n- Primary method: DCF\n- Cross-check: EV/EBITDA — payout 37% on 3 of the last 3 fiscal years, under the 50% threshold";
+
 // Invented, round figures for the phases after the web update.
 const RESULT_JSON = JSON.stringify({ method: "EV/EBITDA", currency: "EUR", bull: { fairValue: 12 }, base: { fairValue: 10 }, bear: { fairValue: 8 } });
 const REPORT_HEADINGS = [
@@ -90,7 +92,7 @@ describe("Deep Value valuation prompt — no tools, a rationale, the JSON last",
 
   it("puts the dividend path on the same ordinary-DPS basis as lastDps, in the sentence and the template", () => {
     expect(valuation).toContain(
-      "then project the annual ORDINARY DPS for the next three fiscal years under each scenario, on the same basis as that latest DPS (interim + final, specials excluded)"
+      "then project the annual ORDINARY DPS for the next three fiscal years under each scenario, on the same basis."
     );
     expect(valuation).toContain('every "path" DPS is the annual ORDINARY DPS, on the same basis as lastDps (interim + final, specials excluded)');
   });
@@ -114,12 +116,48 @@ describe("Deep Value valuation prompt — no tools, a rationale, the JSON last",
     expect(valuation).toContain("**Units.** Every monetary figure inside the bridges");
   });
 
-  it("offers the extended method list, in Step 1 and in the template", () => {
+  it("sets the methods by the profile and leaves none to choose", () => {
     expect(valuation).toContain(`"method": "<${METHODS}>"`);
-    expect(valuation).toContain("- **NAV / SOTP**:");
-    expect(valuation).toContain("- **P/E**:");
-    expect(valuation).toContain("- **EV/RAB**:");
-    expect(valuation).toContain("- **DDM** (dividend discount model)");
+    expect(valuation).toContain("## Step 1 — The method is set by the company's profile");
+    for (const row of ["| operating | DCF", "| financial | P/B, justified", "| regulated | EV/EBITDA", "| holding | NAV or SOTP"]) expect(valuation).toContain(row);
+    expect(valuation).toContain('"method": "<the cross-check METHOD RULE names>"');
+    expect(valuation).toContain("cross-checked with the cross-check METHOD RULE names");
+    const user = buildValuationUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", grounding: GROUNDING, updateNotes: "", facts: null, methodRuleText: METHOD_RULE });
+    expect(user).toContain(`\n\n${METHOD_RULE}\n\n`);
+    expect(user).toContain("Then apply the methods METHOD RULE names");
+    for (const text of [valuation, user]) {
+      expect(text).not.toMatch(/choose the (appropriate )?valuation method/i);
+      expect(text).not.toContain("Pick the method");
+      expect(text).not.toContain("a SECOND method, structurally different");
+    }
+  });
+
+  it("tells the report that a cover is an amount per share, beside the part of it paid out", () => {
+    const system = buildReportSystemPrompt({ language: "English", part: "first" } as never);
+    expect(system).toContain('What pays each projected dividend is an amount PER SHARE, never a ratio: "coverPerShare"');
+    expect(system).toContain('"paidOutPercentOfCover" the part of it the dividend takes');
+  });
+
+  it("asks what pays each scenario's dividend, its growth, and the DDM sum the code redoes", () => {
+    expect(valuation).toContain('"longTermGrowth": <pp, growth of the dividend after the third year>, "coverKind": "eps" | "fcf"');
+    expect(valuation).toContain('"cover": { "bull": <EPS or FCF per share of that scenario>');
+    expect(valuation).toContain("Each scenario's dividend must be payable by THAT scenario");
+    expect(valuation).toContain("value = Σ DPS_t / (1 + Ke)^t + [DPS_3 × (1 + g) / (Ke − g)] / (1 + Ke)^3");
+  });
+
+  it("prints the dataset without its profile: the rule beside it is the only place that names one", () => {
+    const dataset = makeExtract({
+      meta: makeMeta({ units: "millions", profile: "holding", profileSource: "decider", profileReason: "motivo-fenicottero" }),
+      financials: [makeFinancialsRow({ fiscalYear: 2025, ebitda: 1000 })],
+    });
+    const grounding = buildGroundingPromptContext([], dataset, 10, "EUR");
+    const blind = buildAnalystBlindUserPrompt({ ticker: "T", language: "English", facts: null, grounding });
+    const user = buildValuationUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", grounding, updateNotes: "", facts: null, methodRuleText: METHOD_RULE });
+    for (const text of [blind, user]) {
+      expect(text).not.toContain("motivo-fenicottero");
+      expect(text).not.toContain("profileSource");
+      expect(text).not.toContain("holding");
+    }
   });
 
   it("asks for the cost of capital piece by piece, the lever's origin and the flows of a DCF", () => {
@@ -151,6 +189,7 @@ describe("Deep Value valuation prompt — no tools, a rationale, the JSON last",
       grounding: GROUNDING,
       updateNotes: notes,
       facts: parseUpdateFacts(notes),
+      methodRuleText: METHOD_RULE,
     });
     expect(user).toContain("FIXED INPUTS (found by the research step; you do not choose them)");
     expect(user).toContain("- Risk-free rate: 3.45%");
@@ -197,6 +236,12 @@ describe("Deep Value report prompt — the fixed numbers explained, in two answe
     expect(report).toContain("no JSON block.");
   });
 
+  it("explains the pair of methods the rule set, without naming its block to the reader", () => {
+    expect(report).toContain("State the company's valuation profile and the two methods METHOD RULE sets for it");
+    expect(report).toContain("(FIXED VALUATION, RATIONALE, WEB UPDATE, METHOD RULE,");
+    expect(report).not.toContain("Explain why the chosen method");
+  });
+
   it("opens each answer with the report marker and splits the sections 1–4 / 5–10", () => {
     expect(report).toContain(`Start each answer with the exact line:\n${REPORT_START_MARKER}\n`);
     expect(report).toContain("You write sections 1–4 in your first answer and sections 5–10 in your second.");
@@ -220,10 +265,12 @@ describe("Deep Value report prompt — the fixed numbers explained, in two answe
       updateNotes: "Nothing after FY2025.",
       resultJson: RESULT_JSON,
       memo: "Median multiple.",
+      methodRuleText: METHOD_RULE,
     });
     expect(user).toContain("--- FIXED VALUATION ---\n{\n");
     expect(user).toContain("--- RATIONALE ---\nMedian multiple.");
     expect(user).toContain("Nothing after FY2025.");
+    expect(user).toContain(`--- END ---\n\n${METHOD_RULE}\n\n`);
     expect(user).toContain("Write sections 1 to 4 now, in English.");
     expect(user).not.toContain("1 to 5");
   });
@@ -292,6 +339,11 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
     expect(lens).toContain("**PHASE 1 — this message has NO report.**");
     expect(lens).not.toContain("## Your own independent valuation (MANDATORY)\n");
     expect(lens).not.toContain("\n- Close the critique with");
+  });
+
+  it("lets a lens choose its own method and its own second one", () => {
+    expect(lens).not.toContain("METHOD RULE");
+    expect(lens.split('"method": "<a SECOND method, structurally different from the primary one, from the same list as \\"method\\" — e.g. DDM, EV/RAB, SOTP>"')).toHaveLength(3);
   });
 
   it("carries units and a bridge with the bridge rule, but no sensitivity or dividends", () => {
@@ -421,7 +473,7 @@ describe("the margin of safety is the tool's, not the model's", () => {
   ];
   const valuationMessages = [
     buildValuationSystemPrompt({ language: "English", grounding: EMPTY }),
-    buildValuationUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", grounding: EMPTY, updateNotes: "", facts: null }),
+    buildValuationUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", grounding: EMPTY, updateNotes: "", facts: null, methodRuleText: "" }),
   ];
   const lensSystems = (["skeptic", "optimist", "quality"] as const).map((angle) => buildAnalystSystemPrompt({ angle, grounding: EMPTY }));
 
@@ -452,7 +504,7 @@ describe("the margin of safety is the tool's, not the model's", () => {
     // A real Italian run (2026-12-25) printed «FIXED VALUATION, alla voce "marginOfSafety.factors"».
     expect(report).toContain("Never write the name of a block of the user message or of a JSON field");
     expect(report).not.toContain("the user's chosen input");
-    const message = buildReportUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", language: "English", mosPercent: 30, grounding: EMPTY, updateNotes: "", resultJson: "{}", memo: "" });
+    const message = buildReportUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", language: "English", mosPercent: 30, grounding: EMPTY, updateNotes: "", resultJson: "{}", memo: "", methodRuleText: "" });
     expect(message).toContain("The margin of safety is 30%, computed by the tool");
   });
 });

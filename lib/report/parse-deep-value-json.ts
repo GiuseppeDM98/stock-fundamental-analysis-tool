@@ -28,6 +28,7 @@ import type {
   ValuationBridge,
   ValuationUnits,
 } from "@/components/report/types";
+import { VALUATION_PROFILES } from "@/types/grounding";
 import { isGateCode } from "@/lib/grounding/gate-codes";
 import {
   JUDGMENT_LEVELS,
@@ -318,14 +319,24 @@ function sanitizeDividendYear(raw: unknown): DividendPathYear | undefined {
   const bear = finiteNumber(raw.bear);
   if (year === undefined || !Number.isInteger(year)) return undefined;
   if (bull === undefined || base === undefined || bear === undefined || bull < 0 || base < 0 || bear < 0) return undefined;
-  return { year, bull, base, bear };
+  const cover = sanitizeCover(raw.cover);
+  return { year, bull, base, bear, ...(cover && { cover }) };
+}
+
+/** Three finite numbers, below zero too (a bear in loss is a legitimate one), or nothing: the
+ *  year keeps its dividends, and the gate says the cover is missing. */
+function sanitizeCover(raw: unknown): DividendPathYear["cover"] {
+  if (!isObject(raw)) return undefined;
+  const [bull, base, bear] = [finiteNumber(raw.bull), finiteNumber(raw.base), finiteNumber(raw.bear)];
+  return bull === undefined || base === undefined || bear === undefined ? undefined : { bull, base, bear };
 }
 
 /**
  * The declared dividend outlook. `null` stays null — it is the model's statement that the
  * company pays nothing, which a gate reads differently from "not declared" (undefined).
  * An object needs a policy sentence, a finite non-negative lastDps and exactly three valid
- * years; anything else is undefined.
+ * years; anything else is undefined. The growth, the kind of cover and each year's cover are
+ * dropped one by one when malformed, never repaired.
  */
 export function sanitizeDividends(raw: unknown): DividendPath | null | undefined {
   if (raw === null) return null;
@@ -335,7 +346,15 @@ export function sanitizeDividends(raw: unknown): DividendPath | null | undefined
   if (!Array.isArray(raw.path) || raw.path.length !== 3) return undefined;
   const path = raw.path.map(sanitizeDividendYear);
   if (!path.every((year) => year !== undefined)) return undefined;
-  return { policy: raw.policy, lastDps, path: path as DividendPath["path"] };
+  const longTermGrowth = finiteNumber(raw.longTermGrowth);
+  const coverKind = raw.coverKind === "eps" || raw.coverKind === "fcf" ? raw.coverKind : undefined;
+  return {
+    policy: raw.policy,
+    lastDps,
+    path: path as DividendPath["path"],
+    ...(longTermGrowth !== undefined && { longTermGrowth }),
+    ...(coverKind && { coverKind }),
+  };
 }
 
 /** A cross-check needs a method name and a finite intrinsic to mean anything; its own
@@ -503,7 +522,8 @@ function marginOfSafetyOf(raw: unknown): MarginOfSafety | undefined {
 }
 
 /** The `run` of a stored result, whole or not at all: a half-read one would show a range or a
- *  spread that no run produced. */
+ *  spread that no run produced. Its profile alone may be missing (a run before 2026-12-25) or
+ *  unknown: then the checks that read it say so. */
 function runFactsOf(raw: unknown): RunFacts | undefined {
   const run = isObject(raw) ? raw.run : undefined;
   if (!isObject(run) || !Array.isArray(run.samples) || !Array.isArray(run.failedGates)) return undefined;
@@ -515,13 +535,30 @@ function runFactsOf(raw: unknown): RunFacts | undefined {
     if (bear === undefined || base === undefined || bull === undefined) return undefined;
     samples.push({ method: entry.method, bear, base, bull });
   }
-  return { samples, failedGates: run.failedGates };
+  const profile = VALUATION_PROFILES.find((p) => p === run.profile);
+  return { samples, failedGates: run.failedGates, ...(profile && { profile }) };
+}
+
+/** A path year as the report reads it: its cover named for what it is, an amount per share, with
+ *  the part of it the dividend takes worked out (null when there is nothing to pay from). Read
+ *  bare, "cover" 0.41 was told as 41% of the cash flow paid out, when the dividend took 76% of
+ *  it, and the bear case came out as the safest (2026-12-25). */
+function describeCover(year: unknown): unknown {
+  if (!isObject(year) || !isObject(year.cover)) return year;
+  const { cover, ...rest } = year;
+  const paidOut = (scenario: "bull" | "base" | "bear") => {
+    const dps = year[scenario];
+    const amount = cover[scenario];
+    return typeof dps === "number" && typeof amount === "number" && amount > 0 ? Math.round((dps / amount) * 100) : null;
+  };
+  return { ...rest, coverPerShare: cover, paidOutPercentOfCover: { bull: paidOut("bull"), base: paidOut("base"), bear: paidOut("bear") } };
 }
 
 /**
- * The stored valuation as the report's prompt carries it: without `run`. The report explains
- * the valuation that was chosen; shown the others, it would argue with numbers it is told are
- * final. A text that is not a JSON object comes back as it is.
+ * The stored valuation as the report's prompt carries it: without `run`, and with what pays
+ * each dividend spelled out. The report explains the valuation that was chosen; shown the
+ * others, it would argue with numbers it is told are final. A text that is not a JSON object
+ * comes back as it is.
  */
 export function resultJsonForPrompt(resultJson: string): string {
   let raw: unknown;
@@ -530,8 +567,10 @@ export function resultJsonForPrompt(resultJson: string): string {
   } catch {
     return resultJson;
   }
-  if (!isObject(raw) || !("run" in raw)) return resultJson;
+  if (!isObject(raw)) return resultJson;
   const { run: _run, ...rest } = raw;
+  const { dividends } = rest;
+  if (isObject(dividends) && Array.isArray(dividends.path)) rest.dividends = { ...dividends, path: dividends.path.map(describeCover) };
   return JSON.stringify(rest);
 }
 

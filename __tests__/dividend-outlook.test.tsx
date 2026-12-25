@@ -56,6 +56,7 @@ const renderCard = (props: Partial<Props> = {}) =>
       extract: extract(),
       price: { value: 11.4, currency: "EUR" },
       position: null,
+      required: null,
       ...props,
     })
   );
@@ -176,5 +177,77 @@ describe("hasDividendOutlook — when the saved page mounts the card", () => {
   it("does not mount on zeros alone with nothing declared, nor without either", () => {
     expect(hasDividendOutlook(result({ dividends: undefined }), zeros)).toBe(false);
     expect(hasDividendOutlook(result({ dividends: undefined }), null)).toBe(false);
+  });
+});
+
+describe("DividendOutlook — the implied return and what pays each dividend", () => {
+  const cost = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9 };
+  const cover = { bull: 1, base: 0.95, bear: -0.2 };
+  const declared: DividendPath = { ...PATH, longTermGrowth: 1.5, coverKind: "eps", path: [{ ...PATH.path[0], cover }, { ...PATH.path[1], cover }, PATH.path[2]] };
+  const paying = (ratio: number) => ({ profile: "regulated" as const, primary: ["EV/EBITDA"], crossCheck: ["DDM"], payout: { ratio, years: 3 } });
+  const props = { result: result({ costOfCapital: cost, dividends: declared }), required: paying(0.6) };
+
+  it("writes the return the price implies beside the cost of equity, over the threshold alone", () => {
+    const { unmount } = renderCard(props);
+    // 0.42 over 11.40 is 3.7%, plus 1.5%.
+    expect(screen.getByText("Implied return 5.2% (yield 3.7% + long-term growth 1.5%) · cost of equity 9.0%")).toBeInTheDocument();
+    unmount();
+    renderCard({ ...props, required: paying(0.49) });
+    expect(screen.queryByText(/Implied return/)).toBeNull();
+  });
+
+  it("writes none on a price in another currency, on an analysis saved before profiles, or for a non-payer", () => {
+    for (const other of [{ price: { value: 11.4, currency: "USD" } }, { required: null }, { result: result({ costOfCapital: cost, dividends: null }) }]) {
+      const { unmount } = renderCard({ ...props, ...other });
+      expect(screen.queryByText(/Implied return/)).toBeNull();
+      unmount();
+    }
+  });
+
+  it("shows under each projected dividend what pays it, a loss too, and leaves a year without it bare", () => {
+    renderCard(props);
+    const table = screen.getByTestId("dividend-path-table");
+    const rows = within(table).getAllByRole("row").map((row) => [...row.children].map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ["Fiscal year", "Bear", "Base", "Bull"],
+      ["2026", "0.380EPS -0.200", "0.420EPS 0.950", "0.440EPS 1.00"],
+      ["2027", "0.360EPS -0.200", "0.440EPS 0.950", "0.470EPS 1.00"],
+      ["2028", "0.340", "0.460", "0.500"],
+    ]);
+  });
+
+  it("leaves the path out of the chart's hidden table when it is written beside it, and in it otherwise", () => {
+    const hidden = () => [...document.querySelector("table.sr-only")!.querySelectorAll("tr")].map((row) => [...row.children].map((cell) => cell.textContent));
+    const { unmount } = renderCard(props);
+    expect(hidden()[0]).toEqual(["Fiscal year", "Reported DPS (EUR)"]);
+    expect(hidden().at(-1)).toEqual(["2025", "0.40"]);
+    expect(document.querySelector("table.sr-only caption")).toHaveTextContent("Reported DPS");
+    unmount();
+    const { unmount: unmountBare } = renderCard({ ...props, extract: null });
+    expect(document.querySelector("table.sr-only")).toBeNull();
+    unmountBare();
+    renderCard();
+    expect(hidden()[0]).toEqual(["Fiscal year", "Reported DPS (EUR)", "Bull", "Base", "Bear"]);
+    expect(hidden().at(-1)![0]).toBe("2028");
+  });
+
+  it("shows the three-year payout that sets the cross-check after the last year's", () => {
+    const { unmount } = renderCard({ required: { ...paying(1.314), payout: { ratio: 1.314, years: 2 } } });
+    expect(tile("Cumulative payout (2y)")).toBe("131.4%");
+    unmount();
+    // Under the threshold, however close: 49.96% is not half.
+    const { unmount: unmountClose } = renderCard({ required: paying(0.4996) });
+    expect(tile("Cumulative payout (3y)")).toBe("49.9%");
+    unmountClose();
+    renderCard();
+    expect(screen.queryByText(/Cumulative payout/)).toBeNull();
+  });
+
+  it("names the free cash flow when the company pays out of it, and draws no table without a cover", () => {
+    const { unmount } = renderCard({ ...props, result: result({ dividends: { ...declared, coverKind: "fcf" } }) });
+    expect(screen.getByTestId("dividend-path-table")).toHaveTextContent("FCF 0.950");
+    unmount();
+    renderCard();
+    expect(screen.queryByTestId("dividend-path-table")).toBeNull();
   });
 });

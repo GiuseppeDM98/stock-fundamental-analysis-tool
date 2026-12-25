@@ -15,9 +15,11 @@ vi.mock("@prisma/adapter-libsql", () => ({
   },
 }));
 const update = vi.fn();
+const create = vi.fn();
 vi.mock("@/generated/prisma/client", () => ({
   PrismaClient: class {
     analysis = { update };
+    financialDataset = { create };
     $disconnect = async () => {};
   },
 }));
@@ -47,6 +49,23 @@ describe("comparison-run", () => {
   it("export refuses it too, and writes nothing", async () => {
     await expect(exportAnalysis("an1", "never-written.json", REMOTE)).rejects.toThrow("comparison-run export: refusing to run against database URL");
     expect(opened).not.toHaveBeenCalled();
+  });
+});
+
+describe("comparison-run import", () => {
+  const importing = async (profile?: "regulated") => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "import-")), "export.json");
+    const meta = { reportingCurrency: "EUR", units: "millions", latestPeriodLabel: null, fiscalYearEnd: null };
+    const datasetMeta = { ticker: "QKKA", createdAt: "2026-01-01T00:00:00.000Z", origin: "web", pasteDatasetId: null, webDatasetId: null };
+    fs.writeFileSync(file, JSON.stringify({ dataset: { ticker: "QKKA", origin: "web", dataJson: JSON.stringify({ meta, financials: [], multiples: [], estimates: [], peers: [], datasetMeta }) } }));
+    create.mockReset().mockImplementation(async ({ data }: { data: object }) => ({ id: "ds1", ...data }));
+    await importDataset(file, "file:invented.db", profile);
+    return JSON.parse(create.mock.calls[0][0].data.dataJson).meta;
+  };
+
+  it("writes the classifier's profile on the dataset when it is given one, and leaves it alone otherwise", async () => {
+    expect(await importing("regulated")).toMatchObject({ units: "millions", profile: "regulated", profileSource: "decider" });
+    expect(await importing()).not.toHaveProperty("profile");
   });
 });
 

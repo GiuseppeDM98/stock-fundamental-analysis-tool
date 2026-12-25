@@ -8,6 +8,7 @@ import { researchToDataset } from "@/lib/ai/research-to-dataset";
 import type { EstimatesPartOutput, MarketPartOutput, StatementsPartOutput } from "@/lib/ai/research-schema";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
 import { RESEARCH_PARTS, type ResearchPart, type ResearchPartSummary } from "@/types/dataset";
+import type { ProfileFields } from "@/types/grounding";
 
 /** Parts a dataset can live without: the user may skip one that failed. */
 export const OPTIONAL_RESEARCH_PARTS: readonly ResearchPart[] = ["market", "estimates"];
@@ -23,7 +24,8 @@ export const RESEARCH_PART_BUDGET: Record<ResearchPart, { searches: number; fetc
 /** Whole PDFs the statements part may fetch; the other parts fetch none. */
 export const RESEARCH_MAX_PDFS = 2;
 
-type Done<T> = { status: "done"; output: T; seenUrls: string[]; searches: number; fetches: number; durationMs: number; servedBy: string | null };
+// The profile fields are written by the statements part alone, which asks the classifier first.
+type Done<T> = { status: "done"; output: T; seenUrls: string[]; searches: number; fetches: number; durationMs: number; servedBy: string | null } & Partial<ProfileFields>;
 export type ResearchPartRecord<T> = Done<T> | { status: "skipped" };
 
 export type ResearchPartRecords = {
@@ -60,7 +62,12 @@ export function combineResearchParts(records: ResearchPartRecords) {
 
   return {
     extract: {
-      meta: a.extract.meta,
+      meta: {
+        ...a.extract.meta,
+        profile: statements.profile ?? "operating",
+        profileSource: statements.profileSource ?? "default",
+        profileReason: statements.profileReason ?? null,
+      },
       financials: a.extract.financials,
       multiples: b?.extract.multiples ?? [],
       estimates: c?.extract.estimates ?? [],

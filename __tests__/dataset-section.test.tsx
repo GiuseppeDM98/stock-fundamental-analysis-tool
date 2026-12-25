@@ -20,6 +20,7 @@ const readStateMock = vi.fn();
 const mergeMock = vi.fn();
 const createPasteMock = vi.fn();
 const extractMock = vi.fn();
+const setProfileMock = vi.fn();
 vi.mock("@/lib/dataset-client", async (importOriginal) => ({
   // The real ResearchPartError: the hook tells a lost answer by its class.
   ...(await importOriginal<typeof import("@/lib/dataset-client")>()),
@@ -33,6 +34,7 @@ vi.mock("@/lib/dataset-client", async (importOriginal) => ({
   readResearchState: (...args: unknown[]) => readStateMock(...args),
   createMergedDataset: (...args: unknown[]) => mergeMock(...args),
   createPasteDataset: (...args: unknown[]) => createPasteMock(...args),
+  setDatasetProfile: (...args: unknown[]) => setProfileMock(...args),
 }));
 vi.mock("@/lib/grounding-client", () => ({ extractGrounding: (...args: unknown[]) => extractMock(...args) }));
 
@@ -126,6 +128,7 @@ beforeEach(() => {
   mergeMock.mockReset();
   createPasteMock.mockReset();
   extractMock.mockReset();
+  setProfileMock.mockReset();
   window.localStorage.clear();
 });
 
@@ -542,5 +545,110 @@ describe("DatasetSection — the moves on a preview", () => {
     await waitFor(() => expect(mergeMock).toHaveBeenCalledTimes(2));
     expect(researchMock).toHaveBeenCalledTimes(2);
     expect(mergeMock).toHaveBeenLastCalledWith("AAA.MI", "ds-paste-new", "ds-web");
+  });
+});
+
+describe("DatasetSection — the company's valuation profile", () => {
+  const profile = () => screen.getByRole("combobox", { name: "Profile" });
+  const choose = (value: string) => fireEvent.change(profile(), { target: { value } });
+  const META_CHOSEN = { profile: "financial", profileSource: "user", profileReason: null };
+
+  it("asks to confirm it on a reused dataset nobody classified, and writes the choice on that dataset", async () => {
+    fetchLatestMock.mockResolvedValue(stored("AAA.MI"));
+    setProfileMock.mockResolvedValue(undefined);
+    const { onChange } = renderSection("AAA.MI");
+    expect(await screen.findByText("Not decided: confirm the profile before running.")).toBeInTheDocument();
+    choose("financial");
+    expect(setProfileMock).toHaveBeenCalledWith("ds-AAA.MI", "financial");
+    expect(await screen.findByText("chosen by you")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use this dataset" }));
+    expect(onChange.mock.lastCall![0].extract.meta).toMatchObject(META_CHOSEN);
+  });
+
+  it("confirms the profile already shown, which a select cannot pick again, and gives the focus back to it", async () => {
+    fetchLatestMock.mockResolvedValue(stored("AAA.MI"));
+    setProfileMock.mockResolvedValue(undefined);
+    renderSection("AAA.MI");
+    const confirm = await screen.findByRole("button", { name: "Confirm" });
+    confirm.focus();
+    fireEvent.click(confirm);
+    expect(setProfileMock).toHaveBeenCalledWith("ds-AAA.MI", "operating");
+    expect(await screen.findByText("chosen by you")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    await waitFor(() => expect(profile()).toHaveFocus());
+  });
+
+  it("leaves the focus where the user went while the choice was being saved", async () => {
+    fetchLatestMock.mockResolvedValue(stored("AAA.MI"));
+    const pending = deferred<void>();
+    setProfileMock.mockReturnValue(pending.promise);
+    renderSection("AAA.MI");
+    await screen.findByText(/Dataset from/);
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    profile().focus();
+    choose("financial");
+    elsewhere.focus();
+    await act(async () => pending.resolve());
+    expect(profile()).toBeEnabled();
+    expect(elsewhere).toHaveFocus();
+    elsewhere.remove();
+  });
+
+  it("corrects a previewed web dataset the same way", async () => {
+    fetchLatestMock.mockResolvedValue(null);
+    researchMock.mockResolvedValue(webBundle("AAA.MI"));
+    setProfileMock.mockResolvedValue(undefined);
+    renderSection("AAA.MI");
+    fireEvent.click(await screen.findByRole("button", { name: "Search the web for the data" }));
+    await screen.findByRole("button", { name: "Analyze with this data →" });
+    choose("holding");
+    expect(setProfileMock).toHaveBeenCalledWith("ds-web", "holding");
+    await waitFor(() => expect(profile()).toHaveValue("holding"));
+  });
+
+  it("withdraws a confirmed dataset while the row is written, and gives it back with the choice", async () => {
+    const reused = stored("AAA.MI");
+    fetchLatestMock.mockResolvedValue(reused);
+    const pending = deferred<void>();
+    setProfileMock.mockReturnValue(pending.promise);
+    const onChange = vi.fn();
+    render(createElement(DatasetSection, { ticker: "AAA.MI", quote: QUOTE, value: { id: reused.id, extract: reused.dataset }, onChange }));
+    await screen.findByText(/Dataset from/);
+    onChange.mockClear();
+    choose("financial");
+    expect(onChange.mock.calls).toEqual([[null]]);
+    expect(profile()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Refresh data" })).toBeDisabled();
+    await act(async () => pending.resolve());
+    expect(onChange.mock.lastCall![0]).toMatchObject({ id: reused.id, extract: { meta: META_CHOSEN } });
+    expect(profile()).toBeEnabled();
+  });
+
+  it("says a save that failed, and keeps the profile the row has", async () => {
+    fetchLatestMock.mockResolvedValue(stored("AAA.MI"));
+    setProfileMock.mockRejectedValue(new Error("offline"));
+    renderSection("AAA.MI");
+    await screen.findByText(/Dataset from/);
+    choose("financial");
+    expect(await screen.findByText("The profile could not be saved. Try again.")).toBeInTheDocument();
+    expect(profile()).toHaveValue("operating");
+  });
+
+  it("confirms nothing on the new ticker when an answer comes late", async () => {
+    const reused = stored("AAA.MI");
+    fetchLatestMock.mockResolvedValueOnce(reused).mockResolvedValue(stored("BBB.MI"));
+    const pending = deferred<void>();
+    setProfileMock.mockReturnValue(pending.promise);
+    const onChange = vi.fn();
+    const at = (ticker: string) => createElement(DatasetSection, { ticker, quote: QUOTE, value: { id: reused.id, extract: reused.dataset }, onChange });
+    const { rerender } = render(at("AAA.MI"));
+    await screen.findByText(/Dataset from/);
+    choose("financial");
+    rerender(at("BBB.MI"));
+    onChange.mockClear();
+    await act(async () => pending.resolve());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(profile()).toHaveValue("operating");
+    expect(profile()).toBeEnabled();
   });
 });

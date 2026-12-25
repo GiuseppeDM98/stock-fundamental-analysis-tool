@@ -8,6 +8,11 @@ const DEEPSEEK_BASE_URL = "https://api.deepseek.com/anthropic";
 let _anthropicClient: Anthropic | null = null;
 let _deepseekClient: Anthropic | null = null;
 
+/** The client of Anthropic's own API, whatever model the user runs on. */
+export function anthropicClient(): Anthropic {
+  return (_anthropicClient ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }));
+}
+
 /** Returns the Anthropic-SDK client for the given model — DeepSeek is reached
  * via the same SDK pointed at its Anthropic-compatible endpoint (verified
  * 2026-07-10: accepts the literal model string, web search, and thinking). */
@@ -19,7 +24,7 @@ export function getAiClient(model: AiModelId): Anthropic {
       baseURL: DEEPSEEK_BASE_URL,
     }));
   }
-  return (_anthropicClient ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }));
+  return anthropicClient();
 }
 
 /** Maps the user's "thinking" toggle to the API's thinking config.

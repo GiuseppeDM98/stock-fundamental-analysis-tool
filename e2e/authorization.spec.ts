@@ -55,6 +55,7 @@ test("unauthenticated API calls are refused with 401", async () => {
     ["POST", "/api/datasets", {}],
     ["GET", `/api/datasets/latest?ticker=${TICKERS.grounded}`],
     ["GET", `/api/datasets/${IDS.datasetGrounded}`],
+    ["PATCH", `/api/datasets/${IDS.datasetGrounded}`, { profile: "financial" }],
   ];
   for (const [method, url, data] of calls) {
     const res = await anonymous.fetch(url, { method, data });
@@ -105,6 +106,19 @@ test("analysis: the owner A can read and delete the same record, and cannot writ
 
   expect((await asA.delete(`/api/analyses/${IDS.analysisAuthz}`)).status()).toBe(204);
   expect(await analysisRow(IDS.analysisAuthz)).toBeNull();
+});
+
+test("dataset: A cannot correct the profile of B's dataset; B corrects its own", async () => {
+  const dataOf = async () => JSON.parse((await queryOne<{ dataJson: string }>("SELECT dataJson FROM FinancialDataset WHERE id = ?", [IDS.datasetUserB]))!.dataJson);
+  const url = `/api/datasets/${IDS.datasetUserB}`;
+  const before = await dataOf();
+
+  expect((await asA.patch(url, { data: { profile: "financial" } })).status()).toBe(404);
+  expect((await asB.patch(url, { data: { profile: "bank" } })).status()).toBe(400);
+  expect(await dataOf()).toEqual(before);
+
+  expect((await asB.patch(url, { data: { profile: "financial" } })).status()).toBe(200);
+  expect(await dataOf()).toEqual({ ...before, meta: { ...before.meta, profile: "financial", profileSource: "user", profileReason: null } });
 });
 
 test("dataset: A reads its own dataset by id, B's is a 404", async () => {

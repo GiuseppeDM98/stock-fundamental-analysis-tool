@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, type ComponentProps } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 
-import type { DeepValueResult } from "@/components/report/types";
+import type { DeepValueResult, DividendPath } from "@/components/report/types";
 import type { SavedAnalysis } from "@/types/analysis";
 
 // The panel is replaced by a recorder: what matters here is the price it is handed, not
@@ -400,6 +400,26 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
     expect(card).toHaveTextContent("the valuations are far apart");
     // Right above the checks.
     expect(card.compareDocumentPosition(screen.getByText("Deterministic checks")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("reads the payout with the profile the run used and the shares of its web notes", async () => {
+    globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 100, currency: "USD" } });
+    const { result } = withRun([150, 180, 200]);
+    const cover = { bull: 9, base: 8, bear: 7 };
+    const valued: DeepValueResult = {
+      ...result,
+      run: { ...result.run!, profile: "regulated" },
+      costOfCapital: { riskFree: 3, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 8.5, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 8.5 },
+      dividends: { policy: "", lastDps: 5, longTermGrowth: 2, coverKind: "eps", path: [2027, 2028, 2029].map((year) => ({ year, bull: 6, base: 5, bear: 4, cover })) as DividendPath["path"] },
+    };
+    // No EPS and no shares in the dataset: 5 × 100 shares of the notes over 800 is 62.5%.
+    const extract = makeExtract({ meta: makeMeta({ reportingCurrency: "USD", units: "millions" }), financials: [makeFinancialsRow({ fiscalYear: 2026, dividendsPerShare: 5, netIncome: 800 })] });
+    const facts = { riskFree: null, beta: null, netDebt: null, sharesOutstanding: { value: 100, asOf: "2026-06-30", source: "https://example.com/shares" } };
+    renderBody({ result: valued, groundingExtract: extract, analysis: { ...ANALYSIS, resultJson: JSON.stringify(valued) }, updateNotesMd: `Notes.\n\n\`\`\`json\n${JSON.stringify(facts)}\n\`\`\`` });
+
+    expect(await screen.findByText("Implied return 7.0% (yield 5.0% + long-term growth 2.0%) · cost of equity 8.5%")).toBeInTheDocument();
+    expect(screen.getByText("Cumulative payout (1y)").nextElementSibling).toHaveTextContent("62.5%");
   });
 
   it("without any price keeps the level on the card, and no badge", async () => {

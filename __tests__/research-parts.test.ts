@@ -89,7 +89,13 @@ describe("combineResearchParts", () => {
     expect(extract.financials[0].sources.income?.url).toBe(STATEMENTS_PAGE);
     expect(extract.multiples.find((m) => m.fiscalYear === 2025)?.source?.url).toBe(MULTIPLES_PAGE);
     expect(extract.estimates[0].source?.url).toBe(ESTIMATES_PAGE);
-    expect(extract.meta).toEqual({ reportingCurrency: "USD", units: "millions", latestPeriodLabel: "FY2025", fiscalYearEnd: "December" });
+    expect(extract.meta).toMatchObject({ reportingCurrency: "USD", units: "millions", latestPeriodLabel: "FY2025", fiscalYearEnd: "December" });
+  });
+
+  it("carries the profile the statements part asked for, and is undecided on a record without one", () => {
+    const profile = { profile: "regulated" as const, profileSource: "decider" as const, profileReason: "Its tariff is set." };
+    expect(combineResearchParts({ ...RECORDS, statements: { ...done(STATEMENTS, [], 1, 1), ...profile } }).extract.meta).toMatchObject(profile);
+    expect(combineResearchParts(RECORDS).extract.meta).toMatchObject({ profile: "operating", profileSource: "default", profileReason: null });
   });
 
   it("verifies a source against the URLs any part opened", () => {

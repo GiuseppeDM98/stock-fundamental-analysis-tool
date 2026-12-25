@@ -195,7 +195,7 @@ The primary container unit. Every data section is a card.
 ### Chips / Badges
 
 - **Source Badge** (Smart defaults, Generic defaults, Custom): `text-xs`, `border`, `rounded-full`, colored per source: emerald for smart, slate for generic, amber for custom. Uppercase label convention does not apply; these are inline annotation elements.
-- **Sector Badge**: Same chip shape. The badge text is `[Sector · Method]`. Uses a muted border without the semantic color mapping.
+- **Method Badges**: the same chip shape, one pill each: the sector (neutral), the method (violet) and, since 2026-12-25, the company's valuation profile (neutral), without the semantic color mapping.
 - **Reliability Badge**: beside the verdict badge, same size and radius, outlined (`border-slate-600/70`, `text-slate-300`) and never filled or coloured: it qualifies the verdict, it is not a second one. Its reasons are in the `title` and, for touch, on the analysis page.
 - **Scenario Labels** (BULL / BASE / BEAR): `text-xs font-semibold uppercase tracking-wider text-muted` — same as section labels. Not colored; the card border does the scenario coloring.
 

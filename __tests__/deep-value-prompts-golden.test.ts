@@ -2,7 +2,8 @@
 // path (every report and lens is built on a financial dataset since 2026-11-09). It pins
 // the whole text the model reads, on one invented dataset (fixtures/dataset-fenicottero.ts).
 // Since 2026-11-22 a Deep Value run is four requests: the web update (7), the valuation
-// (1, 2) and the report in two halves (8).
+// (1, 2, and 9 on a regulated company that pays out most of what it earns) and the report in two
+// halves (8).
 //
 // Regenerated only when a spec declares it, with `-u` and the diff read section by section
 // and reported in that session's notes. Any other diff is a regression: a change to a shared
@@ -24,6 +25,7 @@ import {
   buildAnalystReconcileUserPrompt,
   buildAnalystFinalUserPrompt,
 } from "@/lib/ai/deep-value-prompts";
+import { formatMethodRuleForPrompt, requiredMethods } from "@/lib/grounding/method-rule";
 import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
 import type { UpdateFacts } from "@/lib/report/update-facts";
 import { ANALYST_ANGLES } from "@/types/analysis";
@@ -43,6 +45,15 @@ const PASTE_BLOCK: GroundingBlock = {
   text: "Fenicottero Holding — conto economico (EUR m)\nRicavi 1.000 / 1.100 / 1.200 / 1.250\nEBITDA 200 / 220 / 240 / 250",
 };
 const CONTEXT_WITH_PASTE = buildGroundingPromptContext([PASTE_BLOCK], DATASET_FENICOTTERO, PRICE, "EUR");
+
+// The methods the profile sets: this dataset pays out 36% of its earnings, under the threshold.
+const METHOD_RULE = formatMethodRuleForPrompt(requiredMethods(DATASET_FENICOTTERO, "operating"));
+// The same company as a regulated one that pays out 70% of its EPS in the last three years.
+const REGULATED: typeof DATASET_FENICOTTERO = {
+  ...DATASET_FENICOTTERO,
+  meta: { ...DATASET_FENICOTTERO.meta, profile: "regulated", profileSource: "decider", profileReason: "Its tariff is set by a regulator." },
+  financials: DATASET_FENICOTTERO.financials.map((row, i) => (i === 0 ? row : { ...row, dividendsPerShare: Number((row.eps! * 0.7).toFixed(3)) })),
+};
 
 // The base report's gates, as formatGatesForPrompt writes them (two lines suffice: the
 // golden pins where the section lands, the gate texts are pinned by their own tests).
@@ -78,7 +89,7 @@ describe("Deep Value prompts on a dataset — golden", () => {
   it("(1) valuation: system and user prompt, no paste block", () => {
     expect(buildValuationSystemPrompt({ language: "Italiano", currentDate: CURRENT_DATE, grounding: CONTEXT })).toMatchSnapshot();
     expect(
-      buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: PRICE, currency: "EUR", currentDate: CURRENT_DATE, grounding: CONTEXT, updateNotes: UPDATE_NOTES, facts: FACTS })
+      buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: PRICE, currency: "EUR", currentDate: CURRENT_DATE, grounding: CONTEXT, updateNotes: UPDATE_NOTES, facts: FACTS, methodRuleText: METHOD_RULE })
     ).toMatchSnapshot();
   });
 
@@ -92,8 +103,24 @@ describe("Deep Value prompts on a dataset — golden", () => {
         grounding: CONTEXT_WITH_PASTE,
         updateNotes: UPDATE_NOTES,
         facts: null,
+        methodRuleText: METHOD_RULE,
       })
     ).toMatchSnapshot();
+  });
+
+  it("(9) valuation: user prompt of a regulated company over the payout threshold", () => {
+    const prompt = buildValuationUserPrompt({
+      ticker: "FNCT.MI",
+      currentPrice: PRICE,
+      currency: "EUR",
+      currentDate: CURRENT_DATE,
+      grounding: buildGroundingPromptContext([], REGULATED, PRICE, "EUR"),
+      updateNotes: UPDATE_NOTES,
+      facts: FACTS,
+      methodRuleText: formatMethodRuleForPrompt(requiredMethods(REGULATED, "regulated")),
+    });
+    expect(prompt).toContain("- Cross-check: DDM");
+    expect(prompt).toMatchSnapshot();
   });
 
   it("(7) web update: system and user prompt", () => {
@@ -125,6 +152,7 @@ describe("Deep Value prompts on a dataset — golden", () => {
         updateNotes: UPDATE_NOTES,
         resultJson: RESULT_JSON,
         memo: MEMO,
+        methodRuleText: METHOD_RULE,
       })
     ).toMatchSnapshot();
     expect(buildReportContinuationPrompt({ language: "Italiano" })).toMatchSnapshot();

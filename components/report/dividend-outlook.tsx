@@ -15,9 +15,11 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/context/language-context";
 import { DividendChart } from "@/components/report/dividend-chart";
+import { DividendPathTable } from "@/components/report/dividend-path-table";
 import { priceDigits } from "@/lib/format";
 import { buildDividendProjection, type DividendProjection } from "@/lib/dividends/projection";
 import { sameCurrency } from "@/lib/grounding/currency";
+import { impliedReturn, isHighPayout, type RequiredMethods } from "@/lib/grounding/method-rule";
 import type { DeepValueResult } from "@/components/report/types";
 import type { GroundedFinancials } from "@/types/grounding";
 
@@ -30,6 +32,10 @@ type Props = {
   price: { value: number; currency: string } | null;
   // The open lots aggregated; currency null when they are in different currencies.
   position: { weightedAvgCost: number; currency: string | null } | null;
+  // The methods the analysis's own profile sets, with the payout they were set on; null on an
+  // analysis saved before profiles, or without a dataset. The implied return shows only over the
+  // payout threshold, where its gate is computed.
+  required: RequiredMethods | null;
 };
 
 /** The coverage as the gate reads it: the gate also refuses a dataset reported in another
@@ -43,7 +49,7 @@ function coverageAsGate(projection: DividendProjection, result: DeepValueResult 
   return coverage;
 }
 
-export function DividendOutlook({ result, extract, price, position }: Props) {
+export function DividendOutlook({ result, extract, price, position, required }: Props) {
   const { t, locale } = useLanguage();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -93,11 +99,27 @@ export function DividendOutlook({ result, extract, price, position }: Props) {
     { label: t("dividendCagr3y"), value: percent(stats?.cagr3y, true) },
     { label: t("dividendCagr5y"), value: percent(stats?.cagr5y, true) },
     { label: t("dividendPayout"), value: percent(last?.payoutOnEps) },
+    // The one that sets the cross-check, on the last three years, after the last year's own: they differ, and this one
+    // also reads the web update's share count. Under half it never reads as 50.0%.
+    ...(required?.payout
+      ? [{ label: t("dividendPayoutCumulative").replace("{years}", String(required.payout.years)), value: percent(isHighPayout(required.payout) ? required.payout.ratio : Math.min(required.payout.ratio, 0.499)) }]
+      : []),
     { label: t("dividendCoverage"), value: coverageText, tone: coverageTone },
     { label: t("dividendStreak"), value: stats ? String(stats.streakYears) : "—" },
     { label: t("dividendCuts"), value: stats && stats.cutYears.length > 0 ? stats.cutYears.join(", ") : "—" },
   ];
 
+  const pp = (v: number) => v.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const implied = nonPayer ? null : impliedReturn(required, result?.dividends, result?.costOfCapital?.costOfEquity, priceForYield);
+  const impliedLine = implied
+    ? t("impliedReturnLine")
+        .replace("{implied}", pp(implied.impliedPp))
+        .replace("{yield}", pp(implied.yieldPp))
+        .replace("{growth}", pp(implied.growthPp))
+        .replace("{ke}", pp(implied.costOfEquityPp))
+    : null;
+
+  const hasPathTable = projection.path?.some((y) => y.cover) ?? false;
   const trailing = projection.yieldBasis === "trailing";
   const showYieldMismatch = !nonPayer && projection.yieldBasis != null && price != null && priceForYield == null;
   const showYocMismatch = !nonPayer && projection.yieldBasis != null && position != null && costForYoc == null;
@@ -138,6 +160,7 @@ export function DividendOutlook({ result, extract, price, position }: Props) {
               percent={percent}
             />
           )}
+          {impliedLine && <p className="text-xs tabular-nums text-slate-300 print:text-slate-700">{impliedLine}</p>}
           {showYieldMismatch && <p className="text-xs text-muted print:text-slate-600">{t("dividendYieldCurrencyMismatch")}</p>}
           {projection.yieldOnCost && (
             <YieldRow
@@ -151,7 +174,11 @@ export function DividendOutlook({ result, extract, price, position }: Props) {
         </div>
       )}
 
-      <DividendChart stats={stats} path={projection.path} extract={extract} currency={dpsCurrency ?? ""} />
+      <DividendChart stats={stats} path={projection.path} extract={extract} currency={dpsCurrency ?? ""} hasPathTable={hasPathTable} />
+
+      {projection.path && hasPathTable && (
+        <DividendPathTable path={projection.path} coverKind={result?.dividends?.coverKind} currency={dpsCurrency ?? ""} />
+      )}
     </section>
   );
 }

@@ -706,7 +706,7 @@ describe("POST /api/ai/deep-value/verify — the lens's own numbers, checked bef
 
   it("stamps the contract on both saved JSONs, and never sends it back to the model", async () => {
     const { saved, row } = await rowAfterBlind();
-    expect(saved.contract).toBe(2);
+    expect(saved.contract).toBe(3);
     expect(saved.costOfCapital.beta).toBe(1);
     analysisFindFirst.mockResolvedValue(row);
     finalTurn(fence({ ...DECLARED, revisions: [{ scenario: "base", from: 110, to: 108, reason: "gate: horizon_consistent" }] }));
@@ -714,7 +714,7 @@ describe("POST /api/ai/deep-value/verify — the lens's own numbers, checked bef
     expect(paramsOf(1).messages[1].content).not.toContain('"contract"');
     expect(paramsOf(1).messages[1].content).toContain('"costOfCapital"');
     const final = saveLensResult.mock.calls[0][4];
-    expect(final.contract).toBe(2);
+    expect(final.contract).toBe(3);
     // A repair's reason is text like any other: kept as written.
     expect(final.revisions).toEqual([{ scenario: "base", from: 110, to: 108, reason: "gate: horizon_consistent" }]);
   });
@@ -745,6 +745,15 @@ describe("POST /api/ai/deep-value/verify — the lens's own numbers, checked bef
     const prompt = userPromptOf(1);
     expect(prompt).toContain("FAIL fixed_inputs — premium 5.50 vs 5.50 (fixed) · risk-free 3.50 vs 3.50 · beta 1.00 vs 1.40");
     expect(prompt).toContain("fixed_inputs: a beta between 0.3 and 2.5 that your Phase-1 rationale argued for may stay");
+  });
+
+  it("reads the base report's methods against the profile it was valued under", async () => {
+    const valued = { ...JSON.parse(BASE_RESULT_JSON), contract: 3, run: { samples: [{ method: "DCF", bear: 1, base: 2, bull: 3 }], failedGates: [], profile: "financial" } };
+    const { row } = await rowAfterBlind({ resultJson: JSON.stringify(valued) });
+    analysisFindFirst.mockResolvedValue(row);
+    finalTurn(fence(DECLARED));
+    await events(await POST(finalPhase()));
+    expect(paramsOf(runStreamMock.mock.calls.length - 1).messages[2].content).toContain("method_by_profile: financial · payout not computable · primary EV/EBITDA (rule: P/B)");
   });
 
   it("tells a Skeptic that left its kill price out, and asks none of another lens", async () => {

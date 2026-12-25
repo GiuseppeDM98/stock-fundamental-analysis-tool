@@ -26,6 +26,7 @@ import type {
   ForwardEstimate,
   GroundingMeta,
   PeerMultiples,
+  ProfileSource,
 } from "@/types/grounding";
 import { STATEMENT_FIELD_KIND, type DataSource, type DatasetMeta, type FinancialDataset, type FinancialField, type StatementKind } from "@/types/dataset";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
@@ -240,6 +241,20 @@ export function secondaryWarningsKept(
   return { warnings, unverifiedUrls };
 }
 
+const PROFILE_RANK: Record<ProfileSource, number> = { default: 0, decider: 1, user: 2 };
+
+/** Whose profile the merged dataset keeps: the user's own choice over the classifier's answer,
+ *  that over none; between two choices of the user the later dataset's, otherwise the primary's.
+ *  The primary's alone would drop a choice made on the other one, or a decided profile for an
+ *  undecided one. */
+function mergedProfile(primary: FinancialDataset, secondary: FinancialDataset): Pick<GroundingMeta, "profile" | "profileSource" | "profileReason"> {
+  const rank = (d: FinancialDataset) => PROFILE_RANK[d.meta.profileSource ?? "default"];
+  const isTie = rank(primary) === rank(secondary);
+  const secondaryWins = isTie ? rank(primary) === PROFILE_RANK.user && secondary.datasetMeta.createdAt > primary.datasetMeta.createdAt : rank(secondary) > rank(primary);
+  const { profile, profileSource, profileReason } = (secondaryWins ? secondary : primary).meta;
+  return { profile, profileSource, profileReason };
+}
+
 /**
  * Merges `secondary` into `primary` (the paste first, the web second). Returns the
  * merged dataset, its `datasetMeta` marked "merged" with the two ids, and the merge's own
@@ -259,7 +274,7 @@ export function mergeDatasets(
     webDatasetId: ids.webDatasetId,
   };
   const primaryAlone = (): FinancialDataset => ({
-    meta: { ...primary.meta },
+    meta: { ...primary.meta, ...mergedProfile(primary, secondary) },
     financials: primary.financials.map(copyFinancials),
     multiples: primary.multiples.map(copySourced),
     estimates: primary.estimates.map(copySourced),
@@ -303,6 +318,7 @@ export function mergeDatasets(
         units: pMeta.units,
         latestPeriodLabel: laterPeriodLabel(pMeta.latestPeriodLabel, sMeta.latestPeriodLabel),
         fiscalYearEnd: pMeta.fiscalYearEnd ?? sMeta.fiscalYearEnd,
+        ...mergedProfile(primary, secondary),
       },
       financials,
       multiples: unionByYear(primary.multiples, web.multiples, copySourced),

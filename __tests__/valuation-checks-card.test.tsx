@@ -239,11 +239,30 @@ describe("ValuationChecksCard", () => {
     }
   });
 
-  it("shows twenty gates on a report", () => {
+  it("shows twenty-three gates on a report", () => {
     const { container } = renderCard({ reportMd: "## 1. Summary" });
     const rows = [...container.querySelectorAll("p")].filter((p) => /^[✓✗—] /.test(p.textContent ?? "") && p.className.startsWith("text-sm"));
     const names = Object.values(GATE_LABEL_KEY).map((key) => translations.en[key]);
-    expect(rows.filter((p) => names.some((name) => p.textContent!.includes(name)))).toHaveLength(20);
+    expect(rows.filter((p) => names.some((name) => p.textContent!.includes(name)))).toHaveLength(23);
+  });
+
+  it("judges an analysis by the profile it was valued under, never the dataset's current one", () => {
+    const run = { samples: [], failedGates: [], profile: "financial" as const };
+    const corrected = { ...EXTRACT, meta: { ...EXTRACT.meta, profile: "regulated" as const } };
+    const { unmount } = renderCard({ result: { ...RESULT, contract: 3, run }, extract: corrected });
+    expect(screen.getByText(/Methods set by the company's profile/).parentElement).toHaveTextContent("financial · payout not computable · primary EV/EBITDA (rule: P/B)");
+    unmount();
+    renderCard({ extract: corrected });
+    expect(screen.getByText(/Methods set by the company's profile/).parentElement).toHaveTextContent("saved before this check");
+  });
+
+  it("shows a dividend a scenario cannot pay in red, and a method off the rule in amber", () => {
+    const year = (n: number) => ({ year: n, bull: 1, base: 1, bear: 1, cover: { bull: 2, base: 2, bear: 0.5 } });
+    renderCard({
+      result: { ...RESULT, contract: 3, run: { samples: [], failedGates: [], profile: "financial" }, dividends: { policy: "", lastDps: 1, coverKind: "eps", path: [year(2026), year(2027), year(2028)] } },
+    });
+    expect(screen.getByText(/Each scenario can pay its dividend/)).toHaveClass("text-danger");
+    expect(screen.getByText(/Methods set by the company's profile/)).toHaveClass("text-warning");
   });
 
   it("names the price the gates were checked against", () => {

@@ -37,13 +37,15 @@ import {
   type FiscalYearMultiples,
   type ForwardEstimate,
 } from "@/types/grounding";
-import { estimateRowSchema, financialsRowSchema, groundingMetaSchema, multiplesRowSchema } from "@/lib/grounding/schema";
+import { estimateRowSchema, financialsRowSchema, groundingMetaSchema, multiplesRowSchema, profileFieldsSchema } from "@/lib/grounding/schema";
+import { decideProfile } from "@/lib/ai/profile-decider";
 import { buildGroundingExtractSystemPrompt, buildGroundingExtractUserPrompt } from "@/lib/ai/grounding-extract-prompt";
 import { EXTRACTION_SCHEMA_BY_KIND, extractionOutputFormat } from "@/lib/ai/grounding-extract-schema";
 import { getAiClient, buildThinkingParam, buildEffortConfig } from "@/lib/ai/client";
 import { runStreamWithToolLoop } from "@/lib/ai/tool-loop";
 import { routeErrorStatus } from "@/lib/ai/error-status";
 import type { AiSettings } from "@/types/ai-settings";
+import { userChosenProfile } from "@/lib/datasets/store";
 import { mergeExtractedBlocks, orderByBlockOrder, type BlockExtractResult } from "@/lib/grounding/merge";
 import { computeDatasetAnchors } from "@/lib/datasets/anchors-bundle";
 import { buildBlockFailureWarnings } from "@/lib/grounding-warnings";
@@ -91,6 +93,9 @@ const requestSchema = z
     // The ids of the editor's submittable blocks, in the editor's order.
     blockOrder: z.array(z.string()).min(1).max(GROUNDING_MAX_BLOCKS),
     priorResults: z.array(blockExtractResultSchema).max(GROUNDING_MAX_BLOCKS).optional(),
+    // The profile of the extract the client holds: on a retry, or once the user chose it. Then
+    // it is copied and the classifier is not asked again.
+    profile: profileFieldsSchema.optional(),
   })
   .refine((body) => body.blocks.reduce((sum, b) => sum + b.text.length, 0) <= GROUNDING_MAX_TOTAL_CHARS, {
     message: `Total pasted content exceeds ${GROUNDING_MAX_TOTAL_CHARS.toLocaleString()} characters.`,
@@ -265,12 +270,16 @@ export async function POST(request: Request) {
     // limit, delisted) must not fail the whole extraction; it just leaves the
     // price-implied read absent, same as a currency mismatch would.
     let quote: { price: number; currency: string } | null = null;
+    let companyName: string = body.ticker;
     try {
       const q = await getQuote(body.ticker);
       quote = { price: q.regularMarketPrice, currency: q.currency };
+      companyName = q.shortName || body.ticker;
     } catch {
       // Non-fatal — omit the market-implied read and its warning entirely.
     }
+    const profile = body.profile ?? (await userChosenProfile(session.user.id, body.ticker)) ?? (await decideProfile({ ticker: body.ticker, companyName }));
+    extract.meta = { ...extract.meta, ...profile };
     const anchors = computeDatasetAnchors(extract, quote);
 
     return NextResponse.json({
