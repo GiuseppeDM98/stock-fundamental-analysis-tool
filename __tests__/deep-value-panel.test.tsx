@@ -88,7 +88,7 @@ describe("DeepValuePanel — a run in four requests written by the server", () =
     await screen.findByTestId("deep-value-phases");
     expect(phaseItem("update")).toHaveAttribute("data-state", "running");
     expect(phaseItem("valuation")).toHaveAttribute("data-state", "waiting");
-    expect(within(phaseItem("valuation")).getByText(en.runPhaseTypical.replace("{minutes}", "4"))).toBeInTheDocument();
+    expect(within(phaseItem("valuation")).getByText(en.runPhaseTypical.replace("{minutes}", "2"))).toBeInTheDocument();
     expect(within(phaseItem("report1")).getByText(en.runPhaseTypical.replace("{minutes}", "2"))).toBeInTheDocument();
     expect(within(phaseItem("valuation")).getByText(en.runPhaseValuation)).toBeInTheDocument();
   });
@@ -103,6 +103,21 @@ describe("DeepValuePanel — a run in four requests written by the server", () =
     expect(card.textContent).toContain(en.webUpdateTitle);
     expect(phaseItem("update")).toHaveAttribute("data-state", "done");
     expect(phaseItem("valuation")).toHaveAttribute("data-state", "running");
+  });
+
+  it.each([
+    ["counts the valuations beside the seconds", [1, 2, 3].map((n): AiRunEvent => ({ type: "sample", done: n, total: 5 })), "0 s · valuation 3 of 5"],
+    ["shows no count for a single valuation", [{ type: "sample", done: 1, total: 1 } as AiRunEvent], "0 s"],
+  ])("%s", async (_what, events, text) => {
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const event of [stage("valuation"), ...events]) c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+      },
+    });
+    fetchMock.mockResolvedValueOnce(phaseOk("update", "notes")).mockResolvedValueOnce({ ok: true, status: 200, body, headers: new Headers(), json: async () => ({}) });
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+    await waitFor(() => expect(within(phaseItem("valuation")).getByText(text)).toBeInTheDocument());
   });
 
   it("never shows the facts block while it is still being written", async () => {

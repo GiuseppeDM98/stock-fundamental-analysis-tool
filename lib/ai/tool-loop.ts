@@ -44,7 +44,8 @@ export const GROUNDED_MAX_TOOL_ITERATIONS = 12;
 // own cap (`max_uses`, lib/ai/client.ts); on DeepSeek this is the only bound on them.
 export const RECONCILE_MAX_TOOL_ITERATIONS = 4;
 
-type StreamParams = Omit<Anthropic.MessageStreamParams, "messages"> & {
+/** The body of a streaming call as the loop takes it. */
+export type StreamParams = Omit<Anthropic.MessageStreamParams, "messages"> & {
   messages: Anthropic.MessageParam[];
 };
 
@@ -80,12 +81,12 @@ function clientToolCalls(message: Anthropic.Message): { searches: number; fetche
 // fetches the round ran: the measure of every search cap in a real run. Shared by both loop
 // variants so the non-streaming earnings lookup is just as observable as the streaming routes.
 function logRoundUsage(
-  round: number,
+  round: string,
   usage: Pick<Anthropic.Usage, "input_tokens" | "output_tokens" | "cache_read_input_tokens" | "cache_creation_input_tokens" | "server_tool_use">,
   clientCalls: { searches: number; fetches: number }
 ): void {
   console.log(
-    `[tool-loop] round ${round} usage: input=${usage.input_tokens} output=${usage.output_tokens}` +
+    `[tool-loop] ${round} usage: input=${usage.input_tokens} output=${usage.output_tokens}` +
       (usage.cache_read_input_tokens != null ? ` cache_read=${usage.cache_read_input_tokens}` : "") +
       (usage.cache_creation_input_tokens != null ? ` cache_creation=${usage.cache_creation_input_tokens}` : "") +
       ` searches=${usage.server_tool_use?.web_search_requests ?? clientCalls.searches}` +
@@ -102,9 +103,9 @@ function assistantTurn(message: Anthropic.Message): Anthropic.MessageParam {
 
 /** Logs the switch when a fallback model served the round — the cost and the latency
  * belong to that model, and nothing else in the server logs would show it. */
-function logFallback(round: number, requested: string, message: Anthropic.Message): string | null {
+function logFallback(round: string, requested: string, message: Anthropic.Message): string | null {
   const servedBy = fallbackServedBy(message as unknown as Parameters<typeof fallbackServedBy>[0]);
-  if (servedBy) console.log(`[tool-loop] round ${round}: ${requested} declined, served by ${servedBy}`);
+  if (servedBy) console.log(`[tool-loop] ${round}: ${requested} declined, served by ${servedBy}`);
   return servedBy;
 }
 
@@ -114,6 +115,14 @@ function logFallback(round: number, requested: string, message: Anthropic.Messag
  *  call gets the budget message as its tool_result instead of a throw. */
 export interface ToolLoopOptions {
   fetchBudget?: number;
+  /** Aborts the request in flight: the loop then rejects. Streaming loop only. */
+  signal?: AbortSignal;
+  /** Called once, at the first event of the first round: from then on another request can read
+   *  the prompt cache this one writes. Streaming loop only. */
+  onFirstEvent?: () => void;
+  /** Names the run in its log lines ("sample 3"), for a caller that has several in flight.
+   *  Streaming loop only. */
+  logLabel?: string;
 }
 
 /** The fetch budget of one run, shared by all its rounds. */
@@ -206,11 +215,17 @@ export async function runStreamWithToolLoop(
   let stopReason: string | null = null;
   let text = "";
   let servedBy: string | null = null;
+  let started = false;
 
   for (let i = 0; i < maxIterations; i++) {
-    const stream = openStream(client, { ...params, messages });
+    const round = `${options.logLabel ? `${options.logLabel} ` : ""}round ${i + 1}`;
+    const stream = openStream(client, { ...params, messages }, options.signal);
 
     for await (const event of stream) {
+      if (!started) {
+        started = true;
+        options.onFirstEvent?.();
+      }
       if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
         text += event.delta.text;
         onTextDelta(event.delta.text);
@@ -221,8 +236,8 @@ export async function runStreamWithToolLoop(
 
     const finalMessage = await stream.finalMessage();
     messages.push(assistantTurn(finalMessage));
-    logRoundUsage(i + 1, finalMessage.usage, clientToolCalls(finalMessage));
-    servedBy = logFallback(i + 1, params.model, finalMessage);
+    logRoundUsage(round, finalMessage.usage, clientToolCalls(finalMessage));
+    servedBy = logFallback(round, params.model, finalMessage);
 
     // Claude's server-side web_search interrupts the turn with stop_reason "pause_turn"
     // after ~10 internal search rounds — a real, ongoing turn, not a terminal state.
@@ -251,13 +266,18 @@ interface LoopStream extends AsyncIterable<Anthropic.RawMessageStreamEvent> {
  * deltas, `stop_reason`, content, model and usage, which both shapes share. (The SDK's
  * beta namespace exports no stream-params alias; `.stream()` takes the same body as the
  * non-streaming create, so that type stands in for it.) */
-function openStream(client: Anthropic, params: Anthropic.MessageStreamParams): LoopStream {
-  if (!usesServerSideFallback(params.model)) return client.messages.stream(params);
-  return client.beta.messages.stream({
-    ...(params as unknown as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming),
-    betas: [SERVER_SIDE_FALLBACK_BETA],
-    fallbacks: "default",
-  }) as unknown as LoopStream;
+function openStream(client: Anthropic, params: Anthropic.MessageStreamParams, signal?: AbortSignal): LoopStream {
+  // On both endpoints: the default model goes through the beta one.
+  const requestOptions = signal ? { signal } : undefined;
+  if (!usesServerSideFallback(params.model)) return client.messages.stream(params, requestOptions);
+  return client.beta.messages.stream(
+    {
+      ...(params as unknown as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming),
+      betas: [SERVER_SIDE_FALLBACK_BETA],
+      fallbacks: "default",
+    },
+    requestOptions
+  ) as unknown as LoopStream;
 }
 
 /** Non-streaming twin of `openStream`. */
@@ -305,8 +325,8 @@ export async function runCreateWithToolLoop(
   for (let i = 0; i < maxIterations; i++) {
     lastMessage = await createMessage(client, { ...params, messages });
     messages.push(assistantTurn(lastMessage));
-    logRoundUsage(i + 1, lastMessage.usage, clientToolCalls(lastMessage));
-    servedBy = logFallback(i + 1, params.model, lastMessage);
+    logRoundUsage(`round ${i + 1}`, lastMessage.usage, clientToolCalls(lastMessage));
+    servedBy = logFallback(`round ${i + 1}`, params.model, lastMessage);
 
     // Same resume-on-pause rule as the streaming loop above.
     if (lastMessage.stop_reason === "pause_turn") continue;

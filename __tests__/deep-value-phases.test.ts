@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
 import { parseDeepValueJson, stripJsonBlock } from "@/lib/report/parse-deep-value-json";
 import { parseUpdateFacts } from "@/lib/report/update-facts";
@@ -16,6 +16,11 @@ const store = {
   failAnalysisRun: vi.fn(),
 };
 
+const postcheckControl = vi.hoisted(() => ({ returnsNull: false }));
+vi.mock("@/lib/grounding/postcheck", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/grounding/postcheck")>();
+  return { ...actual, checkValuationBridges: (...args: Parameters<typeof actual.checkValuationBridges>) => (postcheckControl.returnsNull ? null : actual.checkValuationBridges(...args)) };
+});
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ db: {} }));
 vi.mock("@/lib/ai/client", async (importOriginal) => ({
@@ -35,7 +40,9 @@ vi.mock("@/lib/analyses-store", () => ({
   failAnalysisRun: (...args: unknown[]) => store.failAnalysisRun(...args),
 }));
 
-import { runReportPart, runUpdatePhase, runValuationPhase, type PhaseContext } from "@/lib/ai/deep-value-phases";
+import { FIRST_EVENT_WAIT_MS, VALUATION_DEADLINE_MS, runReportPart, runUpdatePhase, runValuationPhase, type PhaseContext } from "@/lib/ai/deep-value-phases";
+import Anthropic from "@anthropic-ai/sdk";
+import type { RunFacts } from "@/components/report/types";
 
 const FULL_JSON = {
   method: "DCF",
@@ -235,7 +242,323 @@ describe("runValuationPhase", () => {
   });
 });
 
+// ─── Several valuations of one prompt ─────────────────────────────────────────
+
+type SampleCall = {
+  params: { model: string; system: string; messages: unknown; cache_control?: unknown };
+  options: { signal?: AbortSignal; onFirstEvent?: () => void; logLabel?: string };
+  answer: (text: string, stopReason?: string) => void;
+  fail: (error: unknown) => void;
+};
+
+/** A valuation whose base intrinsic value is `base` (MoS 25%, no bridge). */
+const valuation = (base: number, overrides: Record<string, unknown> = {}) =>
+  `Rationale ${base}.\n\n\`\`\`json\n` +
+  JSON.stringify({ ...FULL_JSON, bull: { fairValue: (base + 3) * 0.75 }, base: { fairValue: base * 0.75 }, bear: { fairValue: (base - 2) * 0.75 }, ...overrides }) +
+  "\n```";
+
+/** Every call stays open until the test answers it; an abort rejects it, as the SDK does. */
+function openCalls(): SampleCall[] {
+  const calls: SampleCall[] = [];
+  runStreamMock.mockImplementation(
+    (_client: unknown, params: SampleCall["params"], _onText: unknown, _rounds: number, options: SampleCall["options"]) =>
+      new Promise((resolve, reject) => {
+        options.signal?.addEventListener("abort", () => reject(new Anthropic.APIUserAbortError()));
+        calls.push({
+          params,
+          options,
+          answer: (text, stopReason = "end_turn") => resolve({ stopReason, hitIterationCap: false, servedBy: null, text, messages: [] }),
+          fail: reject,
+        });
+      })
+  );
+  return calls;
+}
+
+/** Lets every settled promise run its continuations. */
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** A phase whose five valuations end as `endings` say, in that order. */
+async function runFive(endings: Array<(call: SampleCall) => void>, overrides: Record<string, unknown> = {}) {
+  const calls = openCalls();
+  const { sent, ch } = channel();
+  const phase = runValuationPhase(ctx("valuation", overrides), ch);
+  await settle();
+  calls[0].options.onFirstEvent?.();
+  await settle();
+  for (const [i, end] of endings.entries()) {
+    end(calls[i]);
+    await settle();
+  }
+  return { outcome: await phase, sent, calls };
+}
+const answers = (base: number, overrides?: Record<string, unknown>) => (call: SampleCall) => call.answer(valuation(base, overrides));
+const noNumbers = (call: SampleCall) => call.answer("No numbers today.");
+const refuses = (call: SampleCall) => call.answer("", "refusal");
+const savedRun = () => (store.finishValuationPhase.mock.calls[0][1] as { result: { run: RunFacts } }).result.run;
+const savedBase = () => (store.finishValuationPhase.mock.calls[0][1] as { result: typeof FULL_JSON }).result.base.fairValue / 0.75;
+
+describe("runValuationPhase — five valuations, the median one kept", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("sends the first alone and the other four at its first event, all with one prompt and the cache", async () => {
+    const calls = openCalls();
+    const phase = runValuationPhase(ctx("valuation"), channel().ch);
+    await settle();
+    expect(calls).toHaveLength(1);
+    calls[0].options.onFirstEvent?.();
+    await settle();
+    expect(calls).toHaveLength(5);
+    for (const call of calls) {
+      expect(call.params.system).toBe(calls[0].params.system);
+      expect(call.params.messages).toEqual(calls[0].params.messages);
+      expect(call.params.cache_control).toEqual({ type: "ephemeral" });
+    }
+    expect(calls.map((c) => c.options.logLabel)).toEqual([1, 2, 3, 4, 5].map((n) => `sample ${n}`));
+    calls.forEach((c) => c.answer(valuation(20)));
+    await phase;
+  });
+
+  it("sends the other four when the first fails before any event", async () => {
+    const calls = openCalls();
+    const phase = runValuationPhase(ctx("valuation"), channel().ch);
+    await settle();
+    calls[0].fail(new Error("429"));
+    await settle();
+    expect(calls).toHaveLength(5);
+    [20, 22, 24, 26].forEach((base, i) => calls[i + 1].answer(valuation(base)));
+    await phase;
+    // Four left: the lower of the two central ones.
+    expect(savedBase()).toBeCloseTo(22);
+  });
+
+  it("sends the other four after a short wait when the first is slow to start", async () => {
+    vi.useFakeTimers();
+    const calls = openCalls();
+    const phase = runValuationPhase(ctx("valuation"), channel().ch);
+    await vi.advanceTimersByTimeAsync(FIRST_EVENT_WAIT_MS - 1);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(calls).toHaveLength(5);
+    expect(FIRST_EVENT_WAIT_MS).toBe(15_000);
+    expect(console.warn).toHaveBeenCalledWith("[valuation-sample]", "an1", expect.stringContaining("first event late"));
+    calls.forEach((c) => c.answer(valuation(20)));
+    await phase;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("saves the median one whole, with its own rationale and the summary of all five", async () => {
+    await runFive([20, 28, 22, 40, 24].map((base) => answers(base)));
+    const { memo } = store.finishValuationPhase.mock.calls[0][1] as { memo: string };
+    expect(savedBase()).toBeCloseTo(24);
+    expect(memo).toBe("Rationale 24.");
+    expect(savedRun().samples.map((s) => Math.round(s.base))).toEqual([20, 22, 24, 28, 40]);
+    expect(savedRun().samples[0].method).toBe("DCF");
+    expect(store.finishValuationPhase).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes its own facts over the ones a model wrote", async () => {
+    const fake = { run: { samples: [{ method: "X", bear: 1, base: 1, bull: 1 }], failedGates: [] } };
+    await runFive([20, 21, 22, 23, 24].map((base) => answers(base, fake)));
+    expect(savedRun().samples).toHaveLength(5);
+    expect(savedRun().samples.map((s) => s.method)).toEqual(Array(5).fill("DCF"));
+  });
+
+  it("decides with three valid ones, and fails retryable with two", async () => {
+    await runFive([noNumbers, answers(20), answers(30), noNumbers, answers(26)]);
+    expect(savedBase()).toBeCloseTo(26);
+
+    store.finishValuationPhase.mockClear();
+    const { sent, outcome } = await runFive([noNumbers, answers(20), answers(30), noNumbers, noNumbers]);
+    expect(store.finishValuationPhase).not.toHaveBeenCalled();
+    expect(store.failAnalysisRun).toHaveBeenCalledTimes(1);
+    expect(sent.at(-1)).toMatchObject({ type: "error", retryable: true });
+    expect(outcome).toBe("no_valuation");
+  });
+
+  it("names the reason only when all five were lost to it", async () => {
+    const refused = await runFive(Array(5).fill(refuses));
+    expect(refused.outcome).toBe("refusal");
+    expect(refused.sent.at(-1)).toMatchObject({ type: "error", retryable: false });
+
+    const cut = await runFive(Array(5).fill((call: SampleCall) => call.answer(valuation(20), "max_tokens")));
+    expect(cut.outcome).toBe("max_tokens");
+    expect(cut.sent.at(-1)).toMatchObject({ type: "error", retryable: true });
+
+    const mixed = await runFive([refuses, refuses, (call) => call.fail(new Error("529")), refuses, refuses]);
+    expect(mixed.outcome).toBe("no_valuation");
+    expect(mixed.sent.at(-1)).toMatchObject({ type: "error", retryable: true });
+  });
+
+  it("hands the provider's own error to the route when it stopped all five", async () => {
+    const calls = openCalls();
+    const phase = runValuationPhase(ctx("valuation"), channel().ch);
+    const rejected = expect(phase).rejects.toThrow("first");
+    await settle();
+    calls[0].fail(new Error("first"));
+    await settle();
+    calls.slice(1).forEach((c) => c.fail(new Error("another")));
+    await rejected;
+  });
+
+  it("drops what is still open at the deadline and decides with the three that arrived", async () => {
+    vi.useFakeTimers();
+    const calls = openCalls();
+    const { sent, ch } = channel();
+    const phase = runValuationPhase(ctx("valuation"), ch);
+    await vi.advanceTimersByTimeAsync(0);
+    calls[0].options.onFirstEvent?.();
+    await vi.advanceTimersByTimeAsync(0);
+    [20, 30, 25].forEach((base, i) => calls[i].answer(valuation(base)));
+    await vi.advanceTimersByTimeAsync(VALUATION_DEADLINE_MS - 1);
+    expect(calls[4].options.signal?.aborted).toBe(false);
+    expect(store.finishValuationPhase).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await phase;
+    expect(calls[3].options.signal?.aborted).toBe(true);
+    expect(savedBase()).toBeCloseTo(25);
+    expect(savedRun().samples).toHaveLength(3);
+    expect(sent.at(-1)).toMatchObject({ type: "done" });
+    expect(VALUATION_DEADLINE_MS).toBe(200_000);
+    const lost = vi.mocked(console.warn).mock.calls.filter((c) => c[0] === "[valuation-sample]");
+    expect(lost).toEqual([4, 5].map((n) => ["[valuation-sample]", "an1", n, "lost", "200000ms", "deadline"]));
+  });
+
+  it("stops waiting once the first has begun: no late warning on a run that went well", async () => {
+    vi.useFakeTimers();
+    const calls = openCalls();
+    const phase = runValuationPhase(ctx("valuation"), channel().ch);
+    await vi.advanceTimersByTimeAsync(0);
+    calls[0].options.onFirstEvent?.();
+    await vi.advanceTimersByTimeAsync(FIRST_EVENT_WAIT_MS * 2);
+    expect(console.warn).not.toHaveBeenCalled();
+    calls.forEach((c) => c.answer(valuation(20)));
+    await phase;
+  });
+
+  it("leaves no timer behind once the five have ended", async () => {
+    vi.useFakeTimers();
+    streams([valuation(20)]);
+    await runValuationPhase(ctx("valuation"), channel().ch);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("records the gates the chosen one fails, not another's", async () => {
+    // Ke = 3 + 1 × 5.5 = 8.5, declared 12: the sum does not hold.
+    const wrong = { costOfCapital: { riskFree: 3, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 12, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 12 }, assumptions: { wacc: 12, roic: null, terminalGrowth: null } };
+    const right = { costOfCapital: { ...wrong.costOfCapital, costOfEquity: 8.5, wacc: 8.5 }, assumptions: { wacc: 8.5, roic: null, terminalGrowth: null } };
+    await runFive([answers(20, right), answers(21, right), answers(22, wrong), answers(23, right), answers(24, right)]);
+    expect(savedRun().failedGates).toContain("cost_of_capital");
+
+    store.finishValuationPhase.mockClear();
+    await runFive([answers(20, wrong), answers(21, wrong), answers(22, right), answers(23, wrong), answers(24, wrong)]);
+    expect(savedRun().failedGates).not.toContain("cost_of_capital");
+  });
+
+  it("judges a lever that was not declared as failed, not as saved before the check", async () => {
+    await runFive([20, 21, 22, 23, 24].map((base) => answers(base)));
+    expect(savedRun().failedGates).toContain("cost_of_capital");
+  });
+
+  it("weighs the declared inputs against the facts of the run's own notes", async () => {
+    const costOfCapital = { riskFree: 3, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 8.5, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 8.5 };
+    const notes = (riskFree: number) =>
+      "## Results\n\n```json\n" + JSON.stringify({ riskFree: { value: riskFree, asOf: null, source: null }, beta: { value: 1, kind: "company", asOf: null, source: null } }) + "\n```";
+    const five = [20, 21, 22, 23, 24].map((base) => answers(base, { costOfCapital }));
+    await runFive(five, { updateNotesMd: notes(3) });
+    expect(savedRun().failedGates).not.toContain("fixed_inputs");
+
+    store.finishValuationPhase.mockClear();
+    await runFive(five, { updateNotesMd: notes(6) });
+    expect(savedRun().failedGates).toContain("fixed_inputs");
+  });
+
+  it("records no failed gate when there is nothing to check", async () => {
+    postcheckControl.returnsNull = true;
+    await runFive([20, 21, 22, 23, 24].map((base) => answers(base)));
+    postcheckControl.returnsNull = false;
+    expect(savedRun().failedGates).toEqual([]);
+  });
+
+  it.each([
+    ["4 EUR and 1 USD", ["EUR", "USD", "EUR", "EUR", "EUR"], 22],
+    ["3 EUR and 2 USD", ["EUR", "USD", "EUR", "USD", "EUR"], 22],
+    // Pence are not pounds: the same letters in another case are another currency.
+    ["3 GBP and 2 GBp", ["GBP", "GBp", "GBP", "GBp", "GBP"], 22],
+    ["one without a currency", ["", "EUR", "EUR", "EUR", "EUR"], 22],
+  ])("ranks only the largest currency group: %s", async (_what, currencies, median) => {
+    await runFive([20, 21, 22, 23, 24].map((base, i) => answers(base, { currency: currencies[i] })));
+    expect(savedBase()).toBeCloseTo(median);
+    expect(savedRun().samples).toHaveLength(currencies.filter((c) => c && c === currencies[2]).length);
+  });
+
+  it.each([
+    ["2 USD, 2 GBP and 1 EUR", ["USD", "USD", "GBP", "GBP", "EUR"]],
+    ["2 EUR and 2 USD, one lost", ["EUR", "EUR", "USD", "USD", null]],
+  ])("fails retryable without one largest group: %s", async (_what, currencies) => {
+    const { sent } = await runFive(currencies.map((currency, i) => (currency ? answers(20 + i, { currency }) : noNumbers)));
+    expect(store.finishValuationPhase).not.toHaveBeenCalled();
+    expect(sent.at(-1)).toMatchObject({ type: "error", retryable: true });
+  });
+
+  it("counts every valuation that ends, valid or not, then ends the phase", async () => {
+    const { sent } = await runFive([answers(20), noNumbers, answers(22), answers(23), answers(24)]);
+    expect(sent.slice(0, 5)).toEqual([1, 2, 3, 4, 5].map((done) => ({ type: "sample", done, total: 5 })));
+    expect(sent.slice(5)).toEqual([{ type: "done", analysisId: "an1" }]);
+  });
+
+  it("logs one line per valuation: the JSON of one that arrived, the reason of one that was lost", async () => {
+    const lost = new Error("socket");
+    await runFive([answers(20), (call) => call.fail(lost), answers(22), noNumbers, answers(24)]);
+    const arrived = vi.mocked(console.info).mock.calls.filter((c) => c[0] === "[valuation-sample]");
+    expect(arrived.map((c) => c[2])).toEqual([1, 3, 4, 5]);
+    expect(arrived[0].slice(1, 6)).toEqual(["an1", 1, expect.stringMatching(/^\d+ms$/), "end_turn", "-"]);
+    expect(JSON.parse(arrived[0][6] as string).base.fairValue).toBe(15);
+    expect(vi.mocked(console.warn).mock.calls.filter((c) => c[0] === "[valuation-sample]")).toEqual([["[valuation-sample]", "an1", 2, "lost", expect.stringMatching(/^\d+ms$/), "error", lost]]);
+  });
+
+  it("asks DeepSeek for one, with no cache, deadline or count", async () => {
+    streams([valuation(20)]);
+    const { sent, ch } = channel();
+    await runValuationPhase({ ...ctx("valuation"), aiSettings: { model: "deepseek-v4-pro", effort: "high", thinking: true } }, ch);
+    expect(runStreamMock).toHaveBeenCalledTimes(1);
+    expect((runStreamMock.mock.calls[0][1] as SampleCall["params"]).cache_control).toBeUndefined();
+    expect((runStreamMock.mock.calls[0][4] as SampleCall["options"]).signal).toBeUndefined();
+    expect(savedRun().samples).toHaveLength(1);
+    expect(sent).toEqual([{ type: "done", analysisId: "an1" }]);
+  });
+
+  it("accepts no valuation without a currency, even alone", async () => {
+    streams([valuation(20, { currency: " " })]);
+    const { sent, ch } = channel();
+    await runValuationPhase({ ...ctx("valuation"), aiSettings: { model: "deepseek-v4-pro", effort: "high", thinking: true } }, ch);
+    expect(store.finishValuationPhase).not.toHaveBeenCalled();
+    expect(sent.at(-1)).toMatchObject({ type: "error", retryable: true });
+  });
+});
+
 describe("runReportPart", () => {
+  it("never shows the report the valuations it was not picked from, and keeps them in the saved fence", async () => {
+    const run = { samples: [{ method: "DCF", bear: 1, base: 2, bull: 3 }], failedGates: [] };
+    const resultJson = JSON.stringify({ ...FULL_JSON, run });
+    streams(["<!--report-->## 1. X"]);
+    await runReportPart(ctx("report1", { resultJson }), channel().ch);
+    await runReportPart(ctx("report2", { resultJson }), channel().ch);
+    for (const call of [0, 1]) {
+      const content = (runStreamMock.mock.calls[call][1] as SentParams).messages[0].content;
+      expect(content).toContain('"fairValue": 20');
+      expect(content).not.toContain('"samples"');
+    }
+    expect((store.finishReportPart.mock.calls[1][1] as { reportMd: string }).reportMd).toContain('"samples"');
+  });
+
   it("fails, not retryable and without a model call, on report1 with no result", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { sent, ch } = channel();

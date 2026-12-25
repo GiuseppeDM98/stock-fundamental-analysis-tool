@@ -20,6 +20,7 @@ import type {
   DividendPath,
   DividendPathYear,
   LeverBasis,
+  RunFacts,
   Scenario,
   Sensitivity,
   SensitivityLever,
@@ -27,6 +28,8 @@ import type {
   ValuationBridge,
   ValuationUnits,
 } from "@/components/report/types";
+import { isGateCode } from "@/lib/grounding/gate-codes";
+import { VALUATION_SAMPLES, type ValuationSample } from "@/lib/report/valuation-samples";
 
 /** What the parser can prove about a JSON block: every scenario may be missing, because
  *  sanitizeDeepValueResult legitimately drops a malformed one (reproduced on a missing
@@ -341,8 +344,8 @@ function sanitizeRevisions(raw: unknown): AnalystResult["revisions"] {
  *   still be judged by the gate, not vanish from it.
  * - `dividends` keeps a declared null (a non-payer) apart from an absent or malformed
  *   outlook (no key).
- * - `contract` is never kept: the server writes it, and only readSavedResult reads it back
- *   from the column. A model block that names one does not get past here.
+ * - `contract` and `run` are never kept: the server writes them, and only readSavedResult
+ *   reads them back from the column. A model block that names one does not get past here.
  *
  * @returns the sanitized result, or null when `raw` isn't a JSON object at all.
  */
@@ -409,9 +412,9 @@ export function contractOf(raw: unknown): number | undefined {
 
 /**
  * The `resultJson` column of a saved analysis: the model's fields through the shared sanitizer,
- * plus what the server itself wrote there (`contract`), read from the raw column because the
- * sanitizer drops it from any model text. The one reader that
- * turns that column into a result; a lens's JSON has no such field and stays on sanitizeDeepValueResult.
+ * plus what the server itself wrote there (`contract`, `run`), read from the raw column because
+ * the sanitizer drops it from any model text. The one reader that turns that column into a
+ * result; a lens's JSON has no such field and stays on sanitizeDeepValueResult.
  * @returns null when the column is empty, not JSON or not an object.
  */
 export function readSavedResult(resultJson: string | null | undefined): ParsedAnalystResult | null {
@@ -426,7 +429,42 @@ export function readSavedResult(resultJson: string | null | undefined): ParsedAn
   if (!result) return null;
   const contract = contractOf(raw);
   if (contract !== undefined) result.contract = contract;
+  const run = runFactsOf(raw);
+  if (run) result.run = run;
   return result;
+}
+
+/** The `run` of a stored result, whole or not at all: a half-read one would show a range or a
+ *  spread that no run produced. */
+function runFactsOf(raw: unknown): RunFacts | undefined {
+  const run = isObject(raw) ? raw.run : undefined;
+  if (!isObject(run) || !Array.isArray(run.samples) || !Array.isArray(run.failedGates)) return undefined;
+  if (run.samples.length < 1 || run.samples.length > VALUATION_SAMPLES || !run.failedGates.every(isGateCode)) return undefined;
+  const samples: ValuationSample[] = [];
+  for (const entry of run.samples as unknown[]) {
+    if (!isObject(entry) || typeof entry.method !== "string") return undefined;
+    const [bear, base, bull] = [finiteNumber(entry.bear), finiteNumber(entry.base), finiteNumber(entry.bull)];
+    if (bear === undefined || base === undefined || bull === undefined) return undefined;
+    samples.push({ method: entry.method, bear, base, bull });
+  }
+  return { samples, failedGates: run.failedGates };
+}
+
+/**
+ * The stored valuation as the report's prompt carries it: without `run`. The report explains
+ * the valuation that was chosen; shown the others, it would argue with numbers it is told are
+ * final. A text that is not a JSON object comes back as it is.
+ */
+export function resultJsonForPrompt(resultJson: string): string {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(resultJson);
+  } catch {
+    return resultJson;
+  }
+  if (!isObject(raw) || !("run" in raw)) return resultJson;
+  const { run: _run, ...rest } = raw;
+  return JSON.stringify(rest);
 }
 
 /**

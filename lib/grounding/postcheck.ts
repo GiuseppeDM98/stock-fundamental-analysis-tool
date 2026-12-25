@@ -33,10 +33,12 @@ import { computeMarketImplied, computeMultipleStats, percentileOf, type MarketIm
 import { checkCostOfCapital, checkDcfRecompute, checkFixedInputs, checkLeverBasis, type AnchorStat } from "@/lib/grounding/declared-levers";
 import { computeBasisReconciliation, bridgeToProviderMultiple, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
+import type { GateCode } from "@/lib/grounding/gate-codes";
 
 // Re-exported because this module's tests/callers import these names from here — the
 // canonical definitions live on the Deep Value JSON contract (components/report/types.ts).
 export type { ValuationBridge };
+export type { GateCode };
 export type BridgeScenario = Scenario;
 
 /** The full valuation JSON contract (units, sensitivity and dividends included), plus the
@@ -75,31 +77,6 @@ export type BridgeCheck = {
    *  possible. null when driverYear is trailing (no wedge to report) or inputs are missing. */
   growthWedgePct: number | null;
 };
-
-export type GateCode =
-  | "basis_same"
-  | "horizon_consistent"
-  | "bear_breaks_price"
-  | "multiple_vs_market"
-  | "trailing_forward"
-  | "netdebt_trajectory"
-  | "roic_vs_wacc"
-  | "probabilities"
-  | "cross_check"
-  | "cross_check_basis" // the cross-check's OWN same-basis check — see CrossCheckBridgeCheck
-  | "kill_price" // analyst lenses only
-  // 2026-10: contract-only gates — they need no dataset, so every analysis gets them.
-  | "scenario_order"
-  | "method_distinct"
-  | "sensitivity_center"
-  | "dividend_coverage"
-  | "units_match"
-  // 2026-12-24: the declared levers (lib/grounding/declared-levers.ts).
-  | "cost_of_capital"
-  | "fixed_inputs"
-  | "lever_basis"
-  | "dcf_recompute"
-  | "sections_present"; // from the Markdown, via checkReportStructure — never in checkValuationBridges' array
 
 export type Gate = {
   code: GateCode;

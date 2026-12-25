@@ -193,7 +193,7 @@ A `PortfolioSnapshot` row is written for each user with an open position that ca
 
 ### ⚠️ Vercel Hobby plan: long AI runs stop at 300 seconds
 
-The AI routes call the model with a high reasoning effort plus web search. A Deep Value run (`/api/ai/deep-value`) or an analyst lens (`/api/ai/deep-value/verify`, one request per phase: blind, critique, final numbers) takes minutes, split since 2026-11-22 into requests that fit the ceiling (per phase, at `high`, the highest effort since: the Deep Value's four 44-185 s, a lens's three 8-151 s; the guide, § 2.9); the Advisor and the earnings lookup usually fit. On Vercel every API route is a function whose `maxDuration` is capped by the plan (Fluid Compute, Vercel's default — checked against Vercel's docs on 2026-10-20):
+The AI routes call the model with a high reasoning effort plus web search. A Deep Value run (`/api/ai/deep-value`) or an analyst lens (`/api/ai/deep-value/verify`, one request per phase: blind, critique, final numbers) takes minutes, split since 2026-11-22 into requests that fit the ceiling (per phase, at `high`, the highest effort since: the Deep Value's four 41-187 s, a lens's three 8-151 s; the guide, § 2.9); the Advisor and the earnings lookup usually fit. On Vercel every API route is a function whose `maxDuration` is capped by the plan (Fluid Compute, Vercel's default — checked against Vercel's docs on 2026-10-20):
 
 | Plan | Default | Max `maxDuration` |
 |---|---|---|
@@ -205,7 +205,7 @@ The AI routes call the model with a high reasoning effort plus web search. A Dee
 
 **Fluid compute must be ON** (Project → Settings → Functions): without it the ceiling is 60 s and every phase is cut.
 
-Every AI call is one request ≤ 300 s, persisted by the server and retried from its phase (2026-10-27): a cut run leaves its row, and «Retry» on `/analyses` resumes it. What can still exceed the ceiling is one phase (a single request with all its search rounds): see the measured durations in `doc/guide/valutazione.md` § 2.9; localhost remains for that case:
+Every AI phase is one request ≤ 300 s, persisted by the server and retried from its phase (2026-10-27): a cut run leaves its row, and «Retry» on `/analyses` resumes it. What can still exceed the ceiling is one phase (a single request with all its search rounds): see the measured durations in `doc/guide/valutazione.md` § 2.9; localhost remains for that case:
 
 - **The app on localhost**, which has no function-duration limit. Mind the database: `.env` points at the production Turso database, so a plain `npm run dev` writes there — which is what you want for a real analysis, never for a test (WORKFLOW.md § 3).
 - The `/deep-value` Claude Code command (`.claude/commands/deep-value.md`) is suspended until its realignment pass (D-76): it would save analyses in the old format.

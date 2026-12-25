@@ -96,7 +96,7 @@ export function useLensRun(
         } else if (event.type === "done") {
           terminal = { ok: true };
           if (phase === "blind") optionsRef.current.onBlind?.(event.blind ?? null);
-        } else {
+        } else if (event.type === "error") {
           terminal = { ok: false, error: event.error, retryable: event.retryable };
         }
       });

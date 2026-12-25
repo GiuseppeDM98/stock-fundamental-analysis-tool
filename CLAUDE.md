@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: December 24, 2026 — **The levers of a valuation are declared, and the code redoes them**: the Deep Value's JSON carries the cost of capital piece by piece, where the multiple comes from and, for a DCF, every scenario's flows; four new checks recompute them (21 in all, dataset.md § 5.1), the equity risk premium is a constant (5.5) and the risk-free rate and beta come from the web update, which now closes with four dated facts shown under its notes (valutazione.md § 1.2, § 6.1). Analyses saved before read as they did, the new checks «saved before this check». Same day: a printed report reads dark on white, headings, critiques and checks card included, and on a phone a wide report table scrolls in its own box. Two real comparison runs moved as declared but for one check (no beta was found for one stock, so it reads unavailable: doc/evoluzioni/00-INDICE.md § 5, row 18; `scripts/comparison-run.ts`). Open: at the first new analysis in production, the notes carry the facts and the page twenty checks; Vercel and DeepSeek durations are not measured. Next: spec 09c.
+**Last Updated**: December 25, 2026 — **Five valuations per run, the median one is kept**: on Claude the `valuation` phase sends the same prompt five times in one request and keeps whole the one whose base intrinsic value is the median, with a 200 s deadline; under three valid ones it fails and a Retry asks for all five (valutazione.md § 2.9). The row keeps a summary of the samples and the failed checks (`resultJson.run`), the panel counts them, the checks card shows their range; DeepSeek still makes one. The report splits in sections 1–4 and 5–10. Four real comparison runs moved as declared but for two figures: on one stock the two medians were further apart than expected, and one first half of a report came close to its 16,000-token ceiling, raised to 24,000 (doc/evoluzioni/00-INDICE.md § 5, row 19). Open: at the first new analyses in production, the facts, the checks and five samples on the row, and Vercel's own durations (rows 18 and 19); DeepSeek's are not measured. Next: spec 09d1.
 
 ---
 
@@ -82,7 +82,7 @@ One line each: the page, the question it answers, where its detail lives (`doc/g
 ## Known Issues
 
 Cross-cutting only. A single area's blind spot lives in its guide: the Yahoo quote route (rate limits, no caching) in doc/guide/yahoo.md, the all-or-nothing Deep Value JSON parse in valutazione.md § 7 (gotcha 29), `/portfolio`'s currency assumption in portafoglio.md.
-- **Vercel Hobby: 300 s per function** — every AI call is its own request, persisted by the server and retried from its phase (2026-10-27); on Claude no phase measured from localhost passes 300 s since 2026-11-22 (the research in three parts, 126 s its longest; every lens and Deep Value request under 240 s, on Opus 5.5 too, 2026-11-28). On DeepSeek a phase can (the web update, a research part): its durations are estimates. Vercel itself is read at the end of the series. Durations per phase: valutazione.md § 2.9. SETUP.md § Vercel Hobby.
+- **Vercel Hobby: 300 s per function** — every AI phase is its own request, persisted by the server and retried from there (2026-10-27; the valuation makes five calls at once, dropped at 200 s, 2026-12-25); on Claude no phase measured from localhost passes 300 s since 2026-11-22 (the research in three parts, 126 s its longest; every lens and Deep Value request under 240 s, on Opus 5.5 too, 2026-11-28). On DeepSeek a phase can (the web update, a research part): its durations are estimates. Vercel itself is read at the end of the series. Durations per phase: valutazione.md § 2.9. SETUP.md § Vercel Hobby.
 - **Tailwind 4 browser floor** — Safari 16.4+, Chrome/Edge 111+, Firefox 128+; Tailwind 3's hex palette stays pinned in `app/tailwind-v3-palette.css`. AGENTS.md gotcha #32.
 
 ---
@@ -147,7 +147,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09c, 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29; 09a and 09b merged on 2026-12-24: 09c is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09d1, 09d2, 09e, 09f, 09g (the model review, read adversarially on 2026-11-29; 09a and 09b merged on 2026-12-24, 09c on 2026-12-25: 09d1 is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
 

@@ -2,9 +2,8 @@
 // 2026-11-22): whether the server writes the phase's result on the row ("done") or marks the
 // row "failed". Pure, so the rule is pinned by a test rather than spread across the routes.
 
-export type RunEnd =
-  | { kind: "done" }
-  | { kind: "failed"; reason: "empty" | "refusal" | "max_tokens" | "no_valuation"; retryable: boolean };
+export type FailedRunEnd = { kind: "failed"; reason: "empty" | "refusal" | "max_tokens" | "no_valuation"; retryable: boolean };
+export type RunEnd = { kind: "done" } | FailedRunEnd;
 
 /**
  * How a phase that answers in text ends: the web update and the two halves of the report.
@@ -32,8 +31,8 @@ export function classifyRunEnd({
 }
 
 /**
- * How the valuation phase ends. Half a valuation is no valuation: without a full
- * bull/base/bear the phase failed, and a retry may well return one.
+ * How one valuation ends. Half a valuation is no valuation: without a full
+ * bull/base/bear it failed, and a retry may well return one.
  */
 export function classifyValuationEnd({ stopReason, hasTriple }: { stopReason: string | null | undefined; hasTriple: boolean }): RunEnd {
   if (stopReason === "refusal") return { kind: "failed", reason: "refusal", retryable: false };

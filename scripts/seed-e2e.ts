@@ -44,7 +44,7 @@ import {
   daysFrom,
   referenceDay,
 } from "../e2e/support/fixtures";
-import type { AnalystResult, DeepValueResult } from "../components/report/types";
+import type { AnalystResult, DeepValueResult, RunFacts } from "../components/report/types";
 import { REPORT_START_MARKER, sanitizeDeepValueResult } from "../lib/report/parse-deep-value-json";
 import { VALUATION_CONTRACT } from "../lib/ai/valuation-constants";
 import { pasteSource } from "../lib/grounding/merge";
@@ -127,6 +127,19 @@ const GROUNDED_RESULT_COLUMN = { ...GROUNDED_RESULT, sector: "Regulated Utilitie
 const GROUNDED_LEVERS: Pick<DeepValueResult, "costOfCapital" | "leverBasis"> = {
   costOfCapital: { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: 5, taxRate: 20, debtWeight: 20, wacc: 8 },
   leverBasis: { kind: "history", anchorValue: 7.8, roe: null, growth: null, note: "A touch above the 7.8x median: the new tariff period lifts the allowed return." },
+};
+
+// The five valuations the run weighed, the median one being the analysis itself (base 12.9);
+// written by the server like the contract. The other analyses have none: saved before.
+const GROUNDED_RUN: RunFacts = {
+  samples: [
+    { method: "EV/EBITDA", bear: 8.1, base: 12.1, bull: 15.1 },
+    { method: "EV/EBITDA", bear: 8.5, base: 12.5, bull: 15.5 },
+    { method: "EV/EBITDA", bear: 8.9, base: 12.9, bull: 15.9 },
+    { method: "EV/EBITDA", bear: 9.3, base: 13.3, bull: 16.3 },
+    { method: "EV/EBITDA", bear: 9.7, base: 13.7, bull: 16.7 },
+  ],
+  failedGates: [],
 };
 
 // The facts block the web update closes its notes with: the inputs above, and the bridge's
@@ -634,7 +647,7 @@ async function seedAnalyses(db: PrismaClient, today: Date): Promise<void> {
         GROUNDED_RESULT,
         `## 1. Overview\n\nGrounded report ${DECOY.groundedReport}: regulated networks with a stable EBITDA path.\n\n## 2. Moat\n\nConcession-based moat.\n\n## 8. Summary\n\nBase case EV/EBITDA 8.0x on FY2025 EBITDA.`
       ),
-      resultJson: JSON.stringify({ ...sanitizeDeepValueResult({ ...GROUNDED_RESULT_COLUMN, ...GROUNDED_LEVERS }), contract: VALUATION_CONTRACT }),
+      resultJson: JSON.stringify({ ...sanitizeDeepValueResult({ ...GROUNDED_RESULT_COLUMN, ...GROUNDED_LEVERS }), contract: VALUATION_CONTRACT, run: GROUNDED_RUN }),
       reviewMd: `## Skeptic\n\n${DECOY.groundedSkepticCritique}: the tariff reset is not in the base case.`,
       reviewFairValueBull: GROUNDED_REVIEW_FINAL.bull.fairValue,
       reviewFairValueBase: GROUNDED_REVIEW_FINAL.base.fairValue,

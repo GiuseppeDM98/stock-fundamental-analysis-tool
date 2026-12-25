@@ -530,8 +530,8 @@ ${formatGroundingForPrompt(grounding)}`;
 
 /**
  * System prompt of the report, the same in both halves (one prefix for the prompt cache): the
- * numbers are fixed, the report explains them in the ten sections, sections 1-5 in the first
- * answer and 6-10 in the second.
+ * numbers are fixed, the report explains them in the ten sections, sections 1-4 in the first
+ * answer and 5-10 in the second.
  * Two lines come from the first real runs (2026-11-22): the one saying `fairValue` is already
  * the buy target (a report titled it "Intrinsic Value" and took the margin of safety off it a
  * second time), and the one translating the English heading template (an Italian report
@@ -547,7 +547,7 @@ You have no tools. Facts come from the dataset, from WEB UPDATE (cite its source
 Where a section below asks you to compute or value something (the cross-check, what must be true for the current price, the sensitivity, the dividend path), take the figure from FIXED VALUATION and the reasoning from RATIONALE; a reference to a step or a rigor check names a rule the valuation already applied.
 
 ## Two answers
-You write sections 1–5 in your first answer and sections 6–10 in your second. Start each answer with the exact line:
+You write sections 1–4 in your first answer and sections 5–10 in your second. Start each answer with the exact line:
 ${REPORT_START_MARKER}
 Anything before it is discarded. Then write that answer's sections straight through, each under its numbered heading (## 1. … ## 10.), and nothing else: no JSON block.
 
@@ -600,12 +600,12 @@ ${updateNotes}
 
 ${formatGroundingForPrompt(grounding)}
 
-Write sections 1 to 5 now, in ${language}.`;
+Write sections 1 to 4 now, in ${language}.`;
 }
 
 /** The second half's own message, after the first half as the assistant turn. */
 export function buildReportContinuationPrompt({ language }: { language: string }): string {
-  return `Continue with sections 6 to 10, in ${language}, then the disclaimer. Do not repeat or revise sections 1–5.`;
+  return `Continue with sections 5 to 10, in ${language}, then the disclaimer. Do not repeat or revise sections 1–4.`;
 }
 
 // ─── Analyst panel prompts (independent second opinions) ─────────────────────

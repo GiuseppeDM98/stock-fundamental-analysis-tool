@@ -15,6 +15,7 @@ import {
   lastJsonFence,
   withResultFence,
   readSavedResult,
+  resultJsonForPrompt,
   sanitizeDcf,
   sanitizeLeverBasis,
   NOTES_START_MARKER,
@@ -352,6 +353,45 @@ describe("the declared levers — kept whole or dropped, never repaired", () => 
     for (const contract of ["2", 0, 1.5, null]) expect(readSavedResult(JSON.stringify({ ...triple, contract }))).not.toHaveProperty("contract");
     expect(readSavedResult(JSON.stringify(triple))).not.toHaveProperty("contract");
     for (const column of [null, undefined, "", "not json", "[]"]) expect(readSavedResult(column)).toBeNull();
+  });
+});
+
+describe("the facts of the run, written by the server beside the valuation", () => {
+  const base = { method: "DCF", sector: "Utilities", currency: "EUR", bull: { fairValue: 12 }, base: { fairValue: 10 }, bear: { fairValue: 7 } };
+  const samples = [10, 11, 12, 13, 14].map((b) => ({ method: "DCF", bear: b - 3, base: b, bull: b + 2 }));
+  const run = { samples, failedGates: ["cost_of_capital", "scenario_order"] };
+  const saved = (value: unknown) => readSavedResult(JSON.stringify({ ...base, run: value }));
+
+  it("never keeps a run the model wrote, in a valuation or a lens", () => {
+    expect(parseDeepValueJson("```json\n" + JSON.stringify({ ...base, run }) + "\n```")).not.toHaveProperty("run");
+    expect(parseDeepValueJson("```json\n" + JSON.stringify({ ...base, killPrice: 5, run }) + "\n```")).not.toHaveProperty("run");
+  });
+
+  it("reads a well-formed run back from the column", () => {
+    expect(saved(run)?.run).toEqual(run);
+    expect(saved({ samples: samples.slice(0, 1), failedGates: [] })?.run?.samples).toHaveLength(1);
+    expect(readSavedResult(JSON.stringify(base))).not.toHaveProperty("run");
+  });
+
+  it.each([
+    ["a sample without a numeric base", { samples: [...samples.slice(0, 4), { ...samples[4], base: "14" }], failedGates: [] }],
+    ["a sample without a method", { samples: [{ bear: 1, base: 2, bull: 3 }], failedGates: [] }],
+    ["an unknown gate", { samples, failedGates: ["cost_of_capital", "made_up"] }],
+    ["no samples", { samples: [], failedGates: [] }],
+    ["six samples", { samples: [...samples, samples[0]], failedGates: [] }],
+    ["no list of gates", { samples }],
+    ["not an object", "five"],
+  ])("drops the whole run on %s", (_what, value) => {
+    const result = saved(value);
+    expect(result?.base?.fairValue).toBe(10);
+    expect(result).not.toHaveProperty("run");
+  });
+
+  it("leaves the run out of what the report's prompt carries, and nothing else", () => {
+    expect(JSON.parse(resultJsonForPrompt(JSON.stringify({ ...base, contract: 2, run })))).toEqual({ ...base, contract: 2 });
+    const without = JSON.stringify(base, null, 2);
+    expect(resultJsonForPrompt(without)).toBe(without);
+    expect(resultJsonForPrompt("not json")).toBe("not json");
   });
 });
 

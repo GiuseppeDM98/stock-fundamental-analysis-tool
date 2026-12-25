@@ -152,6 +152,8 @@ test("grounded analysis detail renders the report from its stored result and the
   // declared levers, judged here because the stored result carries the server's contract.
   expect(JSON.parse(row!.resultJson!).contract).toBe(2);
   const checks = page.getByRole("heading", { name: "Deterministic checks", exact: true }).locator("xpath=../..");
+  // The five valuations the run weighed: (13.7 − 12.1) / 12.9 = 12.4%.
+  await expect(checks.getByText("5 valuations, all by EV/EBITDA · base intrinsic value 12.10 to 13.70 EUR (spread 12.4%) · the median is the one shown above")).toBeVisible();
   const gates = checks.getByText("Gates", { exact: true }).locator("xpath=following-sibling::div[1]/p");
   await expect(gates).toHaveCount(20);
   await expect(gates.filter({ hasText: "✓ Cost of capital adds up" })).toContainText("WACC 9.00 × 80% + 5.00 × (1 − 20%) × 20% = 8.00 (declared 8.00, used 8.00)");

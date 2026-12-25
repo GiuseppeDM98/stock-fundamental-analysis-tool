@@ -41,11 +41,11 @@ describe("classifyValuationEnd", () => {
     expect(classifyValuationEnd({ stopReason: "end_turn", hasTriple: true })).toEqual({ kind: "done" });
   });
 
-  it("names the missing triple, not an empty answer", () => {
+  it("says the valuation did not succeed, not that the answer was empty", () => {
     const end = classifyValuationEnd({ stopReason: "end_turn", hasTriple: false });
     const empty = classifyRunEnd({ text: "", stopReason: "end_turn", hitIterationCap: false });
-    expect(runErrorMessage(end, "English")).toBe("The valuation came back without a complete bull/base/bear: retry.");
+    expect(runErrorMessage(end, "English")).toBe("The valuation did not succeed. Retry in a few minutes.");
     expect(runErrorMessage(end, "English")).not.toBe(runErrorMessage(empty, "English"));
-    expect(runErrorMessage(end, "Italiano")).toBe("La valutazione è arrivata senza la terna completa: riprova.");
+    expect(runErrorMessage(end, "Italiano")).toBe("La valutazione non è riuscita. Riprova fra qualche minuto.");
   });
 });

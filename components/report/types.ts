@@ -2,6 +2,9 @@
 // reports carry it at the top instead), either live (deep-value-panel), from the sanitized
 // Analysis.resultJson column, or reconstructed from a saved Analysis.reportMd.
 
+import type { GateCode } from "@/lib/grounding/gate-codes";
+import type { ValuationSample } from "@/lib/report/valuation-samples";
+
 /**
  * A scenario's declared value bridge. The prompt asks for it in every mode and for every
  * method (2026-10: equity-value methods declare netDebt = minorities = 0, SOTP/NAV/EV-RAB
@@ -135,6 +138,11 @@ export type DcfDeclaration = {
   bear: DcfScenario;
 };
 
+/** What the server recorded of the run that fixed the numbers (2026-12-25): every valid
+ *  valuation it weighed, sorted by base intrinsic value (the result is the median one), and
+ *  the gates the chosen one failed at the price of the run. */
+export type RunFacts = { samples: ValuationSample[]; failedGates: GateCode[] };
+
 export type DeepValueResult = {
   method: string;
   sector: string;
@@ -157,6 +165,9 @@ export type DeepValueResult = {
    *  when the valuation ends and read back only by readSavedResult: the sanitizer never keeps
    *  it from a model's text. Absent on a result saved before it, and on a lens. */
   contract?: number;
+  /** Written and read back like `contract`, never kept from a model's text. Absent on a
+   *  result saved before it, and on a lens. */
+  run?: RunFacts;
 };
 
 /** Analyst-lens-only fields, layered on top of DeepValueResult — the shape one lens's JSON

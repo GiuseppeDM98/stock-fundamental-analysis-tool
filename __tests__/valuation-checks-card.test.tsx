@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { createElement } from "react";
 import { render, screen } from "@testing-library/react";
 
-import { GATE_LABEL_KEY, ValuationChecksCard } from "@/components/report/valuation-checks-card";
+import { GATE_LABEL_KEY, ValuationChecksCard, runSamplesLine } from "@/components/report/valuation-checks-card";
 import { translations } from "@/lib/i18n/translations";
-import type { DeepValueResult, Scenario } from "@/components/report/types";
+import type { DeepValueResult, RunFacts, Scenario } from "@/components/report/types";
 import type { GroundedFinancials } from "@/types/grounding";
 import { makeExtract, makeFinancialsRow, makeMeta, makeMultiplesRow } from "./grounding-test-helpers";
 
@@ -262,5 +262,54 @@ describe("ValuationChecksCard", () => {
     renderCard({ reportMd: "## 1. Summary\n\n## 8. Valuation" });
     expect(screen.getByText(/All 10 report sections present/)).toBeInTheDocument();
     expect(screen.getByText("— missing 2,3,4,5,6,7,9,10")).toBeInTheDocument();
+  });
+});
+
+describe("the line of the valuations the run weighed", () => {
+  const runOf = (...entries: Array<[string, number]>): RunFacts => ({ samples: entries.map(([method, base]) => ({ method, bear: base - 5, base, bull: base + 5 })), failedGates: [] });
+  const FIVE = runOf(["P/B", 40], ["P/E", 44], ["P/B", 46], ["P/B", 48], ["P/E", 52]);
+
+  const en = (key: keyof typeof translations.en) => translations.en[key];
+  const inItalian = (key: keyof typeof translations.it) => translations.it[key];
+
+  it("says how many, by which methods, their range in the valuation's currency, how far apart, and which one is shown", () => {
+    renderCard({ result: { ...RESULT, currency: "GBP", run: FIVE } });
+    expect(
+      screen.getByText("5 valuations, 3 by P/B, 2 by P/E · base intrinsic value 40.00 to 52.00 GBP (spread 26.1%) · the median is the one shown above")
+    ).toBeInTheDocument();
+  });
+
+  it("comes before the market price, which «shown above» would otherwise point at", () => {
+    renderCard({ result: { ...RESULT, run: FIVE } });
+    const line = screen.getByText(/the median is the one shown above/);
+    expect(line.compareDocumentPosition(screen.getByText(/checks against the live price/)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("names a single method once, with no count that reads as a multiple", () => {
+    const one = runOf(["EV/EBITDA", 40], ["EV/EBITDA", 44], ["EV/EBITDA", 46]);
+    expect(runSamplesLine(one, "EUR", en)).toBe("3 valuations, all by EV/EBITDA · base intrinsic value 40.00 to 46.00 EUR (spread 13.6%) · the median is the one shown above");
+    expect(runSamplesLine(one, "EUR", inItalian)).toBe("3 valutazioni, tutte con EV/EBITDA · valore intrinseco base da 40.00 a 46.00 EUR (scarto 13.6%) · qui sopra c'è la mediana");
+  });
+
+  it("reads in Italian", () => {
+    expect(runSamplesLine(FIVE, "EUR", inItalian)).toBe("5 valutazioni, 3 con P/B, 2 con P/E · valore intrinseco base da 40.00 a 52.00 EUR (scarto 26.1%) · qui sopra c'è la mediana");
+  });
+
+  it("puts the most used method first whatever its value, and a dash for a spread that does not exist", () => {
+    expect(runSamplesLine(runOf(["P/E", -1], ["P/B", 0], ["P/B", 1]), "EUR", en)).toBe(
+      "3 valuations, 2 by P/B, 1 by P/E · base intrinsic value -1.00 to 1.00 EUR (spread —) · the median is the one shown above"
+    );
+  });
+
+  it("shows a dash for a valuation that named no method", () => {
+    expect(runSamplesLine(runOf(["P/B", 1], ["", 2], ["P/B", 3]), "EUR", en)).toContain("3 valuations, 2 by P/B, 1 by — · ");
+  });
+
+  it("is absent on an analysis saved before, and on a single valuation", () => {
+    const { unmount } = renderCard();
+    expect(screen.queryByText(/valuations, |base intrinsic value/)).not.toBeInTheDocument();
+    unmount();
+    renderCard({ result: { ...RESULT, run: runOf(["P/B", 40]) } });
+    expect(screen.queryByText(/valuations, |base intrinsic value/)).not.toBeInTheDocument();
   });
 });

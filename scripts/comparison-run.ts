@@ -5,7 +5,7 @@
  *   npx tsx scripts/comparison-run.ts import <export.json>                    → the dataset's id
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> [--lenses]     → the analysis's id
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> --resume <analysisId> [--lenses]
- *   npx tsx scripts/comparison-run.ts export <analysisId> <out.json>
+ *   npx tsx scripts/comparison-run.ts export <analysisId> <out.json> [--price <n>]
  *
  * It only ever touches the isolated `file:` database (e2e/support/env.ts) and the server
  * started by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` calls
@@ -14,7 +14,8 @@
  *
  * `run` leaves the durations of its requests in `.e2e/comparison-<analysisId>.json`, which
  * `export` reads back. The tokens and searches of each request are in the server's log
- * (`[tool-loop] round N usage`), one request at a time because this driver never sends two.
+ * (`[tool-loop] round N usage`, `sample M round N` inside the valuation), one request at a time
+ * because this driver never sends two.
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -31,6 +32,7 @@ import { lensNextPhase } from "../lib/report/lens-progress";
 import { hasFullTriple, readSavedResult, stripJsonBlock } from "../lib/report/parse-deep-value-json";
 import { parseUpdateFacts } from "../lib/report/update-facts";
 import { readValuation } from "../lib/report/valuation-read";
+import { samplesSpread } from "../lib/report/valuation-samples";
 import { parseSseEvent } from "../lib/sse-reader";
 import { DEEP_VALUE_PHASES, LENS_PHASES, isDeepValuePhase, nextDeepValuePhase, type AiRunEvent, type DeepValuePhase } from "../types/ai-run";
 import { ANALYST_ANGLES, type SavedAnalysis } from "../types/analysis";
@@ -197,8 +199,9 @@ export async function runComparison(ticker: string, datasetId: string, { lenses 
 
 /** Writes an analysis with its dataset, the durations of its requests and what the app reads
  *  from it (`derived`: gates, verdict, scenarios, recomputed with the app's own functions, at
- *  the price the run was valued at). The keys are those of the earlier exports. */
-export async function exportAnalysis(analysisId: string, outFile: string, url: string = E2E_DB_URL): Promise<void> {
+ *  the price the run was valued at). The keys are those of the earlier exports. `atPrice` adds
+ *  the verdict at that price: two runs of a ticker made hours apart are compared on one. */
+export async function exportAnalysis(analysisId: string, outFile: string, url: string = E2E_DB_URL, atPrice?: number): Promise<void> {
   const db = openDatabase(url, "comparison-run export");
   try {
     const analysis = await db.analysis.findUnique({ where: { id: analysisId } });
@@ -218,6 +221,9 @@ export async function exportAnalysis(analysisId: string, outFile: string, url: s
       price,
       priceCurrency: analysis.priceCurrency,
       verdict: read?.verdict ?? null,
+      verdictAtPrice: atPrice == null ? null : { price: atPrice, verdict: readValuation(saved, { price: atPrice, currency })?.verdict ?? null },
+      samples: result?.run?.samples ?? null,
+      samplesSpread: result?.run ? samplesSpread(result.run.samples) : null,
       storedBuyTargets: { bull: analysis.fairValueBull, base: analysis.fairValueBase, bear: analysis.fairValueBear },
       storedIntrinsic: read?.intrinsic ?? null,
       result,
@@ -253,17 +259,21 @@ export async function exportAnalysis(analysisId: string, outFile: string, url: s
   }
 }
 
-const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | export <analysisId> <out.json>";
+const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | export <analysisId> <out.json> [--price <n>]";
 
 async function main(argv: string[]): Promise<void> {
   const lenses = argv.includes("--lenses");
   const resumeAt = argv.indexOf("--resume");
   const resume = resumeAt === -1 ? undefined : argv[resumeAt + 1];
-  const [command, first, second] = argv.filter((arg, i) => !arg.startsWith("--") && !(resumeAt !== -1 && i === resumeAt + 1));
+  const priceAt = argv.indexOf("--price");
+  const atPrice = priceAt === -1 ? undefined : Number(argv[priceAt + 1]);
+  if (atPrice !== undefined && !(atPrice > 0)) throw new Error(USAGE);
+  const isFlagValue = (i: number) => (resumeAt !== -1 && i === resumeAt + 1) || (priceAt !== -1 && i === priceAt + 1);
+  const [command, first, second] = argv.filter((arg, i) => !arg.startsWith("--") && !isFlagValue(i));
   if (command === "import" && first) return console.log(await importDataset(first));
   if (command === "run" && first && second && (resumeAt === -1 || resume)) return console.log(await runComparison(first, second, { lenses, resume }));
   if (command === "export" && first && second) {
-    await exportAnalysis(first, second);
+    await exportAnalysis(first, second, E2E_DB_URL, atPrice);
     return console.log(`written ${second}`);
   }
   throw new Error(USAGE);

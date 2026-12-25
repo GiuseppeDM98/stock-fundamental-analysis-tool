@@ -1,5 +1,5 @@
-// The staged AI run (2026-10-27): every model call of a Deep Value report or of an analyst
-// lens is its own HTTP request, under the 300 s a function lives on Vercel Hobby, and its
+// The staged AI run (2026-10-27): every phase of a Deep Value report or of an analyst lens is
+// its own HTTP request (one model call; the valuation makes several at once, 2026-12-25), under the 300 s a function lives on Vercel Hobby, and its
 // result is written by the server as soon as it arrives. The routes answer Server-Sent
 // Events instead of raw text, so the client can tell a finished phase (`done`) from one the
 // platform cut (a stream that ends with neither `done` nor `error`). Modelled on the
@@ -39,11 +39,14 @@ export type AiRunStage = DeepValuePhase | LensPhase;
  * - `stage` opens every request; on each phase of a Deep Value run it carries the row's id
  *   and the start of this request, so a run cut right after it is already retryable.
  * - `text` is what the reader sees (after the route's start-marker gate).
+ * - `sample` counts the valuations that ended, valid or not, while the valuation phase asks
+ *   for more than one: progress only, a client that loses one loses nothing.
  * - `done` closes a phase whose result is persisted; the blind phase carries its commitment.
  * - `error` closes a phase that failed, with a product sentence (never the SDK's message).
  */
 export type AiRunEvent =
   | { type: "stage"; stage: AiRunStage; analysisId?: string; runStartedAt?: string }
   | { type: "text"; text: string }
+  | { type: "sample"; done: number; total: number }
   | { type: "done"; analysisId?: string; blind?: AnalystResult | null; degraded?: boolean }
   | { type: "error"; error: string; retryable: boolean };

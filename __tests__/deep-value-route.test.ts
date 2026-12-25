@@ -237,7 +237,7 @@ describe("POST /api/ai/deep-value — each phase's call", () => {
     expect(params.system).not.toContain("123.45");
   });
 
-  it("valuation: the row's model and effort, no tools, 32000 tokens, one round, no cache", async () => {
+  it("valuation: five requests on the row's model and effort, no tools, 32000 tokens, one round, the prompt cache", async () => {
     store.claimRunPhase.mockResolvedValue(claimed("valuation", { aiEffort: "medium" }));
     streams([VALUATION_TEXT]);
     const evs = await events(await POST(post({ analysisId: "an1", phase: "valuation" })));
@@ -247,8 +247,11 @@ describe("POST /api/ai/deep-value — each phase's call", () => {
     expect(params.output_config.effort).toBe("medium");
     expect(params.tools).toBeUndefined();
     expect(params.max_tokens).toBe(32000);
-    expect(params.cache_control).toBeUndefined();
-    expect(runStreamMock.mock.calls[0][3]).toBe(1);
+    expect(runStreamMock).toHaveBeenCalledTimes(5);
+    for (const call of runStreamMock.mock.calls) {
+      expect((call[1] as SentParams).cache_control).toEqual({ type: "ephemeral" });
+      expect(call[3]).toBe(1);
+    }
     expect(evs[0]).toMatchObject({ type: "stage", stage: "valuation" });
     expect(store.finishValuationPhase).toHaveBeenCalledTimes(1);
   });
@@ -266,7 +269,7 @@ describe("POST /api/ai/deep-value — each phase's call", () => {
     expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(2);
   });
 
-  it.each(["report1", "report2"] as const)("%s: the row's model, no tools, 16000 tokens, one round, the prompt cache", async (phase) => {
+  it.each(["report1", "report2"] as const)("%s: the row's model, no tools, 24000 tokens, one round, the prompt cache", async (phase) => {
     store.claimRunPhase.mockResolvedValue(claimed(phase));
     streams(["<!--report-->## 6. Y"]);
     await events(await POST(post({ analysisId: "an1", phase })));
@@ -274,7 +277,7 @@ describe("POST /api/ai/deep-value — each phase's call", () => {
     expect(params.model).toBe("claude-opus-4-8");
     expect(params.output_config.effort).toBe("high");
     expect(params.tools).toBeUndefined();
-    expect(params.max_tokens).toBe(16000);
+    expect(params.max_tokens).toBe(24000);
     expect(params.cache_control).toEqual({ type: "ephemeral" });
     expect(runStreamMock.mock.calls[0][3]).toBe(1);
     expect(store.finishReportPart).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ last: phase === "report2" }));
@@ -285,7 +288,7 @@ describe("POST /api/ai/deep-value — each phase's call", () => {
     streams(['Rationale.\n\n```json\n{"method":"DCF","bull":{"fairValue":30}}\n```']);
     const evs = await events(await POST(post({ analysisId: "an1", phase: "valuation" })));
     expect(store.finishValuationPhase).not.toHaveBeenCalled();
-    expect(store.failAnalysisRun).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), expect.stringContaining("bull/base/bear"));
+    expect(store.failAnalysisRun).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), "The valuation did not succeed. Retry in a few minutes.");
     // failAnalysisRun writes only the status and the error: the phase stays at valuation.
     expect(store.failAnalysisRun.mock.calls[0]).toHaveLength(2);
     expect(evs.at(-1)).toMatchObject({ type: "error", retryable: true });

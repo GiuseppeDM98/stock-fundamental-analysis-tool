@@ -158,15 +158,15 @@ function fallbackMessage(model: string, stop_reason: string, content: unknown[])
  * which one a call went through and with which params. */
 function mockDualClient(replies: Anthropic.Message[]) {
   const queue = [...replies];
-  const calls: { endpoint: "regular" | "beta"; params: Record<string, unknown> }[] = [];
+  const calls: { endpoint: "regular" | "beta"; params: Record<string, unknown>; options?: { signal?: AbortSignal } }[] = [];
   const record = (endpoint: "regular" | "beta") =>
     vi.fn(async (params: Record<string, unknown>) => {
       calls.push({ endpoint, params: { ...params, messages: [...(params.messages as unknown[])] } });
       return queue.shift()!;
     });
   const streamOf = (endpoint: "regular" | "beta") =>
-    vi.fn((params: Record<string, unknown>) => {
-      calls.push({ endpoint, params: { ...params, messages: [...(params.messages as unknown[])] } });
+    vi.fn((params: Record<string, unknown>, options?: { signal?: AbortSignal }) => {
+      calls.push({ endpoint, params: { ...params, messages: [...(params.messages as unknown[])] }, options });
       const reply = queue.shift()!;
       const events = [
         ...reply.content
@@ -255,6 +255,48 @@ describe("refusal and the server-side fallback", () => {
     await runStreamWithToolLoop(client, { ...PARAMS, model: "claude-sonnet-5-5" }, () => {}, 5);
     const resumed = calls[1].params.messages as Anthropic.MessageParam[];
     expect((resumed[1].content as { type: string }[]).map((b) => b.type)).toEqual(["text", "fallback", "text"]);
+  });
+});
+
+describe("several runs at once: the abort signal, the first event and the log label", () => {
+  const log = () => vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["claude-opus-5-5", "beta"],
+    ["claude-opus-4-8", "regular"],
+  ])("hands the signal to the request on %s, the %s endpoint", async (model, endpoint) => {
+    const { client, calls } = mockDualClient([TEXT_ANSWER]);
+    const { signal } = new AbortController();
+    await runStreamWithToolLoop(client, { ...PARAMS, model }, () => {}, 1, { signal });
+    expect(calls[0].endpoint).toBe(endpoint);
+    expect(calls[0].options?.signal).toBe(signal);
+  });
+
+  it("calls onFirstEvent once, before any text, however many rounds follow", async () => {
+    const { client } = mockDualClient([PAUSED, TEXT_ANSWER]);
+    const seen: string[] = [];
+    await runStreamWithToolLoop(client, PARAMS, () => seen.push("text"), 5, { onFirstEvent: () => seen.push("first") });
+    expect(seen).toEqual(["first", "text", "text"]);
+  });
+
+  it("names the run in its usage and fallback lines, and changes neither without a label", async () => {
+    const served = fallbackMessage("claude-sonnet-5", "end_turn", [{ type: "text", text: "answer" }]);
+    await runStreamWithToolLoop(mockDualClient([served]).client, { ...PARAMS, model: "claude-opus-5-5" }, () => {}, 1, { logLabel: "sample 3" });
+    expect(log()[0]).toMatch(/^\[tool-loop\] sample 3 round 1 usage: input=10 output=5/);
+    expect(log()[1]).toBe("[tool-loop] sample 3 round 1: claude-opus-5-5 declined, served by claude-sonnet-5");
+
+    vi.mocked(console.log).mockClear();
+    await runStreamWithToolLoop(mockDualClient([served]).client, { ...PARAMS, model: "claude-opus-5-5" }, () => {}, 1);
+    await runCreateWithToolLoop(mockDualClient([TEXT_ANSWER]).client, PARAMS, 1);
+    expect(log()[0]).toMatch(/^\[tool-loop\] round 1 usage: input=10 output=5/);
+    expect(log()[1]).toBe("[tool-loop] round 1: claude-opus-5-5 declined, served by claude-sonnet-5");
+    expect(log()[2]).toMatch(/^\[tool-loop\] round 1 usage: /);
   });
 });
 

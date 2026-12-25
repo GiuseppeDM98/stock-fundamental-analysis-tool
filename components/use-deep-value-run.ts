@@ -25,10 +25,12 @@ import type { AiEffort, AiModelId } from "@/types/ai-settings";
 import type { SavedAnalysis } from "@/types/analysis";
 
 export type DeepValueRunState = "idle" | "running" | "done" | "cut" | "error";
+/** How many of the valuations the phase asked for have ended. */
+export type SampleProgress = { done: number; total: number };
 export type DeepValuePhaseState = "waiting" | "running" | "done" | "failed";
 
 /** How long each phase usually takes at `high` on Claude, for the panel's "usually ~N min". */
-export const DEEP_VALUE_PHASE_TYPICAL_SECONDS: Record<DeepValuePhase, number> = { update: 120, valuation: 210, report1: 110, report2: 110 };
+export const DEEP_VALUE_PHASE_TYPICAL_SECONDS: Record<DeepValuePhase, number> = { update: 120, valuation: 115, report1: 110, report2: 110 };
 
 /** The body of a new run: the run's frozen inputs and the per-run AI settings. */
 export type NewDeepValueBody = {
@@ -73,6 +75,8 @@ export function useDeepValueRun() {
   const [report, setReport] = useState("");
   const [row, setRow] = useState<SavedAnalysis | null>(null);
   const [analysisId, setAnalysisId] = useState<string | null>(null);
+  // The valuations of the phase in flight; null in every other phase.
+  const [samples, setSamples] = useState<SampleProgress | null>(null);
   const [error, setError] = useState<RunError | null>(null);
   // A second start while one is in flight is refused: it would pay for the same phase twice.
   const inFlight = useRef(false);
@@ -105,6 +109,8 @@ export function useDeepValueRun() {
     let phase: DeepValuePhase | null = null;
     let terminal: PhaseOutcome | null = null;
     let secondHalfOpened = false;
+    // Before the request, not at its stage: the count of the phase before would show on this one.
+    setSamples(null);
     try {
       const res = await fetch("/api/ai/deep-value", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) {
@@ -130,6 +136,8 @@ export function useDeepValueRun() {
             if (reportRef.current) setTexts(notesRef.current, `${reportRef.current.trimEnd()}\n\n`);
           }
           appendText(phase, event.text);
+        } else if (event.type === "sample") {
+          setSamples({ done: event.done, total: event.total });
         } else if (event.type === "done") {
           if (phase) terminal = { kind: "done", phase };
         } else {
@@ -293,5 +301,5 @@ export function useDeepValueRun() {
     setState("idle");
   }
 
-  return { state, phases, notes, report, row, analysisId, error, start, retry, reset };
+  return { state, phases, samples, notes, report, row, analysisId, error, start, retry, reset };
 }

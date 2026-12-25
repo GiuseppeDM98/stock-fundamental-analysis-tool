@@ -38,7 +38,7 @@ import type { DeepValueRunInputs } from "@/lib/report/deep-value-run";
 import { canRetry, isDone, RUN_RETRY_AFTER_MS } from "@/lib/report/run-status";
 import { DEEP_VALUE_PHASES, type DeepValuePhase } from "@/types/ai-run";
 import type { SavedAnalysis } from "@/types/analysis";
-import { useDeepValueRun, DEEP_VALUE_PHASE_TYPICAL_SECONDS, type DeepValuePhaseState } from "@/components/use-deep-value-run";
+import { useDeepValueRun, DEEP_VALUE_PHASE_TYPICAL_SECONDS, type DeepValuePhaseState, type SampleProgress } from "@/components/use-deep-value-run";
 import { DEEP_VALUE_PHASE_LABEL, retryPlanText } from "@/components/analysis-run-status";
 
 type Props = {
@@ -57,6 +57,12 @@ type Props = {
   // retry state; it never starts a run on mount — the retry belongs to the click.
   resumeId?: string | null;
 };
+
+/** « · valuation 3 of 5» after the seconds, or nothing for a phase that asks for a single answer. */
+function sampleProgressText(samples: SampleProgress | null, template: string): string {
+  if (!samples || samples.total < 2) return "";
+  return " · " + template.replace("{done}", String(samples.done)).replace("{total}", String(samples.total));
+}
 
 /** The valuation a finished row holds: its result column, else its report's last fence. */
 function resultOfRow(row: SavedAnalysis): ParsedAnalystResult | null {
@@ -271,6 +277,7 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
   const showPhases = view === "running" || view === "cut" || (view === "error" && analysisId != null);
   const phaseStates = fromResume && row ? phasesOfResumeRow(row) : run.phases;
   const elapsed = runningPhase && phaseStartMs > 0 && now >= phaseStartMs ? Math.floor((now - phaseStartMs) / 1000) : 0;
+  const sampleProgress = sampleProgressText(run.samples, t("valuationSampleProgress"));
   const cutHasDataset = row?.datasetId != null || row == null;
 
   return (
@@ -342,7 +349,7 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
                 </span>
                 <span>{t(DEEP_VALUE_PHASE_LABEL[phase])}</span>
                 <span className="font-mono text-xs text-muted">
-                  {state === "running" ? `${elapsed} s` : state === "waiting" ? t("runPhaseTypical").replace("{minutes}", String(Math.round(DEEP_VALUE_PHASE_TYPICAL_SECONDS[phase] / 60))) : ""}
+                  {state === "running" ? `${elapsed} s${sampleProgress}` : state === "waiting" ? t("runPhaseTypical").replace("{minutes}", String(Math.round(DEEP_VALUE_PHASE_TYPICAL_SECONDS[phase] / 60))) : ""}
                 </span>
               </li>
             );

@@ -328,8 +328,7 @@ function modelParams(lens: LensContext) {
     // One definition for both requests: the tools are part of the prefix the cache serves.
     tools: buildWebSearchTools(lens.aiSettings.model, { maxUses: LENS_MAX_SEARCHES }),
     // Phase 1 writes the prefix (system + tools + the blind message) to the prompt cache and
-    // Phase 2, seconds later, sends the same prefix and reads it back — unlike this app's
-    // other AI calls, which never get a second hit inside the cache TTL. A read only happens
+    // Phase 2, seconds later, sends the same prefix and reads it back. A read only happens
     // at a breakpoint in the current request, so both phases set it.
     ...buildPromptCacheParam(lens.aiSettings.model),
   };
