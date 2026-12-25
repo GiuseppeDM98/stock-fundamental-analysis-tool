@@ -392,6 +392,10 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
     expect(lens).toContain('"DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS" arrives with the last message');
     expect(lens).toContain("never a comparison with the market price");
     expect(lens).toContain('write "gate: <code>" as that revision\'s reason');
+    // The last message asks to redo the sum: this one never offers a corrected rate as a repair that moves nothing.
+    expect(lens).toContain("a value discounted at a corrected rate is recomputed at the new one, and is a revision");
+    expect(lens).not.toContain("a corrected cost of capital");
+    expect(lens).toContain("unless that message says the figure may stay");
     const own = "--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS ---";
     expect(buildAnalystFinalUserPrompt({ language: "English", ownGatesText: own }).endsWith(`in this step.\n\n${own}`)).toBe(true);
     expect(buildAnalystFinalUserPrompt({ language: "English" }).endsWith("in this step.")).toBe(true);

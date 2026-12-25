@@ -151,9 +151,10 @@ describe("watchlist digest — the lenses beside the number", () => {
 });
 
 describe("watchlist digest — the verdict", () => {
-  it.each([["buy", "BUY"], ["watch", "WATCH"], ["over", "SOPRA FV"]] as const)("%s carries the app's word, %s", async (verdict, word) => {
+  it.each([["buy", "BUY", "#6ee7b7"], ["watch", "WATCH", "#fcd34d"], ["over", "SOPRA FV", "#cbd5e1"]] as const)("%s carries the app's word and colour, %s", async (verdict, word, color) => {
     const html = await renderDigest({ verdict });
-    expect(html).toContain(`>${word}</span>`);
+    // Emerald, amber and slate 300, as VERDICT_BADGE's classes.
+    expect(html).toMatch(new RegExp(`;color:${color};[^>]*>${word}</span>`));
     // The note on an opportunity goes with BUY alone.
     expect(html.includes("Il prezzo è sotto il buy target")).toBe(verdict === "buy");
   });
