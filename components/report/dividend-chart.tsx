@@ -79,8 +79,8 @@ export function DividendChart({ stats, path, extract, currency }: Props) {
   // The path is an estimate, the reported DPS a fact.
   const formatPath = (v: number | undefined) => (v == null ? "—" : formatEstimate(v, locale));
   const scenarioLabel = (s: Scenario) => (s === "bull" ? t("bullLabel") : s === "base" ? t("baseLabel") : t("bearLabel"));
-  // Under 0.4 a tick can need four decimals ("0.0045") and from 10 it has more digits: the
-  // narrow gutter cuts the first one.
+  // Under 0.4 a tick can need four decimals ("0.0045") and over 8 the top one is 12.00 or
+  // more: the narrow gutter cuts the longest and leaves no air to the others.
   const top = Math.max(...data.flatMap((p) => [p.dps ?? 0, p.bull ?? 0, p.base ?? 0, p.bear ?? 0]));
   const hasPath = data.some((p) => p.base != null);
   const hasHistory = data.some((p) => p.dps != null);
@@ -89,7 +89,7 @@ export function DividendChart({ stats, path, extract, currency }: Props) {
     <figure className="space-y-2">
       <div role="img" aria-label={t("dividendChartAria")}>
         <ResponsiveContainer width="100%" height={200}>
-          <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: top < 0.4 || top >= 10 ? 4 : -12 }}>
+          <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: top < 0.4 || top > 8 ? 4 : -12 }}>
             <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
             <XAxis dataKey="fiscalYear" stroke="var(--chart-axis)" tick={{ fontSize: 11, fill: "var(--chart-axis)" }} tickLine={false} />
             <YAxis

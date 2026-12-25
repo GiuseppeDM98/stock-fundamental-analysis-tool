@@ -25,3 +25,7 @@ export function methodFamily(method: string): MethodFamily | null {
   const normalized = method.trim().toLowerCase();
   return METHOD_FAMILIES.find(([, pattern]) => pattern.test(normalized))?.[0] ?? null;
 }
+
+/** What tells two methods apart: the family, or the name itself for a method outside every
+ *  family. Two spellings of one method ("EV/EBITDA", "EV/EBITDA (peers)") are the same. */
+export const methodKey = (method: string): string => methodFamily(method) ?? method.trim().toLowerCase();

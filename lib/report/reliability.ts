@@ -6,7 +6,7 @@
 // Pure, and blind to the investor: no field of ReliabilityInput comes from a position or a
 // cost basis, and none may ever.
 import type { GateCode } from "@/lib/grounding/gate-codes";
-import { methodFamily } from "@/lib/grounding/method-family";
+import { methodKey } from "@/lib/grounding/method-family";
 import type { SignalStrength } from "@/lib/report/signal";
 import { withoutFloatNoise } from "@/lib/report/valuation";
 import type { Reliability, ReliabilityReason } from "@/lib/report/valuation-read";
@@ -56,7 +56,7 @@ export function computeReliability(input: ReliabilityInput): Reliability {
     const spread = samplesSpread(samples);
     if (spread != null && withoutFloatNoise(spread) > SPREAD_HIGH) reasons.push("samples_spread");
     // By family: "EV/EBITDA (peers)" beside "EV/EBITDA" is a wording, not another method.
-    const methods = samples.filter((s) => s.method).map((s) => methodFamily(s.method) ?? s.method.trim().toLowerCase());
+    const methods = samples.filter((s) => s.method).map((s) => methodKey(s.method));
     if (new Set(methods).size > 1) reasons.push("methods_differ");
   }
   // On |base|, as the cross_check gate: a stock valued at zero or less, with a second method

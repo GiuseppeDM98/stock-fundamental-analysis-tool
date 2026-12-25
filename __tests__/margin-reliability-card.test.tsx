@@ -132,6 +132,13 @@ describe("runSamplesLine", () => {
     expect(runSamplesLine(FIVE, "EUR", inItalian, "it-IT")).toContain("5 valutazioni, 3 con P/B, 2 con P/E · ");
   });
 
+  it("counts two spellings of one method once, as the reliability does", () => {
+    const spelled = runOf(["EV/EBITDA", 40], ["EV/EBITDA (peers)", 44], ["ev/ebitda", 46]);
+    expect(runSamplesLine(spelled, "EUR", en, "en-US")).toContain("3 valuations, all by EV/EBITDA · ");
+    // Two methods outside every family stay two.
+    expect(runSamplesLine(runOf(["Appraisal", 40], ["appraisal ", 44], ["Liquidation", 46]), "EUR", en, "en-US")).toContain("2 by Appraisal, 1 by Liquidation · ");
+  });
+
   it("puts the most used method first whatever its value, and a dash for a spread that does not exist", () => {
     expect(runSamplesLine(runOf(["P/E", -1], ["P/B", 0], ["P/B", 1]), "EUR", en, "en-US")).toBe(
       "3 valuations, 2 by P/B, 1 by P/E · base intrinsic value -1.00 to 1.00 EUR (spread —) · the base FV in the table is the median"

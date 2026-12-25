@@ -9,6 +9,7 @@ import { useLanguage } from "@/context/language-context";
 import { LEVEL_KEY, RELIABILITY_REASON_KEY } from "@/components/report/reliability-badge";
 import type { RunFacts } from "@/components/report/types";
 import { formatEstimate } from "@/lib/format-estimate";
+import { methodKey } from "@/lib/grounding/method-family";
 import type { Translations } from "@/lib/i18n/translations";
 import type { MarginOfSafety, MosFactor, MosFactorCode } from "@/lib/report/margin-of-safety";
 import type { ParsedAnalystResult } from "@/lib/report/parse-deep-value-json";
@@ -47,18 +48,23 @@ function factorsLine({ percent, factors }: MarginOfSafety, t: T, locale: string)
 }
 
 /** The valuations the run weighed, in one line: how many and by which method (never "P/B ×3",
- *  which reads as a multiple of 3), their lowest and highest base intrinsic value, how far
+ *  which reads as a multiple of 3; two spellings of one method count as one, as for the
+ *  reliability above, under the first met), their lowest and highest base intrinsic value, how far
  *  apart they are, and that the one on the page is the median. Exported for its test. */
 export function runSamplesLine(run: RunFacts, currency: string, t: T, locale: string): string {
   const bases = run.samples.map((s) => s.base);
   const spread = samplesSpread(run.samples);
-  const uses = new Map<string, number>();
-  for (const { method } of run.samples) uses.set(method, (uses.get(method) ?? 0) + 1);
+  const uses = new Map<string, { method: string; n: number }>();
+  for (const { method } of run.samples) {
+    const use = uses.get(methodKey(method));
+    if (use) use.n += 1;
+    else uses.set(methodKey(method), { method, n: 1 });
+  }
   const template = uses.size === 1 ? t("runSamplesOneMethod") : t("runSamplesMethodCount");
   // Replacers as functions: a method is model text, and a "$&" in it would be a pattern.
-  const methods = [...uses]
-    .sort((a, b) => b[1] - a[1])
-    .map(([method, n]) => template.replace("{n}", String(n)).replace("{method}", () => method || "—"));
+  const methods = [...uses.values()]
+    .sort((a, b) => b.n - a.n)
+    .map(({ method, n }) => template.replace("{n}", String(n)).replace("{method}", () => method || "—"));
   return t("runSamplesLine")
     .replace("{count}", String(run.samples.length))
     .replace("{low}", formatEstimate(Math.min(...bases), locale))
