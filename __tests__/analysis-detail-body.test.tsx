@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createElement, type ComponentProps } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 
 import type { DeepValueResult } from "@/components/report/types";
 import type { SavedAnalysis } from "@/types/analysis";
@@ -293,13 +293,69 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
     expect(screen.getAllByText("Price at analysis").length).toBeGreaterThan(0);
   });
 
-  it("once a lens ran the verdict is measured on the consensus, and says so", async () => {
+  it("a lens moves neither the verdict nor its distance, and its range stands beside them", async () => {
     stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 150, currency: "USD" } });
-    // A lens at 105 beside the report's 135: consensus buy target 120, intrinsic 160.
+    // A lens at 105 (worth 140) beside the report's 135; a mean would buy at 120.
     renderBody({ analysis: { ...ANALYSIS, reviewFairValueBull: 135, reviewFairValueBase: 105, reviewFairValueBear: 75 } });
 
     expect(await screen.findByText("WATCH")).toBeInTheDocument();
-    expect(screen.getByText("25.0% above buy target (consensus): USD 120")).toBeInTheDocument();
+    expect(screen.getByText("11.1% above buy target (analysis): USD 135")).toBeInTheDocument();
+    expect(screen.getByText("WATCH").closest("p")).toHaveTextContent(/USD 135FV USD 180lens 140 · 1, below the valuation$/);
+  });
+
+  it("keeps the verdict's place while the quote loads, unseen and unread, and gives it to the live one", async () => {
+    let answer!: (response: unknown) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => (answer = resolve))));
+    renderBody({ analysis: { ...ANALYSIS, reviewFairValueBull: 135, reviewFairValueBase: 105, reviewFairValueBear: 75 } });
+
+    // Laid out on the price saved with the analysis (142), as wide as the line to come.
+    const place = screen.getByText("WATCH").parentElement!;
+    expect(place).toHaveClass("invisible");
+    expect(place).toHaveAttribute("aria-hidden", "true");
+    // The range needs no price: it is on screen, and in its final place.
+    expect(screen.getByText(/^lens 140 · 1/).closest(".invisible")).toBeNull();
+
+    await act(async () => answer({ ok: true, status: 200, json: async () => ({ regularMarketPrice: 190, currency: "USD" }) }));
+    const shown = screen.getByText("OVER FV").parentElement!;
+    expect(shown).not.toHaveClass("invisible");
+    expect(shown).not.toHaveAttribute("aria-hidden");
+    expect(screen.queryByText("WATCH")).not.toBeInTheDocument();
+  });
+
+  it("hands the panel the web update's facts, the analysis's currency, and follows the row it re-reads", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 150, currency: "USD" } });
+    renderBody({ updateNotesMd: 'Notes.\n\n```json\n{ "beta": { "value": 1.4, "kind": "company" } }\n```' });
+    await screen.findByText("WATCH");
+    expect(lastPanelProps()).toMatchObject({ updateFacts: { beta: { value: 1.4 } }, analysisCurrency: "USD" });
+    expect(screen.queryByText(/^lens /)).not.toBeInTheDocument();
+
+    const row = { ...ANALYSIS, reviewFairValueBull: 135, reviewFairValueBase: 105, reviewFairValueBear: 75 };
+    act(() => (lastPanelProps() as unknown as { onRow: (r: typeof row) => void }).onRow(row));
+    expect(screen.getByText("lens 140 · 1, below the valuation")).toBeInTheDocument();
+    expect(screen.getByText("WATCH")).toBeInTheDocument();
+  });
+
+  it("knows the currency of an analysis in pence from its result: the column holds ISO codes alone", async () => {
+    stubQuote({ ok: false, status: 503 });
+    renderBody({ analysis: { ...ANALYSIS, currency: null, reviewFairValueBull: 135, reviewFairValueBase: 105, reviewFairValueBear: 75 }, result: { ...RESULT, currency: "GBp" } });
+    await screen.findByText(/checks against the price at analysis/);
+    expect(lastPanelProps()).toMatchObject({ analysisCurrency: "GBp" });
+    expect(screen.getByText("lens 140 · 1, below the valuation").parentElement).toHaveTextContent("FV GBp 180");
+  });
+
+  it("the lenses' range stays without a price, when there is no verdict to stand beside", async () => {
+    stubQuote({ ok: false, status: 503 });
+    renderBody({
+      priceAtAnalysis: null,
+      analysis: {
+        ...ANALYSIS,
+        reviewFairValueBull: 135, reviewFairValueBase: 105, reviewFairValueBear: 75,
+        optimistFairValueBull: 165, optimistFairValueBase: 150, optimistFairValueBear: 120,
+      },
+    });
+
+    expect(await screen.findByText("lenses 140–200 · 2")).toBeInTheDocument();
+    expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$/)).not.toBeInTheDocument();
   });
 
   it("on a quote in another currency than the analysis: no verdict", async () => {

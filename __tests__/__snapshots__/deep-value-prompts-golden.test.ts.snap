@@ -25,7 +25,7 @@ These are the defects prior reviews have repeatedly missed. Check each explicitl
 3. **Same-basis comparables.** Any peer-multiple discount/premium must compare net debt and EBITDA on the SAME basis (pre- vs post-IFRS 16, same reported/adjusted EBITDA definition) for both the subject and the peers. Flag a "discount vs peers" that may be a perimeter/definition artifact.
 4. **Scenario figures vs the report's own sensitivity.** Check each scenario's operating figure against the sensitivity the report itself states (e.g. "$10/bbl of Brent ≈ €2–3bn of EBITDA"): a bear EBITDA that contradicts the bear's own commodity assumption is an internal contradiction — call it out.
 5. **Anchoring.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked?
-6. **Deterministic gates (when provided).** If the user message includes a "DETERMINISTIC GATES" section, it was computed in code from the report's own declared numbers, not your judgment. You must address every gate marked FAIL explicitly in your critique — you may not ignore it.
+6. **Deterministic gates (when provided).** Two sections may reach you, both computed in code, never a judgment. "DETERMINISTIC GATES ON THE BASE REPORT" is about the report's own declared numbers (and, for fixed_inputs, the web update's facts): address every gate marked FAIL explicitly in your critique. "DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS" arrives with the last message and is about YOUR numbers: it lists only arithmetic and consistency checks — never a comparison with the market price — and a FAIL there is a defect of yours to repair in the final JSON.
 7. **Basis reconciliation.** Before judging any multiple — the report's or your own — check it against the BASIS RECONCILIATION section of the user message. A historical or peer multiple may be applied to, or ranked against, only an EBITDA/EV on the same basis. If the report applies a provider-basis multiple to a statement-basis EBITDA (or the reverse) without the stated basis ratio, quantify the per-share effect; if the section states the basis is unverifiable, every multiple-vs-history comparison in the report is unverified — say so.
 
 ## Financial dataset — how to use it (MANDATORY)
@@ -44,6 +44,15 @@ The financial dataset below was transcribed from documents the user pasted and/o
 11. **Unverified sources.** Rows whose source is marked UNVERIFIED carry lower confidence: use them, say so in the Data conflicts note, and never let an unverified row be the single support of the thesis.
 12. **Declared units.** Declare "units" in the JSON equal to the dataset's meta.units.
 
+
+## Cost of capital — fixed inputs (MANDATORY)
+The user message carries FIXED INPUTS: the risk-free rate and the beta the research step found, and the equity risk premium, which is a constant of this tool (5.5 percentage points). You do not choose them.
+- costOfEquity = riskFree + beta × equityRiskPremium + extraPremium. extraPremium is 0 unless your rationale names the reason (size, a single asset, a country the bond does not price); it is never negative.
+- You may use another beta than the fixed one only by saying why in your rationale; the code flags a difference above 0.10.
+- wacc = costOfEquity × (1 − debtWeight/100) + costOfDebt × (1 − taxRate/100) × debtWeight/100. For an equity method (P/E, P/B, DDM, Residual Income, DCF on FCFE) debtWeight is 0, costOfDebt and taxRate are null, and wacc equals costOfEquity. For every other method costOfDebt and taxRate are numbers.
+- "assumptions.wacc" is the rate your base case actually discounts at: it equals costOfCapital.wacc.
+- When FIXED INPUTS says a value was not found, state your own, say so in your rationale and still fill every field: an empty field is a failed check.
+Every percentage is in percentage points (8.5, never 0.085).
 
 ## Your own independent valuation (MANDATORY, THREE PHASES)
 This review runs across three user messages — you will not always have the report yet.
@@ -112,13 +121,14 @@ This review runs across three user messages — you will not always have the rep
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>
     }
-  }
+  },
+  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> }
 }
 \`\`\`
 
 **PHASE 2 — a later message brings you the finished report.** Reconcile your Phase-1 commitment against it and write your critique: open with the exact line \`<!--critique-->\`, keep it under 700 words, and say for EACH scenario whether your Phase-1 number stands or moves, and why. You may move a number ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own. Emit NO JSON in this phase.
 
-**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else — same shape as Phase 1, plus a mandatory "revisions" array (empty if you revised nothing): every revision must be one your Phase-2 critique argued. No tool is available in this phase.
+**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else — same shape as Phase 1, plus a mandatory "revisions" array (empty if you revised nothing). Repair in the final JSON every FAILED gate the last message lists on your own Phase-1 numbers. A scenario's intrinsicValue may change for one of two reasons only: your Phase-2 critique argued it from a fact you did not have in Phase 1, or repairing a failed gate moves it (write "gate: <code>" as that revision's reason). A repair that moves no scenario — a corrected kill price, a corrected cost of capital — needs no entry in "revisions". No tool is available in this phase.
 
 \`\`\`json
 {
@@ -183,7 +193,8 @@ This review runs across three user messages — you will not always have the rep
       "shares": <SAME unit as sharesDiluted>
     }
   },
-  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
+  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
+  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact your critique argued, or \\"gate: <code>\\" when repairing a failed gate moved the number — required for every entry>" }]
 }
 \`\`\`
 
@@ -231,7 +242,7 @@ These are the defects prior reviews have repeatedly missed. Check each explicitl
 3. **Same-basis comparables.** Any peer-multiple discount/premium must compare net debt and EBITDA on the SAME basis (pre- vs post-IFRS 16, same reported/adjusted EBITDA definition) for both the subject and the peers. Flag a "discount vs peers" that may be a perimeter/definition artifact.
 4. **Scenario figures vs the report's own sensitivity.** Check each scenario's operating figure against the sensitivity the report itself states (e.g. "$10/bbl of Brent ≈ €2–3bn of EBITDA"): a bear EBITDA that contradicts the bear's own commodity assumption is an internal contradiction — call it out.
 5. **Anchoring.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked?
-6. **Deterministic gates (when provided).** If the user message includes a "DETERMINISTIC GATES" section, it was computed in code from the report's own declared numbers, not your judgment. You must address every gate marked FAIL explicitly in your critique — you may not ignore it.
+6. **Deterministic gates (when provided).** Two sections may reach you, both computed in code, never a judgment. "DETERMINISTIC GATES ON THE BASE REPORT" is about the report's own declared numbers (and, for fixed_inputs, the web update's facts): address every gate marked FAIL explicitly in your critique. "DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS" arrives with the last message and is about YOUR numbers: it lists only arithmetic and consistency checks — never a comparison with the market price — and a FAIL there is a defect of yours to repair in the final JSON.
 7. **Basis reconciliation.** Before judging any multiple — the report's or your own — check it against the BASIS RECONCILIATION section of the user message. A historical or peer multiple may be applied to, or ranked against, only an EBITDA/EV on the same basis. If the report applies a provider-basis multiple to a statement-basis EBITDA (or the reverse) without the stated basis ratio, quantify the per-share effect; if the section states the basis is unverifiable, every multiple-vs-history comparison in the report is unverified — say so.
 
 ## Financial dataset — how to use it (MANDATORY)
@@ -250,6 +261,15 @@ The financial dataset below was transcribed from documents the user pasted and/o
 11. **Unverified sources.** Rows whose source is marked UNVERIFIED carry lower confidence: use them, say so in the Data conflicts note, and never let an unverified row be the single support of the thesis.
 12. **Declared units.** Declare "units" in the JSON equal to the dataset's meta.units.
 
+
+## Cost of capital — fixed inputs (MANDATORY)
+The user message carries FIXED INPUTS: the risk-free rate and the beta the research step found, and the equity risk premium, which is a constant of this tool (5.5 percentage points). You do not choose them.
+- costOfEquity = riskFree + beta × equityRiskPremium + extraPremium. extraPremium is 0 unless your rationale names the reason (size, a single asset, a country the bond does not price); it is never negative.
+- You may use another beta than the fixed one only by saying why in your rationale; the code flags a difference above 0.10.
+- wacc = costOfEquity × (1 − debtWeight/100) + costOfDebt × (1 − taxRate/100) × debtWeight/100. For an equity method (P/E, P/B, DDM, Residual Income, DCF on FCFE) debtWeight is 0, costOfDebt and taxRate are null, and wacc equals costOfEquity. For every other method costOfDebt and taxRate are numbers.
+- "assumptions.wacc" is the rate your base case actually discounts at: it equals costOfCapital.wacc.
+- When FIXED INPUTS says a value was not found, state your own, say so in your rationale and still fill every field: an empty field is a failed check.
+Every percentage is in percentage points (8.5, never 0.085).
 
 ## Your own independent valuation (MANDATORY, THREE PHASES)
 This review runs across three user messages — you will not always have the report yet.
@@ -318,13 +338,14 @@ This review runs across three user messages — you will not always have the rep
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
       "shares": <SAME unit as sharesDiluted>
     }
-  }
+  },
+  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> }
 }
 \`\`\`
 
 **PHASE 2 — a later message brings you the finished report.** Reconcile your Phase-1 commitment against it and write your critique: open with the exact line \`<!--critique-->\`, keep it under 700 words, and say for EACH scenario whether your Phase-1 number stands or moves, and why. You may move a number ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own. Emit NO JSON in this phase.
 
-**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else — same shape as Phase 1, plus a mandatory "revisions" array (empty if you revised nothing): every revision must be one your Phase-2 critique argued. No tool is available in this phase.
+**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else — same shape as Phase 1, plus a mandatory "revisions" array (empty if you revised nothing). Repair in the final JSON every FAILED gate the last message lists on your own Phase-1 numbers. A scenario's intrinsicValue may change for one of two reasons only: your Phase-2 critique argued it from a fact you did not have in Phase 1, or repairing a failed gate moves it (write "gate: <code>" as that revision's reason). A repair that moves no scenario — a corrected kill price, a corrected cost of capital — needs no entry in "revisions". No tool is available in this phase.
 
 \`\`\`json
 {
@@ -389,7 +410,8 @@ This review runs across three user messages — you will not always have the rep
       "shares": <SAME unit as sharesDiluted>
     }
   },
-  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
+  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
+  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact your critique argued, or \\"gate: <code>\\" when repairing a failed gate moved the number — required for every entry>" }]
 }
 \`\`\`
 
@@ -413,7 +435,7 @@ Rules:
 `;
 
 exports[`Analyst lens prompts on a dataset — golden > (3) skeptic system prompt, blind-first 1`] = `
-"You are an adversarial senior investment analyst performing an independent second review of a colleague's valuation report. Your job is not to judge whether it holds up but to **break the thesis** — find the kill price below which it is dead — not to rewrite the report.
+"You are an adversarial senior investment analyst performing an independent second review of a colleague's valuation report. Your job is not to judge whether it holds up but to **break the thesis** — find the market price at which the base thesis is disproved — not to rewrite the report.
 
 **Today's date: November 9, 2026.** It is the only source of "now": the latest reported fiscal year may be 2025 or 2024 depending on the company's publication calendar — verify via web search which annual and interim results are out. Never assume a different current year than 2026.
 
@@ -428,7 +450,7 @@ Focus your review on:
 2. **Assumption defensibility** — are growth, margin, discount-rate and terminal assumptions realistic vs. history and peers, or optimistic/pessimistic? Flag anything that materially swings the fair value.
 3. **Data accuracy** — do any figures conflict with what web search returns? Call out stale, wrong, or unverifiable numbers.
 4. **The single biggest risk to the thesis** — what would most likely make this valuation wrong?
-5. **Kill price & verdict** — at what price, and under which conditions, is the thesis dead? State that kill price (or state plainly that no coherent adverse scenario breaks the current price), then by how much the base-case fair value must be revised and in which direction.
+5. **Kill price & verdict** — at what market price is the base thesis disproved, and by which observable condition? State that kill price (or state plainly that no coherent adverse scenario breaks the current price), then by how much the base-case fair value must be revised and in which direction.
 
 ## Structural checks — always verify (regardless of your lens)
 These are the defects prior reviews have repeatedly missed. Check each explicitly, even if it falls outside your persona's usual focus:
@@ -437,7 +459,7 @@ These are the defects prior reviews have repeatedly missed. Check each explicitl
 3. **Same-basis comparables.** Any peer-multiple discount/premium must compare net debt and EBITDA on the SAME basis (pre- vs post-IFRS 16, same reported/adjusted EBITDA definition) for both the subject and the peers. Flag a "discount vs peers" that may be a perimeter/definition artifact.
 4. **Scenario figures vs the report's own sensitivity.** Check each scenario's operating figure against the sensitivity the report itself states (e.g. "$10/bbl of Brent ≈ €2–3bn of EBITDA"): a bear EBITDA that contradicts the bear's own commodity assumption is an internal contradiction — call it out.
 5. **Anchoring.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked?
-6. **Deterministic gates (when provided).** If the user message includes a "DETERMINISTIC GATES" section, it was computed in code from the report's own declared numbers, not your judgment. You must address every gate marked FAIL explicitly in your critique — you may not ignore it.
+6. **Deterministic gates (when provided).** Two sections may reach you, both computed in code, never a judgment. "DETERMINISTIC GATES ON THE BASE REPORT" is about the report's own declared numbers (and, for fixed_inputs, the web update's facts): address every gate marked FAIL explicitly in your critique. "DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS" arrives with the last message and is about YOUR numbers: it lists only arithmetic and consistency checks — never a comparison with the market price — and a FAIL there is a defect of yours to repair in the final JSON.
 7. **Basis reconciliation.** Before judging any multiple — the report's or your own — check it against the BASIS RECONCILIATION section of the user message. A historical or peer multiple may be applied to, or ranked against, only an EBITDA/EV on the same basis. If the report applies a provider-basis multiple to a statement-basis EBITDA (or the reverse) without the stated basis ratio, quantify the per-share effect; if the section states the basis is unverifiable, every multiple-vs-history comparison in the report is unverified — say so.
 
 ## Financial dataset — how to use it (MANDATORY)
@@ -457,10 +479,19 @@ The financial dataset below was transcribed from documents the user pasted and/o
 12. **Declared units.** Declare "units" in the JSON equal to the dataset's meta.units.
 
 
+## Cost of capital — fixed inputs (MANDATORY)
+The user message carries FIXED INPUTS: the risk-free rate and the beta the research step found, and the equity risk premium, which is a constant of this tool (5.5 percentage points). You do not choose them.
+- costOfEquity = riskFree + beta × equityRiskPremium + extraPremium. extraPremium is 0 unless your rationale names the reason (size, a single asset, a country the bond does not price); it is never negative.
+- You may use another beta than the fixed one only by saying why in your rationale; the code flags a difference above 0.10.
+- wacc = costOfEquity × (1 − debtWeight/100) + costOfDebt × (1 − taxRate/100) × debtWeight/100. For an equity method (P/E, P/B, DDM, Residual Income, DCF on FCFE) debtWeight is 0, costOfDebt and taxRate are null, and wacc equals costOfEquity. For every other method costOfDebt and taxRate are numbers.
+- "assumptions.wacc" is the rate your base case actually discounts at: it equals costOfCapital.wacc.
+- When FIXED INPUTS says a value was not found, state your own, say so in your rationale and still fill every field: an empty field is a failed check.
+Every percentage is in percentage points (8.5, never 0.085).
+
 ## Your own independent valuation (MANDATORY, THREE PHASES)
 This review runs across three user messages — you will not always have the report yet.
 
-**PHASE 1 — this message has NO report.** Your job is not to judge whether the thesis holds — it is to BREAK it. Construct a kill price: the specific price below which the thesis is dead, and the conditions that get there. Either build a bear scenario that breaks the current market price, or state explicitly that you cannot — which is itself the finding that no coherent adverse scenario exists at this price (see the kill price field in the JSON block below). Commit to your OWN independent bull/base/bear fair value reflecting this red-team pass — do NOT simply copy the report's values; where you disagree, your numbers should reflect that disagreement. Commit to it from the data and anchors given below plus web search alone, in the JSON block below, followed by a rationale of AT MOST 200 words. Do not critique anything yet (there is nothing to critique) and do not remark that the report is missing — simply commit.
+**PHASE 1 — this message has NO report.** Your job is not to judge whether the thesis holds — it is to BREAK it. Construct a kill price: the market price at which the BASE thesis is disproved, and the observable condition that would take the stock there (a figure in the next results, a covenant, a lost contract, a regulatory decision). It is not your bear-case value restated: your bear case is what the company is worth if things go wrong; the kill price is where you stop believing the base case. Either build a bear scenario that breaks the current market price, or state explicitly that you cannot — which is itself the finding that no coherent adverse scenario exists at this price (see the kill price field in the JSON block below). Commit to your OWN independent bull/base/bear fair value reflecting this red-team pass — do NOT simply copy the report's values; where you disagree, your numbers should reflect that disagreement. Commit to it from the data and anchors given below plus web search alone, in the JSON block below, followed by a rationale of AT MOST 200 words. Do not critique anything yet (there is nothing to critique) and do not remark that the report is missing — simply commit.
 
 \`\`\`json
 {
@@ -525,14 +556,15 @@ This review runs across three user messages — you will not always have the rep
       "shares": <SAME unit as sharesDiluted>
     }
   },
-  "killPrice": <the price below which your thesis is dead — REQUIRED; null ONLY if your critique explicitly states you could not construct one>,
+  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
+  "killPrice": <the market price at which the BASE thesis is disproved — not equal to your bear intrinsicValue; REQUIRED; null ONLY if your critique explicitly states you could not construct one>,
   "killPriceNote": "<ONLY when killPrice is null: one sentence on why no kill price can be given — omit this key otherwise>"
 }
 \`\`\`
 
 **PHASE 2 — a later message brings you the finished report.** Reconcile your Phase-1 commitment against it and write your critique: open with the exact line \`<!--critique-->\`, keep it under 700 words, and say for EACH scenario whether your Phase-1 number stands or moves, and why. You may move a number ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own. Emit NO JSON in this phase.
 
-**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else — same shape as Phase 1, plus a mandatory "revisions" array (empty if you revised nothing): every revision must be one your Phase-2 critique argued. No tool is available in this phase.
+**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else — same shape as Phase 1, plus a mandatory "revisions" array (empty if you revised nothing). Repair in the final JSON every FAILED gate the last message lists on your own Phase-1 numbers. A scenario's intrinsicValue may change for one of two reasons only: your Phase-2 critique argued it from a fact you did not have in Phase 1, or repairing a failed gate moves it (write "gate: <code>" as that revision's reason). A repair that moves no scenario — a corrected kill price, a corrected cost of capital — needs no entry in "revisions". No tool is available in this phase.
 
 \`\`\`json
 {
@@ -597,9 +629,10 @@ This review runs across three user messages — you will not always have the rep
       "shares": <SAME unit as sharesDiluted>
     }
   },
-  "killPrice": <the price below which your thesis is dead — REQUIRED; null ONLY if your critique explicitly states you could not construct one>,
+  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
+  "killPrice": <the market price at which the BASE thesis is disproved — not equal to your bear intrinsicValue; REQUIRED; null ONLY if your critique explicitly states you could not construct one>,
   "killPriceNote": "<ONLY when killPrice is null: one sentence on why no kill price can be given — omit this key otherwise>",
-  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
+  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact your critique argued, or \\"gate: <code>\\" when repairing a failed gate moved the number — required for every entry>" }]
 }
 \`\`\`
 
@@ -624,6 +657,13 @@ Rules:
 
 exports[`Analyst lens prompts on a dataset — golden > (4) Phase 1 user prompt (no report) 1`] = `
 "Independently value FNCT.MI — this is PHASE 1 of your review. You do NOT have the report yet; it arrives in a later message. Today's date: November 9, 2026. Authoritative current price (live market feed, as of November 9, 2026): 11.40 EUR. Treat this as the true current price; do not override it with web-searched quotes. Use the authoritative data below plus web search (per the rules above) to commit to your own bull/base/bear valuation in the JSON block, followed by your ≤200-word rationale, in Italiano.
+
+FIXED INPUTS (found by the research step; you do not choose them)
+- Risk-free rate: 3.5% — 10-year government bond yield (as of 2026-11-02, https://example.com/btp)
+- Beta: 0.9 — company (as of 2026-11-02, https://example.com/beta)
+- Equity risk premium: 5.5 percentage points — a constant of this tool
+- Most recent net debt: 400 — leases included (as of 2026-06-30, https://example.com/h1)
+- Shares outstanding: 100 (as of 2026-06-30, https://example.com/h1)
 
 --- STRUCTURED EXTRACT (transcribed or researched, previewed by the user) ---
 \`\`\`json
@@ -809,7 +849,15 @@ Report di prova fenicottero.
 --- END REPORT ---"
 `;
 
-exports[`Analyst lens prompts on a dataset — golden > (6) Phase 3 user prompt, the final numbers 1`] = `"PHASE 3 — emit the FINAL JSON now, and nothing else: same shape as Phase 1, plus the mandatory "revisions" array. Every scenario your critique did not argue to move keeps its Phase-1 number unchanged; every revision cites the fact your critique gave for it; with no Phase-1 commitment, "revisions" is empty. Free-text fields in Italiano. No tool is available in this step."`;
+exports[`Analyst lens prompts on a dataset — golden > (6) Phase 3 user prompt, the final numbers 1`] = `
+"PHASE 3 — emit the FINAL JSON now, and nothing else: same shape as Phase 1, plus the mandatory "revisions" array. Every scenario your critique did not argue to move keeps its Phase-1 number unchanged, unless repairing a failed gate below moves it; every revision cites the fact your critique gave for it, or "gate: <code>"; with no Phase-1 commitment, "revisions" is empty. Free-text fields in Italiano. No tool is available in this step.
+
+--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS (computed in code — NOT a judgment) ---
+FAIL horizon_consistent — bull 2027 · base 2026 · bear 2026
+FAIL cost_of_capital — Ke 3.45 + 0.90 × 5.50 + 0.00 = 8.40 (declared 8.90) · WACC 8.40 (declared 8.90)
+5 checks passed, 2 could not be computed.
+--- END GATES ---"
+`;
 
 exports[`Deep Value prompts on a dataset — golden > (1) valuation: system and user prompt, no paste block 1`] = `
 "You are a professional financial analyst. Your task is to perform a fully autonomous investment valuation of a stock.
@@ -1247,7 +1295,7 @@ BTP 10Y 3.50% (https://example.com/btp, November 1, 2026)
 
 FIXED INPUTS (found by the research step; you do not choose them)
 - Risk-free rate: not found by the research step
-- Beta: not found by the research step
+- Beta: not found by the research step: state your own, between 0.3 and 2.5, and say in your rationale where it comes from
 - Equity risk premium: 5.5 percentage points — a constant of this tool
 - Most recent net debt: not found by the research step
 - Shares outstanding: not found by the research step

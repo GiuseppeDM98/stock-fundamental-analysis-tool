@@ -301,7 +301,9 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
     expect(lens).toContain(`"method": "<${METHODS}>"`);
     expect(lens).not.toContain('"sensitivity"');
     expect(lens).not.toContain('"dividends"');
-    for (const key of ['"costOfCapital"', '"leverBasis"', '"dcf": {']) expect(lens).not.toContain(key);
+    // The cost of capital in both templates; never the levers a lens does not redo.
+    expect(lens.split('"costOfCapital": {')).toHaveLength(3);
+    for (const key of ['"leverBasis"', '"dcf": {']) expect(lens).not.toContain(key);
   });
 
   it("keeps Phase 1 JSON-first and Phase 2 a critique with no JSON", () => {
@@ -331,7 +333,7 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
   });
 
   it("asks the degraded single-request review for the critique alone too", () => {
-    const review = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R", language: "English", grounding: GROUNDING });
+    const review = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R", language: "English", facts: null, grounding: GROUNDING });
     expect(review).toContain("emit no JSON");
     expect(review).not.toContain("JSON block");
   });
@@ -341,6 +343,58 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
     expect(final).toContain("PHASE 3 — emit the FINAL JSON now, and nothing else");
     expect(final).toContain("No tool is available in this step.");
     expect(final).not.toContain("margin of safety");
+  });
+
+  it("writes two JSON templates that parse, for every lens, once the placeholders are figures", () => {
+    for (const angle of ["skeptic", "optimist", "quality"] as const) {
+      const system = buildAnalystSystemPrompt({ angle, language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
+      const templates = [...system.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+      expect(templates).toHaveLength(2);
+      const parsed = templates.map((template) =>
+        // A quoted placeholder is a string already, its inner quotes escaped; a bare one stands
+        // for a number, and holds no quote of its own but round a field's name.
+        JSON.parse(template.replace(/"<(?:[^"\\]|\\.)*>"/g, '"x"').replace(/<[^<>]*(?:<[^<>]*>[^<>]*)*>/g, "1"))
+      );
+      // The parse above swallows a placeholder whole: this one's inner quotes are checked by hand.
+      expect(templates[1]).toContain('or \\"gate: <code>\\" when');
+      for (const json of parsed) {
+        expect(Object.keys(json.costOfCapital)).toEqual(["riskFree", "equityRiskPremium", "beta", "extraPremium", "costOfEquity", "costOfDebt", "taxRate", "debtWeight", "wacc"]);
+        expect(json.costOfCapital.equityRiskPremium).toBe(5.5);
+        expect("killPrice" in json).toBe(angle === "skeptic");
+      }
+      expect(parsed[1].revisions).toHaveLength(1);
+      expect(parsed[0]).not.toHaveProperty("revisions");
+    }
+  });
+
+  it("fixes the inputs of the cost of capital, in the system prompt and in both messages that open a lens", () => {
+    expect(lens).toContain("## Cost of capital — fixed inputs (MANDATORY)");
+    const facts = { riskFree: { value: 3.5, asOf: null, source: null }, beta: null, netDebt: null, sharesOutstanding: null };
+    for (const given of [facts, null]) {
+      const blind = buildAnalystBlindUserPrompt({ ticker: "T", language: "English", facts: given, grounding: GROUNDING });
+      const review = buildAnalystUserPrompt({ angle: "skeptic", ticker: "T", reportMd: "# R", language: "English", facts: given, grounding: GROUNDING });
+      for (const message of [blind, review]) {
+        expect(message).toContain("FIXED INPUTS (found by the research step; you do not choose them)");
+        expect(message).toContain(given ? "- Risk-free rate: 3.5%" : "- Risk-free rate: not found by the research step");
+        expect(message).toContain("- Equity risk premium: 5.5 percentage points");
+        expect(message).toContain("- Beta: not found by the research step");
+      }
+    }
+  });
+
+  it("asks the Skeptic for the price that disproves the base thesis, not for its bear case again", () => {
+    expect(lens).toContain("It is not your bear-case value restated");
+    expect(lens).toContain('"killPrice": <the market price at which the BASE thesis is disproved — not equal to your bear intrinsicValue; REQUIRED;');
+    expect(lens).not.toContain("below which");
+  });
+
+  it("tells a lens which gates are its own to repair, and that no other reason moves a number", () => {
+    expect(lens).toContain('"DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS" arrives with the last message');
+    expect(lens).toContain("never a comparison with the market price");
+    expect(lens).toContain('write "gate: <code>" as that revision\'s reason');
+    const own = "--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS ---";
+    expect(buildAnalystFinalUserPrompt({ language: "English", ownGatesText: own }).endsWith(`in this step.\n\n${own}`)).toBe(true);
+    expect(buildAnalystFinalUserPrompt({ language: "English" }).endsWith("in this step.")).toBe(true);
   });
 
   it("derives the current year from the date in the lens prompt too", () => {
@@ -356,8 +410,8 @@ describe("the margin of safety is the tool's, not the model's", () => {
   // Nothing but the builders' own words: no report, no figure, no notes.
   const EMPTY = buildGroundingPromptContext([], makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }) }), null, "EUR", [], null);
   const lensMessages = [
-    buildAnalystBlindUserPrompt({ ticker: "T", language: "English", grounding: EMPTY }),
-    buildAnalystUserPrompt({ angle: "skeptic", ticker: "T", reportMd: "", language: "English", grounding: EMPTY }),
+    buildAnalystBlindUserPrompt({ ticker: "T", language: "English", facts: null, grounding: EMPTY }),
+    buildAnalystUserPrompt({ angle: "skeptic", ticker: "T", reportMd: "", language: "English", facts: null, grounding: EMPTY }),
     buildAnalystReconcileUserPrompt({ ticker: "T", reportMd: "", language: "English", blind: { bull: 12, base: 10, bear: 8 } }),
     buildAnalystFinalUserPrompt({ language: "English" }),
   ];

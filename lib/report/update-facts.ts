@@ -1,8 +1,11 @@
 // The structured facts of the web update (2026-12-24). The notes are prose; the last thing the
 // model writes after them is a json block with the risk-free rate, the beta, the net debt and
 // the share count it found, each with its date and source. The code reads them there: the
-// valuation receives them as fixed inputs, and the gates compare what it used with them.
+// valuation and the lenses receive them as fixed inputs, and the gates compare what each used
+// with them.
 // Pure: the prompt, the gates and the page's card all read the notes through this module.
+
+import { isPlausibleBeta, PLAUSIBLE_BETA } from "@/lib/ai/valuation-constants";
 
 export type UpdateFact = { value: number; asOf: string | null; source: string | null };
 export type UpdateFacts = {
@@ -61,7 +64,8 @@ export function parseUpdateFacts(notesMd: string | null | undefined): UpdateFact
     // for 3.45): dropped, never multiplied. A real yield under 0.10% is lost with it, and
     // the valuation then states its own, as for any fact not found.
     riskFree: rf && Math.abs(rf.value) >= 0.1 && rf.value >= -2 && rf.value <= 30 ? rf : null,
-    beta: beta && beta.value > 0 && beta.value < 5
+    // Kept even when no rate can stand on it: the prompt, the card and the gate say so.
+    beta: beta
       ? { ...beta, kind: r.beta?.kind === "sector" ? "sector" : "company" } : null,
     netDebt: netDebt
       ? { ...netDebt, perimeter: typeof r.netDebt?.perimeter === "string" ? r.netDebt.perimeter.slice(0, 160) : null } : null,
@@ -81,12 +85,21 @@ const line = (label: string, f: UpdateFact | null, unit: string, extra = "") =>
   f ? `- ${label}: ${f.value}${unit}${extra} (as of ${f.asOf ?? "undated"}, ${f.source ?? "no source"})`
     : `- ${label}: not found by the research step`;
 
-/** The FIXED INPUTS block of the valuation's user message. */
+/** The beta as a fixed input; one outside the plausible range is printed as what it is, and
+ *  the choice handed back with its reason asked for. */
+function betaLine(beta: UpdateFacts["beta"]): string {
+  const found = line("Beta", beta, "", beta ? ` — ${beta.kind}` : "");
+  if (!beta) return `${found}: state your own, between ${PLAUSIBLE_BETA.min} and ${PLAUSIBLE_BETA.max}, and say in your rationale where it comes from`;
+  if (isPlausibleBeta(beta.value)) return found;
+  return `${found} — NOT a fixed input: outside the plausible range ${PLAUSIBLE_BETA.min}–${PLAUSIBLE_BETA.max}, so do not use it. Choose a beta inside the range yourself (the sector's, or that of comparable companies), declare it in costOfCapital, and say in your rationale where it comes from.`;
+}
+
+/** The FIXED INPUTS block of the user message, for the valuation and for every lens. */
 export function formatUpdateFactsForPrompt(facts: UpdateFacts | null, erpPp: number): string {
   return [
     "FIXED INPUTS (found by the research step; you do not choose them)",
     line("Risk-free rate", facts?.riskFree ?? null, "%", " — 10-year government bond yield"),
-    line("Beta", facts?.beta ?? null, "", facts?.beta ? ` — ${facts.beta.kind}` : ""),
+    betaLine(facts?.beta ?? null),
     `- Equity risk premium: ${erpPp} percentage points — a constant of this tool`,
     line("Most recent net debt", facts?.netDebt ?? null, "", facts?.netDebt?.perimeter ? ` — ${facts.netDebt.perimeter}` : ""),
     line("Shares outstanding", facts?.sharesOutstanding ?? null, ""),

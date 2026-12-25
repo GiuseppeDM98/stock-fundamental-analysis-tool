@@ -2,8 +2,10 @@ import { Resend } from "resend";
 import type { AnalystAngle } from "@/types/analysis";
 import type { EarningsConfidence } from "@/types/earnings";
 import { priceDigits } from "@/lib/format";
-import { formatEstimate } from "@/lib/format-estimate";
+import { formatEstimate, formatLensRange, lensSide, type LensSideWords } from "@/lib/format-estimate";
 import { sameCurrency } from "@/lib/grounding/currency";
+import type { LensRange } from "@/lib/report/consensus";
+import type { Verdict } from "@/lib/report/verdict";
 import type { ReliabilityLevel } from "@/lib/report/valuation-read";
 
 // Lazily initialized — avoids throwing during build when the env var is absent.
@@ -20,13 +22,22 @@ const ANALYST_LABEL_IT: Record<AnalystAngle, string> = {
   quality: "Qualità",
 };
 
+// The app's words and colours for a verdict (translations.ts, VERDICT_BADGE), its translucent
+// fills flattened on the card: a mail client may drop an rgba background.
+const VERDICT_IT: Record<Verdict, { label: string; background: string; color: string }> = {
+  buy: { label: "BUY", background: "#123238", color: "#6ee7b7" },
+  watch: { label: "WATCH", background: "#342f26", color: "#fcd34d" },
+  over: { label: "SOPRA FV", background: "#263145", color: "#cbd5e1" },
+};
+
+const LENS_SIDE_IT: LensSideWords = { allAbove: "tutte sopra la valutazione", allBelow: "tutte sotto la valutazione", above: "sopra la valutazione", below: "sotto la valutazione" };
+
 const RELIABILITY_LABEL_IT: Record<ReliabilityLevel, string> = { high: "alta", medium: "media", low: "bassa" };
 
 // One watched ticker, priced against the user's latest saved Deep Value analysis. All
 // fair-value fields are on the intrinsic scale; `adjustedBase` is the buy target (intrinsic
-// base discounted by the analysis's margin) — sourced from the consensus (analysis +
-// every analyst that ran) when available, else the analysis alone. The analyst opinions +
-// consensus are empty/null when no analyst-panel pass has run on the analysis.
+// base discounted by the analysis's margin). The analyst opinions stand beside it and never
+// move it: empty, and their range null, when no analyst-panel pass has run on the analysis.
 export interface DigestItem {
   ticker: string;
   companyName: string;
@@ -43,10 +54,8 @@ export interface DigestItem {
   // Independent analyst-panel opinions on the intrinsic scale — one entry per lens that
   // has run (empty when none).
   analysts: { angle: AnalystAngle; bear: number; base: number; bull: number }[];
-  // Consensus = per-scenario mean of the analysis + every analyst — null when none ran
-  consensusBear: number | null;
-  consensusBase: number | null;
-  consensusBull: number | null;
+  // Their base values, lowest and highest — null when none ran
+  lensRange: LensRange | null;
   currentPrice: number | null;
   // The analysis's margin, a fraction, and the base buy target it gives
   mosPercent: number;
@@ -54,8 +63,9 @@ export interface DigestItem {
   // (currentPrice − adjustedBase) / adjustedBase, a fraction: negative under the buy target.
   // Null when the price is unknown, on a buy target that is not positive, or in another currency than the analysis
   upside: number | null;
-  status: "under" | "over" | "unknown";
-  // How far that status can be trusted, beside it. Null without a comparable price, and on
+  // The verdict the app shows for the same price; null without a comparable one.
+  verdict: Verdict | null;
+  // How far that verdict can be trusted, beside it. Null without a comparable price, and on
   // an analysis saved before the measure existed.
   reliability: ReliabilityLevel | null;
   // ISO timestamp of the analysis the values come from
@@ -85,7 +95,6 @@ const C = {
   faint: "#475569",
   accent: "#38bdf8",
   emerald: "#10b981",
-  amber: "#f59e0b",
   rose: "#f43f5e",
 };
 
@@ -151,21 +160,15 @@ function earningsNote(item: DigestItem, now: Date): string {
   return `<div style="margin-top:6px;font-size:12px;color:${C.muted};">${text}</div>`;
 }
 
-function statusBadge(status: DigestItem["status"]): string {
-  if (status === "under") {
-    return `<span style="background:${C.emerald};color:#022c22;padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:600;">Sotto buy target</span>`;
-  }
-  if (status === "over") {
-    return `<span style="background:${C.rose};color:#fff0f3;padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:600;">Sopra buy target</span>`;
-  }
-  return `<span style="color:${C.muted};">—</span>`;
+function verdictBadge(verdict: DigestItem["verdict"]): string {
+  if (!verdict) return `<span style="color:${C.muted};">—</span>`;
+  const { label, background, color } = VERDICT_IT[verdict];
+  return `<span style="background:${background};color:${color};padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">${label}</span>`;
 }
 
 // The price's distance from the buy target — the actionable number. Negative = below target
-// (an opportunity), positive = still above target. `adjustedBase` (and so this distance) is
-// sourced from the consensus when the analyst panel ran, else the analysis alone — the
-// "(analisi)"/"(consenso)" suffix says which, so it never reads as ambiguous next to the
-// Analisi/Consenso rows in the valuation table below.
+// (an opportunity), positive = still above target. It is measured on the analysis's own value,
+// the first row of the valuation table below.
 function priceVsTargetCell(item: DigestItem): string {
   if (item.currencyMismatch) {
     return `<span style="color:${C.muted};">quotazione in ${escapeHtml(item.priceCurrency ?? "?")}, analisi in ${escapeHtml(item.currency)}: nessun confronto</span>`;
@@ -174,24 +177,31 @@ function priceVsTargetCell(item: DigestItem): string {
   if (item.currentPrice === null || item.upside === null) return `<span style="color:${C.muted};">—</span>${reliability}`;
   const dist = item.upside * 100;
   const below = dist <= 0;
-  const color = below ? C.emerald : C.amber;
   const word = below ? "sotto" : "sopra";
-  const source = item.consensusBase !== null ? "consenso" : "analisi";
-  return `<span style="color:${color};font-weight:600;">${Math.abs(dist).toFixed(1)}% ${word} il buy target (${source})</span>${reliability}`;
+  return `<span style="color:#94a3b8;font-weight:600;">${Math.abs(dist).toFixed(1)}% ${word} il buy target</span>${reliability}`;
 }
 
-// One row of the per-ticker valuation table (Bear / Base / Bull), used for the analysis,
-// each analyst and the consensus line. `emphasize` styles the consensus row.
-function fvRow(label: string, bear: number, base: number, bull: number, currency: string, emphasize = false): string {
-  const labelColor = emphasize ? C.accent : C.muted;
-  const valColor = emphasize ? C.text : "#94a3b8";
-  const weight = emphasize ? "600" : "400";
+/** The lenses' range, in grey under the table: outside the buy price, and it says so. */
+function lensRangeLine(range: LensRange | null, base: number): string {
+  if (!range) return "";
+  const text = formatLensRange(
+    range,
+    { range: "Lenti {low}–{high} ({count}){side}: seconde opinioni, fuori dal prezzo d'acquisto", single: "Lente {value} (1){side}: seconda opinione, fuori dal prezzo d'acquisto" },
+    "it-IT",
+    lensSide(range, base, LENS_SIDE_IT, "it-IT")
+  );
+  return `<div style="margin-top:8px;font-size:11px;color:${C.muted};">${text}</div>`;
+}
+
+// One row of the per-ticker valuation table (Bear / Base / Bull), used for the analysis and
+// each analyst.
+function fvRow(label: string, bear: number, base: number, bull: number, currency: string): string {
   return `
     <tr>
-      <td style="padding:4px 0;color:${labelColor};font-size:11px;font-weight:600;">${label}</td>
-      <td style="padding:4px 8px;text-align:right;color:${valColor};font-weight:${weight};white-space:nowrap;">${estimateIt(bear, currency)}</td>
-      <td style="padding:4px 8px;text-align:right;color:${valColor};font-weight:${weight};white-space:nowrap;">${estimateIt(base, currency)}</td>
-      <td style="padding:4px 0 4px 8px;text-align:right;color:${valColor};font-weight:${weight};white-space:nowrap;">${estimateIt(bull, currency)}</td>
+      <td style="padding:4px 0;color:${C.muted};font-size:11px;font-weight:600;">${label}</td>
+      <td style="padding:4px 8px;text-align:right;color:#94a3b8;white-space:nowrap;">${estimateIt(bear, currency)}</td>
+      <td style="padding:4px 8px;text-align:right;color:#94a3b8;white-space:nowrap;">${estimateIt(base, currency)}</td>
+      <td style="padding:4px 0 4px 8px;text-align:right;color:#94a3b8;white-space:nowrap;">${estimateIt(bull, currency)}</td>
     </tr>`;
 }
 
@@ -202,12 +212,9 @@ function stockPageUrl(ticker: string): string {
 }
 
 // A single ticker card: header + price/target line + optional under-target note + a
-// valuation table (analysis, reviewer, consensus when present) + the buy target + footer
+// valuation table (analysis and each lens), the lenses' range + the buy target + footer
 // + the link to the ticker's page in the app.
 function buildCard(item: DigestItem, now: Date): string {
-  const hasConsensus =
-    item.consensusBear !== null && item.consensusBase !== null && item.consensusBull !== null;
-
   const priceStr = item.currentPrice !== null ? formatPrice(item.currentPrice, item.priceCurrency ?? item.currency) : "—";
 
   const hasPosition = item.holdingShares !== null && item.holdingWeightedAvgCost !== null;
@@ -229,18 +236,15 @@ function buildCard(item: DigestItem, now: Date): string {
   // Framing differs when the user already holds the ticker: an under-target price on an
   // existing position is a "top up" decision, not a fresh "buying opportunity".
   const underNote =
-    item.status === "under"
+    item.verdict === "buy"
       ? `<p style="margin:10px 0 0;padding:8px 10px;background:rgba(16,185,129,0.12);border-radius:8px;color:${C.emerald};font-size:12px;">
-           ⚠ Il prezzo è sotto il buy target (${hasConsensus ? "consenso" : "analisi"}) — ${hasPosition ? "valuta se incrementare la posizione." : "potenziale opportunità di acquisto."}
+           ⚠ Il prezzo è sotto il buy target — ${hasPosition ? "valuta se incrementare la posizione." : "potenziale opportunità di acquisto."}
          </p>`
       : "";
 
   const analystRows = item.analysts
     .map((a) => fvRow(ANALYST_LABEL_IT[a.angle], a.bear, a.base, a.bull, item.currency))
     .join("");
-  const consensusRow = hasConsensus
-    ? fvRow("Consenso", item.consensusBear!, item.consensusBase!, item.consensusBull!, item.currency, true)
-    : "";
 
   // Tables (not flexbox) for the two justified rows — Outlook and several webmail clients
   // don't support flex; a two-cell table is the portable layout primitive for email.
@@ -252,7 +256,7 @@ function buildCard(item: DigestItem, now: Date): string {
             <span style="color:${C.accent};font-weight:700;font-size:15px;">${escapeHtml(item.ticker)}</span>
             <span style="color:${C.muted};font-size:12px;">&nbsp; ${escapeHtml(item.companyName)}</span>
           </td>
-          <td style="text-align:right;vertical-align:middle;white-space:nowrap;">${statusBadge(item.status)}</td>
+          <td style="text-align:right;vertical-align:middle;white-space:nowrap;">${verdictBadge(item.verdict)}</td>
         </tr>
       </table>
 
@@ -279,14 +283,15 @@ function buildCard(item: DigestItem, now: Date): string {
         <tbody>
           ${fvRow("Analisi", item.fairValueBear, item.fairValueBase, item.fairValueBull, item.currency)}
           ${analystRows}
-          ${consensusRow}
         </tbody>
       </table>
+
+      ${lensRangeLine(item.lensRange, item.fairValueBase)}
 
       <table role="presentation" width="100%" style="border-collapse:collapse;margin-top:12px;border-top:1px solid ${C.border};">
         <tr>
           <td style="text-align:left;vertical-align:middle;padding-top:10px;font-size:11px;color:${C.muted};">
-            Buy target (${hasConsensus ? "consenso" : "analisi"} base −${(item.mosPercent * 100).toFixed(0)}%):
+            Buy target (base −${(item.mosPercent * 100).toFixed(0)}%):
             <span style="color:${C.accent};font-weight:700;">${estimateIt(item.adjustedBase, item.currency)}</span>
           </td>
           <td style="text-align:right;vertical-align:middle;padding-top:10px;font-size:11px;color:${C.faint};white-space:nowrap;">${escapeHtml(item.method)} · ${formatDate(item.analysisDate)}</td>
@@ -318,7 +323,7 @@ export function renderWatchlistDigestHtml(params: { runDate: string; items: Dige
 
       <p style="color:${C.muted};font-size:11px;margin-top:24px;line-height:1.6;">
         Valori dalla tua ultima analisi Deep Value salvata per ciascun titolo, riprezzati sul prezzo attuale.<br>
-        Il buy target è il fair value base (del consenso quando disponibile, altrimenti dell'analisi) scontato del margine di sicurezza dell'analisi.<br>
+        Il buy target è il fair value base dell'analisi scontato del suo margine di sicurezza.<br>
         Non costituisce consulenza finanziaria.
       </p>
     </div>`;
@@ -329,8 +334,8 @@ export function renderWatchlistDigestHtml(params: { runDate: string; items: Dige
  * app/api/cron/watchlist-analysis).
  * Each ticker is a card: live price + distance to the base buy target and the reliability of
  * that verdict (with an under-target note when applicable), an open-position line when held, a next/last-earnings note when the
- * user has fetched one, a bear/base/bull table for the analysis, each analyst-panel lens and
- * their consensus (when present), the MoS-adjusted buy target, the source analysis date, and
+ * user has fetched one, a bear/base/bull table for the analysis, each analyst-panel lens (with
+ * the lenses' range under it), the MoS-adjusted buy target, the source analysis date, and
  * a link to the ticker's page in the app.
  * Native currency is used per ticker — no forced EUR conversion.
  */

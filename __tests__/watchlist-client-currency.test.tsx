@@ -15,6 +15,7 @@ vi.mock("@/lib/earnings-client", () => ({
 vi.mock("@/components/report/valuation-ruler", () => ({
   ValuationRuler: ({ price }: { price?: number }) => <div data-testid="ruler" data-price={price ?? ""} />,
   ComparisonTable: () => null,
+  LensRangeLine: ({ range, level }: { range: { low: number; high: number; count: number }; level: string }) => <p data-testid="lens-range">{`${range.low}–${range.high} · ${range.count} · ${level}`}</p>,
 }));
 
 import WatchlistClient from "@/components/watchlist-client";
@@ -152,5 +153,23 @@ describe("WatchlistClient — the verdict weighs only a quote in the analysis's 
     render(<WatchlistClient />);
 
     expect(await screen.findByText("OVER FV")).toBeInTheDocument();
+  });
+});
+
+describe("WatchlistClient — the lenses beside the number", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows their range under the table, on the level the table is on", async () => {
+    // A lens bought at 64 at the analysis's 20% is worth 80.
+    fetchAnalysesMock.mockResolvedValue([{ ...ANALYSIS, reviewFairValueBull: 96, reviewFairValueBase: 64, reviewFairValueBear: 48 }]);
+    stubFetch({ regularMarketPrice: 90, currency: "GBP" });
+    render(<WatchlistClient />);
+    fireEvent.click(await screen.findByRole("button", { name: "Expand" }));
+
+    expect(await screen.findByTestId("lens-range")).toHaveTextContent("80–80 · 1 · intrinsic");
+    fireEvent.click(screen.getByRole("button", { name: "Buy Target" }));
+    expect(screen.getByTestId("lens-range")).toHaveTextContent("80–80 · 1 · buyTarget");
   });
 });

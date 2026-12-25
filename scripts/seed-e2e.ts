@@ -183,8 +183,8 @@ const GROUNDED_UPDATE_FACTS = {
 // 13.125 at MoS 20%: (200 × 8.1125 − 310) / 100) and a kill price of 8.10; the FINAL JSON
 // revises the base to the report's own 12.90, bought at 10.32 (revisions are on the intrinsic
 // scale), and lowers the kill price to 7.90. Its final
-// values equal the base analysis's, so the consensus — and every verdict on /analyses,
-// /watchlist and /portfolio — is the same as without the lens.
+// values equal the base analysis's, so its lens range is one value, the analysis's own; no
+// verdict reads it.
 const GROUNDED_LENS_SHAPE: AnalystResult = {
   method: GROUNDED_RESULT.method,
   sector: GROUNDED_RESULT.sector,
@@ -745,7 +745,7 @@ async function seedAnalyses(db: PrismaClient, today: Date): Promise<void> {
       fairValueBear: PANEL_OLDER_RESULT.bear.fairValue,
       valuationMethod: PANEL_OLDER_RESULT.method,
       // The column every list verdict reads its currency from: a row without it gets no
-      // verdict, no exit signal and no digest status (a quote is weighed only against values
+      // verdict, no exit signal and no digest verdict (a quote is weighed only against values
       // in its own currency, lib/report/latest-analysis.ts).
       currency: PANEL_OLDER_RESULT.currency,
       // Grounded on A's web dataset: its detail page shows the dataset's tables with web chips.

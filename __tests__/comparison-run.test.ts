@@ -14,14 +14,20 @@ vi.mock("@prisma/adapter-libsql", () => ({
     }
   },
 }));
-vi.mock("@/generated/prisma/client", () => ({ PrismaClient: class {} }));
+const update = vi.fn();
+vi.mock("@/generated/prisma/client", () => ({
+  PrismaClient: class {
+    analysis = { update };
+    $disconnect = async () => {};
+  },
+}));
 
 vi.mock("@/e2e/support/env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/e2e/support/env")>()),
   E2E_DB_URL: "libsql://example.turso.io",
 }));
 
-import { exportAnalysis, importDataset, marginsOfFolder, reliabilityOfExports, runComparison } from "@/scripts/comparison-run";
+import { clearLenses, exportAnalysis, importDataset, marginsOfFolder, reliabilityOfExports, runComparison } from "@/scripts/comparison-run";
 
 const REMOTE = "libsql://example.turso.io";
 
@@ -41,6 +47,20 @@ describe("comparison-run", () => {
   it("export refuses it too, and writes nothing", async () => {
     await expect(exportAnalysis("an1", "never-written.json", REMOTE)).rejects.toThrow("comparison-run export: refusing to run against database URL");
     expect(opened).not.toHaveBeenCalled();
+  });
+});
+
+describe("comparison-run lenses", () => {
+  it("empties every column of the three lenses before a rerun, and only on a local file", async () => {
+    // A resume skips a complete lens: one of the round before would pass for a new one.
+    await expect(clearLenses("an1", REMOTE)).rejects.toThrow("refusing to run against database URL");
+    expect(update).not.toHaveBeenCalled();
+    await clearLenses("an1", "file:invented.db");
+    const { where, data } = update.mock.calls[0][0];
+    expect(where).toEqual({ id: "an1" });
+    expect(Object.keys(data)).toHaveLength(21);
+    for (const column of ["reviewMd", "optimistBlindJson", "qualityResultJson", "qualityFairValueBase"]) expect(data[column]).toBeNull();
+    expect(Object.keys(data)).not.toContain("resultJson");
   });
 });
 

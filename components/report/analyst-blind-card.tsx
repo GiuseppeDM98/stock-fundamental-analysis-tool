@@ -11,6 +11,7 @@ import { formatEstimate } from "@/lib/format-estimate";
 import type { DeepValueResult } from "@/components/report/types";
 import type { Triple } from "@/lib/report/valuation";
 import type { Gate } from "@/lib/grounding/postcheck";
+import { GATE_CODES, isGateCode } from "@/lib/grounding/gate-codes";
 import { GATE_LABEL_KEY } from "@/components/report/valuation-checks-card";
 
 export type Revision = { scenario: "bull" | "base" | "bear"; from: number; to: number; reason: string };
@@ -43,9 +44,10 @@ type Props = {
   // Optional: the blind bridge's own deterministic gates, recomputed client-side via
   // checkValuationBridges whenever a price is available (the dataset gates need the paste).
   gates?: Gate[];
-  // The kill_price gate evaluated on the FINAL JSON, shown next to the blind gates so a
-  // kill price dropped or changed during reconciliation is visible. Display-only.
-  finalKillPriceGate?: Gate;
+  // The gates of the FINAL JSON worth a line of their own beside the blind ones: the kill
+  // price, and the checks the lens was told to repair, so a repair (or a new defect) is
+  // visible. Display-only.
+  finalGates?: Gate[];
   // Which price the gates were checked against: "analysis" adds a line saying so.
   priceSource: "live" | "analysis";
 };
@@ -68,7 +70,7 @@ export default function AnalystBlindCard({
   finalKillPrice,
   revisions,
   gates,
-  finalKillPriceGate,
+  finalGates,
   priceSource,
 }: Props) {
   const { t, locale } = useLanguage();
@@ -140,15 +142,16 @@ export default function AnalystBlindCard({
               {t("analystBlindFinal")} <span className="tabular-nums text-slate-300">{finalKill}</span>
             </>
           )}
+          <span className="block text-muted">{t("analystBlindKillPriceHint")}</span>
         </p>
       )}
 
       {revisions != null && <RevisionList revisions={revisions} />}
 
-      {((gates != null && gates.length > 0) || finalKillPriceGate) && (
+      {((gates != null && gates.length > 0) || (finalGates != null && finalGates.length > 0)) && (
         <div className="mt-2 space-y-0.5 border-t border-slate-800/80 pt-2">
           {gates?.map((g) => <GateLine key={g.code} gate={g} />)}
-          {finalKillPriceGate && <GateLine gate={finalKillPriceGate} prefix={t("analystBlindFinal")} />}
+          {finalGates?.map((g) => <GateLine key={`final-${g.code}`} gate={g} prefix={t("analystBlindFinal")} />)}
           {priceSource === "analysis" && <p className="text-[11px] text-muted">{t("valuationChecksPriceAtAnalysis")}</p>}
         </div>
       )}
@@ -156,9 +159,21 @@ export default function AnalystBlindCard({
   );
 }
 
-/** The FINAL JSON's revisions, one line each — shared with AnalystFinalCard. */
+// «gate:» and the codes after it, one or more, bare or as the template shows them (<code>,
+// `code`). Only our own codes, and a separator only before another of them: the words a lens
+// writes around them stay as written.
+const ONE_GATE = `[<\`]?(?:${GATE_CODES.join("|")})\\b[>\`]?`;
+const GATE_REASON = new RegExp(`\\bgates?:\\s*(${ONE_GATE}(?:(?:\\s*[,;/&+]\\s*(?:(?:and|e)\\s+)?|\\s+(?:and|e)\\s+)${ONE_GATE})*)`, "gi");
+
+/** The FINAL JSON's revisions, one line each — shared with AnalystFinalCard. A lens that
+ *  moved a number to repair a check writes "gate: <code>": the reader gets the check's name. */
 export function RevisionList({ revisions }: { revisions: Revision[] }) {
   const { t, locale } = useLanguage();
+  const readable = (reason: string) =>
+    reason.replace(GATE_REASON, (_, list: string) => {
+      const codes = list.toLowerCase().split(/[^a-z_]+/).filter(isGateCode);
+      return `${t("lensRevisionGate")}: ${codes.map((code) => t(GATE_LABEL_KEY[code])).join(", ")}`;
+    });
   const scenarioLabel = (s: Revision["scenario"]) => (s === "bear" ? t("bearLabel") : s === "base" ? t("baseLabel") : t("bullLabel"));
   return (
     <div className="mt-2 space-y-1">
@@ -168,7 +183,7 @@ export function RevisionList({ revisions }: { revisions: Revision[] }) {
       ) : (
         revisions.map((r, i) => (
           <p key={i} className="text-[11px] text-slate-400">
-            <span className="text-slate-300">{scenarioLabel(r.scenario)}</span>: {formatEstimate(r.from, locale)} → {formatEstimate(r.to, locale)} — {r.reason}
+            <span className="text-slate-300">{scenarioLabel(r.scenario)}</span>: {formatEstimate(r.from, locale)} → {formatEstimate(r.to, locale)} — {readable(r.reason)}
           </p>
         ))
       )}

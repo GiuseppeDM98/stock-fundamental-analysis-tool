@@ -7,17 +7,14 @@
 // Advisor; the valuation stays blind.
 //
 // All figures are compared on the INTRINSIC scale (grossed up from the stored
-// MoS-adjusted buy targets via grossUpToIntrinsic), on the BASE scenario, across two
-// sources: the analysis's own value and the panel consensus (mean of the base analysis
-// + every analyst that has run). A per-analyst breakdown is intentionally omitted — with
-// three lenses a single "reviewer" row is ambiguous, and the consensus already captures
-// how the aggregate thesis moved.
+// MoS-adjusted buy targets via grossUpToIntrinsic), on the BASE scenario, the analysis's own
+// value alone. The lenses are left out on purpose: they are second opinions on one save, and
+// each save may carry different ones.
 
 import type { SavedAnalysis } from "@/types/analysis";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
-import { consensusIntrinsicBase } from "@/lib/report/consensus";
 
-/** One source's base-scenario intrinsic value at two points in time. */
+/** The base-scenario intrinsic value at two points in time. */
 export type SourceDelta = { prev: number; curr: number; pctDelta: number };
 
 /** Base-scenario evolution between one saved analysis and the next (older → newer). */
@@ -25,7 +22,6 @@ export type Evolution = {
   prevDate: string; // ISO createdAt of the older (prev) analysis
   currDate: string; // ISO createdAt of the newer (curr) analysis
   base: SourceDelta; // the analysis's own base fair value — always present
-  consensus?: SourceDelta; // only when BOTH analyses have a base + ≥1 analyst run
 };
 
 /** Intrinsic base fair value of an analysis, or null when not stored. */
@@ -56,7 +52,6 @@ export function computeEvolution(prev: SavedAnalysis, curr: SavedAnalysis): Evol
     prevDate: prev.createdAt,
     currDate: curr.createdAt,
     base,
-    consensus: delta(consensusIntrinsicBase(prev), consensusIntrinsicBase(curr)) ?? undefined,
   };
 }
 

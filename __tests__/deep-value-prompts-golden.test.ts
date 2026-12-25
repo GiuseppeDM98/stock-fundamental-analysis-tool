@@ -49,6 +49,10 @@ const CONTEXT_WITH_PASTE = buildGroundingPromptContext([PASTE_BLOCK], DATASET_FE
 const GATES_TEXT =
   "--- DETERMINISTIC GATES ON THE BASE REPORT (computed in code — NOT the model's judgment) ---\n✓ scenario_order: bear 8.00 · base 10.00 · bull 12.00\n✗ bear_breaks_price: bear 12.00 · price 11.40\n--- END DETERMINISTIC GATES ---";
 
+// The lens's own Phase-1 checks, as formatLensGatesForPrompt writes them.
+const OWN_GATES_TEXT =
+  "--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS (computed in code — NOT a judgment) ---\nFAIL horizon_consistent — bull 2027 · base 2026 · bear 2026\nFAIL cost_of_capital — Ke 3.45 + 0.90 × 5.50 + 0.00 = 8.40 (declared 8.90) · WACC 8.40 (declared 8.90)\n5 checks passed, 2 could not be computed.\n--- END GATES ---";
+
 // The web update's notes and the valuation's output the later phases read (invented).
 const UPDATE_NOTES =
   "## 1. After the dataset\nNothing published after FY2025.\n## 3. Cost of capital\nBTP 10Y 3.50% (https://example.com/btp, November 1, 2026)";
@@ -134,7 +138,7 @@ describe("Analyst lens prompts on a dataset — golden", () => {
 
   it("(4) Phase 1 user prompt (no report)", () => {
     expect(
-      buildAnalystBlindUserPrompt({ ticker: "FNCT.MI", language: "Italiano", currentDate: CURRENT_DATE, currentPrice: PRICE, currency: "EUR", grounding: CONTEXT })
+      buildAnalystBlindUserPrompt({ ticker: "FNCT.MI", language: "Italiano", currentDate: CURRENT_DATE, currentPrice: PRICE, currency: "EUR", facts: FACTS, grounding: CONTEXT })
     ).toMatchSnapshot();
   });
 
@@ -152,6 +156,6 @@ describe("Analyst lens prompts on a dataset — golden", () => {
   });
 
   it("(6) Phase 3 user prompt, the final numbers", () => {
-    expect(buildAnalystFinalUserPrompt({ language: "Italiano" })).toMatchSnapshot();
+    expect(buildAnalystFinalUserPrompt({ language: "Italiano", ownGatesText: OWN_GATES_TEXT })).toMatchSnapshot();
   });
 });

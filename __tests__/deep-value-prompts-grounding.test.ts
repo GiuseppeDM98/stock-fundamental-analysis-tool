@@ -93,14 +93,14 @@ describe("The dataset reaches the analyst lenses too", () => {
   });
 
   it("buildAnalystUserPrompt appends the anchors/extract/warnings but NOT the raw-paste section", () => {
-    const usr = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R\nBody", language: "English", grounding: LENS_GROUNDING });
+    const usr = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R\nBody", language: "English", facts: null, grounding: LENS_GROUNDING });
     expect(usr).toContain("STRUCTURED EXTRACT");
     expect(usr).toContain("DETERMINISTIC ANCHORS");
     expect(usr).not.toContain("AUTHORITATIVE FINANCIAL DATA");
   });
 
   it("buildAnalystUserPrompt appends the base report's gates after the report when gatesText is passed, and only then", () => {
-    const args = { angle: "skeptic" as const, ticker: "FNCT.MI", reportMd: "# R\nBody", language: "English", grounding: LENS_GROUNDING };
+    const args = { angle: "skeptic" as const, ticker: "FNCT.MI", reportMd: "# R\nBody", language: "English", facts: null, grounding: LENS_GROUNDING };
     const gatesText = "--- DETERMINISTIC GATES ON THE BASE REPORT (computed in code — NOT the model's judgment) ---\n✓ scenario_order: bear 8.00 · base 10.00 · bull 12.00\n--- END DETERMINISTIC GATES ---";
     const withGates = buildAnalystUserPrompt({ ...args, gatesText });
     expect(withGates).toContain("DETERMINISTIC GATES ON THE BASE REPORT");
@@ -113,7 +113,7 @@ describe("The dataset reaches the analyst lenses too", () => {
   it("a lens on a currency-mismatched extract is told why the market-implied read is missing", () => {
     // Same call shape as the verify route: no raw blocks, the route's own quote currency.
     const mismatched = buildGroundingPromptContext([], EXTRACT, 15, "USD"); // extract is EUR
-    const usr = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R\nBody", language: "English", grounding: mismatched });
+    const usr = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R\nBody", language: "English", facts: null, grounding: mismatched });
     expect(usr).toContain("currency_mismatch — EUR vs USD");
     expect(usr).toContain("Market-implied: NOT computed — currency mismatch");
   });
@@ -183,7 +183,7 @@ describe("Analyst prompts: three-phase wording, Skeptic framing, basis check, ki
 describe("Analyst lenses do not tell the model to re-search the dataset's history", () => {
   it("rescopes the spot-check to the dataset", () => {
     const sys = buildAnalystSystemPrompt({ angle: "skeptic", language: "English", grounding: LENS_GROUNDING });
-    const usr = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R", language: "English", grounding: LENS_GROUNDING });
+    const usr = buildAnalystUserPrompt({ angle: "skeptic", ticker: "FNCT.MI", reportMd: "# R", language: "English", facts: null, grounding: LENS_GROUNDING });
     expect(sys).toContain("The dataset's historical figures are authoritative");
     expect(sys).not.toContain("against primary sources");
     expect(usr).toContain("spot-check key figures against the dataset");

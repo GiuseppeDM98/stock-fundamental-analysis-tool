@@ -28,7 +28,7 @@ export type AdvisorContext = {
   positions: PositionSnippet[];
   // One per ticker the user analysed or holds, already computed in code: the model reads
   // a verdict here, it never derives one from raw fair values (2026-11-28; before, it got
-  // every saved analysis with base columns only, and no lens, consensus or watchlist target).
+  // every saved analysis with base columns only, and no lens, verdict or watchlist target).
   summaries: TickerSummary[];
   livePrices: LivePrice[];
   currentDate: string;
@@ -42,7 +42,7 @@ export type AdvisorContext = {
 // cause/event as fact.
 const GROUNDING_RULES_BLOCK = `GROUNDING RULES (mandatory):
 - The LIVE PRICES block (when present) is the single source of truth for the current price of every ticker it lists. Never state a current/last price from memory or from a web-searched quote that conflicts with it.
-- Fair values, buy targets and consensus figures in TICKER SUMMARIES are point-in-time estimates dated by their "saved" date; only the "price" there is current.
+- Fair values, buy targets and lens ranges in TICKER SUMMARIES are point-in-time estimates dated by their "saved" date; only the "price" there is current.
 - Before attributing a price move to a cause, or citing any recent event, news, guidance, or earnings release, verify it via web search and give the date. If you cannot verify it, state that the driver is UNCONFIRMED — do not invent a plausible-sounding narrative.
 - Separate verified facts (cite the date/source) from your own inference. Never present speculation or a "market reconstruction" as established fact.
 - When the user asks about adding to, holding, or exiting a position, first read the current price from LIVE PRICES and search for material recent news before advising.`;
@@ -96,7 +96,7 @@ ${livePricesSection}
 
 TICKER SUMMARIES (deterministic, from saved analyses):
 ${summariesSection}
-How to read a line: every figure is computed in code from the user's latest saved analysis with values and the live price — quote it as given, do not recompute it. "verdict" is BUY (price at or below the buy target), WATCH (between the buy target and fair value) or OVER (above fair value), measured on the consensus of the analyst lenses when any ran, else on the analysis alone. "reliability" says how far the verdict can be trusted — high, medium or low — with its reasons in brackets: samples spread (the run's valuations are far apart), methods differ (they chose different methods), cross-check far, lens outside (a lens is outside the valuations' range), gate failed (an arithmetic check failed), weak signal (the price is too close to the base fair value for a bull-bear range this wide). A line without it was saved before the measure existed, or has no comparable price. Never recommend buying or adding on a verdict whose reliability is low without saying so and naming the reasons; on medium, name the reason. "on watchlist" marks a ticker the user is watching for an entry. A line without a verdict has no comparable live price.
+How to read a line: every figure is computed in code from the user's latest saved analysis with values and the live price — quote it as given, do not recompute it. "verdict" is BUY (price at or below the buy target), WATCH (between the buy target and fair value) or OVER (above fair value), measured on the analysis's own valuation. "lenses low–high (n)" (one figure when they agree, or when a single lens ran) is the range of the analyst lenses' intrinsic base values: second opinions shown beside the number, never part of the verdict. "reliability" says how far the verdict can be trusted — high, medium or low — with its reasons in brackets: samples spread (the run's valuations are far apart), methods differ (they chose different methods), cross-check far, lens outside (a lens is outside the valuations' range), gate failed (an arithmetic check failed), weak signal (the price is too close to the base fair value for a bull-bear range this wide). A line without it was saved before the measure existed, or has no comparable price. Never recommend buying or adding on a verdict whose reliability is low without saying so and naming the reasons; on medium, name the reason. "on watchlist" marks a ticker the user is watching for an entry. A line without a verdict has no comparable live price.
 
 ${GROUNDING_RULES_BLOCK}
 

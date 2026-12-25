@@ -8,8 +8,8 @@
 // commitment, the critique, then the final numbers) that the server writes to the row as each
 // ends (components/use-lens-run.ts; two requests since 2026-10-27, three since 2026-11-20). Each
 // pass writes a critique and answers it with its own bull/base/bear valuation.
-// The base analysis plus every analyst run are averaged into the consensus shown on the
-// analyses list and watchlist.
+// Their values are shown beside the analysis's own on every list, as a range; none enters the
+// verdict.
 //
 // Each analyst is on-demand (its own button) — never auto-run: each is three Opus requests with
 // web search that cost real tokens and take minutes (510 s for the Skeptic on 2026-10-29).
@@ -22,7 +22,7 @@ import {
   stripTrailingOpenJsonFence,
   hasDeclaredIntrinsic,
   hasFullTriple,
-  sanitizeDeepValueResult,
+  readSavedResult,
 } from "@/lib/report/parse-deep-value-json";
 import ReportBody from "@/components/report/report-body";
 import AnalystBlindCard from "@/components/report/analyst-blind-card";
@@ -38,20 +38,15 @@ import { ANALYST_ANGLES } from "@/types/analysis";
 import type { AnalystResult } from "@/components/report/types";
 import { savedIntrinsicTriple, type Triple } from "@/lib/report/valuation";
 import type { GroundedFinancials } from "@/types/grounding";
-import { checkValuationBridges, type GateCode } from "@/lib/grounding/postcheck";
+import type { UpdateFacts } from "@/lib/report/update-facts";
+import { checkValuationBridges, LENS_REPAIRABLE_GATES, withDeclaredKillPrice, type GateCode } from "@/lib/grounding/postcheck";
+import { sameCurrency } from "@/lib/grounding/currency";
 
-// What a lens's JSON never declares (guide § 3.1): a sensitivity grid, a dividend path, and
-// the levers asked of the valuation alone. Their gates would only ever read "unavailable" on
-// a lens, so neither card shows them.
-const LENS_UNDECLARED_GATES: GateCode[] = [
-  "sensitivity_center",
-  "dividend_coverage",
-  "cost_of_capital",
-  "fixed_inputs",
-  "lever_basis",
-  "dcf_recompute",
-];
-// The final-JSON gates AnalystFinalCard shows: those that need no dataset.
+// What a lens's JSON never declares (guide § 3.1): a sensitivity grid, a dividend path, a
+// lever basis, a DCF's flows. Their gates would only ever read "unavailable" on a lens, so
+// neither card shows them.
+const LENS_UNDECLARED_GATES: GateCode[] = ["sensitivity_center", "dividend_coverage", "lever_basis", "dcf_recompute"];
+// The final-JSON gates AnalystFinalCard shows: those that read no row of the dataset.
 const FINAL_CARD_GATES: GateCode[] = [
   "kill_price",
   "scenario_order",
@@ -60,6 +55,8 @@ const FINAL_CARD_GATES: GateCode[] = [
   "method_distinct",
   "horizon_consistent",
   "bear_breaks_price",
+  "cost_of_capital",
+  "fixed_inputs",
 ];
 
 /** The three values of a lens's JSON on the scale its card compares: intrinsic since 2026-12-25,
@@ -74,20 +71,15 @@ function cardTriple(result: AnalystResult, onIntrinsicScale: boolean, mosPercent
  *  unchecked until 2026-10-29, and a stored commitment missing a scenario crashed the
  *  blind card on reload. */
 function parseStoredResult(raw: string | null): AnalystResult | null {
-  if (!raw) return null;
-  try {
-    const parsed = sanitizeDeepValueResult(JSON.parse(raw));
-    return hasFullTriple(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  const parsed = readSavedResult(raw);
+  return hasFullTriple(parsed) ? parsed : null;
 }
 
 type PanelProps = {
   analysisId: string;
   ticker: string;
   // Margin of safety of the saved analysis. The route writes every lens's buy prices with it,
-  // so they compare and average; here it feeds the gates and the scale of the blind card.
+  // so they compare; here it feeds the gates and the scale of the blind card.
   mosPercent: number;
   // Existing critique per lens, if this analysis already has one (keyed by angle).
   initialCritiques: Partial<Record<AnalystAngle, string | null>>;
@@ -105,6 +97,12 @@ type PanelProps = {
   // The analysis's dataset for the dataset gates; null (an analysis saved without one, or a
   // stored extract that no longer validates) → those gates read "no dataset".
   groundingExtract: GroundedFinancials | null;
+  // The facts of the web update's notes, the fixed inputs of every lens's cost of capital.
+  updateFacts: UpdateFacts | null;
+  // The analysis's own currency: a lens that answered in another is not compared with it.
+  analysisCurrency: string | null;
+  // The row as the panel re-read it after a lens: the page's range of the lenses follows it.
+  onRow?: (row: SavedAnalysis) => void;
   // Whether the page read the analysis's dataset (groundingExtract != null, set by
   // AnalysisDetailBody). Since 2026-11-09 a lens runs only blind-first on one: without it Run
   // is disabled, the model selector is hidden, and the saved lenses stay readable.
@@ -124,6 +122,9 @@ export default function AnalystPanel({
   initialFinal,
   initialResult,
   groundingExtract,
+  updateFacts,
+  analysisCurrency,
+  onRow,
   hasDataset,
   currentPrice,
   currency,
@@ -143,6 +144,15 @@ export default function AnalystPanel({
         // Keep the initial settings — non-fatal, review still works.
       });
   }, []);
+
+  // Two lenses that end together: the page keeps the read that started last, or the older
+  // answer, arriving second, would drop a lens from the range until a reload.
+  const lastRowOrder = useRef(0);
+  const passRow = (row: SavedAnalysis, order: number) => {
+    if (order < lastRowOrder.current) return;
+    lastRowOrder.current = order;
+    onRow?.(row);
+  };
 
   const angleLabel = (angle: AnalystAngle) =>
     angle === "skeptic" ? t("analystSkeptic") : angle === "optimist" ? t("analystOptimist") : t("analystQuality");
@@ -177,6 +187,9 @@ export default function AnalystPanel({
             initialFinalTriple={initialFinal[angle] ?? null}
             initialResultJson={initialResult[angle] ?? null}
             groundingExtract={groundingExtract}
+            updateFacts={updateFacts}
+            analysisCurrency={analysisCurrency}
+            onRow={passRow}
             hasDataset={hasDataset}
             currentPrice={currentPrice}
             currency={currency}
@@ -201,6 +214,9 @@ type SlotProps = {
   initialFinalTriple: Triple | null;
   initialResultJson: string | null;
   groundingExtract: GroundedFinancials | null;
+  updateFacts: UpdateFacts | null;
+  analysisCurrency: string | null;
+  onRow?: (row: SavedAnalysis, order: number) => void;
   hasDataset: boolean;
   currentPrice: number | null;
   currency: string;
@@ -244,6 +260,9 @@ function AnalystSlot({
   initialFinalTriple,
   initialResultJson,
   groundingExtract,
+  updateFacts,
+  analysisCurrency,
+  onRow,
   hasDataset,
   currentPrice,
   currency,
@@ -266,7 +285,9 @@ function AnalystSlot({
   const [hasLiveRun, setHasLiveRun] = useState(false);
   const [liveBlind, setLiveBlind] = useState<AnalystResult | null>(null);
   const [liveCritique, setLiveCritique] = useState("");
-  const liveBlindRef = useRef<AnalystResult | null>(null);
+  // Whether the row has moved past `stored`: a phase ended and the row has not been read since. Only a read settles it, never a click:
+  // a retry after a failed read would bring the previous run's numbers back.
+  const isStoredBehind = useRef(false);
   // Where the row left the lens: complete → done; a commitment without a critique, or a
   // critique without its numbers → that request is left to run (a phase already paid is not
   // paid again); nothing → idle.
@@ -286,11 +307,23 @@ function AnalystSlot({
     {
       ticker,
       onBlind: (blind) => {
-        liveBlindRef.current = blind;
         setLiveBlind(blind);
       },
+      knownBlindJson: stored.blindJson,
+      onPhaseDone: () => {
+        isStoredBehind.current = true;
+      },
       onText: (chunk) => setLiveCritique((prev) => prev + chunk),
-      onRow: (row) => setStored(storedLensOf(row, angle)),
+      onRow: (row, order) => {
+        isStoredBehind.current = false;
+        const read = storedLensOf(row, angle);
+        setStored(read);
+        // A Phase 1 whose stream was lost sent no commitment: the run goes on with the row's.
+        setLiveBlind(parseStoredResult(read.blindJson));
+        // Nor does a Phase 2 cut on the wire: the whole critique is the row's.
+        if (read.critique != null) setLiveCritique(read.critique);
+        onRow?.(row, order);
+      },
     },
     initialState
   );
@@ -319,7 +352,10 @@ function AnalystSlot({
       : stored.finalTriple;
   // A critique without its numbers is not an end state any more (2026-11-20): it is the
   // resumable "Retry phase 3", and the final column stays empty until Phase 3 writes.
-  const critique = hasLiveRun ? liveCritique : (stored.critique ?? "");
+  // A Phase 2 that was cut leaves what it had streamed: the row has no critique to show instead.
+  // Not when it is refused: another run may own the row, and its commitment is not this critique's.
+  const isCritiqueCut = state.kind === "failed" && state.retryable && state.resumeFrom === "reconcile";
+  const critique = hasLiveRun ? liveCritique : (stored.critique ?? (isCritiqueCut ? liveCritique : ""));
 
   const revisions = finalResult?.revisions;
 
@@ -328,33 +364,39 @@ function AnalystSlot({
   // reload; without the paste the dataset gates read "no dataset".
   const blindGates = useMemo(() => {
     if (!blindResult || currentPrice == null) return undefined;
-    const postCheck = checkValuationBridges(blindResult, mosPercent, currentPrice, currency, groundingExtract);
+    const postCheck = checkValuationBridges(withDeclaredKillPrice(blindResult, angle), mosPercent, currentPrice, currency, groundingExtract, updateFacts, { isLens: true });
     return postCheck?.gates.filter((g) => !LENS_UNDECLARED_GATES.includes(g.code));
-  }, [blindResult, groundingExtract, currentPrice, currency, mosPercent]);
+  }, [blindResult, angle, groundingExtract, updateFacts, currentPrice, currency, mosPercent]);
 
   // The gates of the FINAL (post-reconciliation) JSON — the blind gates above only ever see
   // the Phase-1 commitment, so a lens that dropped or changed its kill price after reading
-  // the report would otherwise go unchecked. Display-only. kill_price is present only when
-  // the final JSON carries a kill-price key (the Skeptic's contract). A JSON that explains
-  // itself via killPriceNote but omits killPrice is checked as a declared null, so the note
-  // is weighed instead of the gate silently disappearing.
+  // the report would otherwise go unchecked. Display-only. kill_price is the
+  // Skeptic's alone: one that omits the key is checked as a declared null, with its note if
+  // it wrote one, instead of the gate silently disappearing.
   const finalGates = useMemo(() => {
     if (!finalResult || currentPrice == null) return undefined;
-    const checked = "killPriceNote" in finalResult && !("killPrice" in finalResult) ? { ...finalResult, killPrice: null } : finalResult;
-    return checkValuationBridges(checked, mosPercent, currentPrice, currency, groundingExtract)?.gates;
-  }, [finalResult, groundingExtract, currentPrice, currency, mosPercent]);
-  const finalKillPriceGate = finalGates?.find((g) => g.code === "kill_price");
+    return checkValuationBridges(withDeclaredKillPrice(finalResult, angle), mosPercent, currentPrice, currency, groundingExtract, updateFacts, { isLens: true })?.gates;
+  }, [finalResult, angle, groundingExtract, updateFacts, currentPrice, currency, mosPercent]);
+  // Beside the Phase-1 gates: the kill price, always, and every check the lens was told to
+  // repair, or broke since. Without the final line a repaired check would stay red here.
+  const finalGatesToShow = finalGates?.filter(
+    (g) =>
+      g.code === "kill_price" ||
+      (LENS_REPAIRABLE_GATES.includes(g.code) && (g.status === "fail" || blindGates?.find((b) => b.code === g.code)?.status === "fail"))
+  );
+  const isOtherCurrency = finalResult != null && !sameCurrency(finalResult.currency, analysisCurrency);
 
   /** Starts the lens from `from` — only ever from a click. */
   async function run(from: LensPhase) {
     // The route answers 400 without a dataset: the buttons are disabled, this is the backstop.
     if (!hasDataset) return;
     // A resumed run reasons from what the row already holds: keep the blind card, and for
-    // the final numbers the critique too, on screen while the request runs (also after a reload).
-    const seed = from === "blind" ? null : storedBlind;
-    liveBlindRef.current = seed;
-    setLiveBlind(seed);
-    setLiveCritique(from === "final" ? (stored.critique ?? "") : "");
+    // the final numbers the critique too, on screen while the request runs (also after a
+    // reload). When `stored` is behind the row, what this page last streamed is the newer copy.
+    if (from === "blind") setLiveBlind(null);
+    else if (!isStoredBehind.current) setLiveBlind(storedBlind);
+    if (from !== "final") setLiveCritique("");
+    else if (!isStoredBehind.current) setLiveCritique(stored.critique ?? "");
     setHasLiveRun(true);
     const end = await lens.start(from);
     if (end == null) return;
@@ -363,9 +405,9 @@ function AnalystSlot({
       setHasLiveRun(false);
       return;
     }
-    // Failed before any commitment of this run: the persisted card and critique come back,
-    // instead of an empty slot until the next reload.
-    if (!liveBlindRef.current) setHasLiveRun(false);
+    // Failed, and `stored` is the row as last known: what it holds comes back, instead of an
+    // empty slot until the next reload. When it is behind, it is the previous run's: never.
+    if (!isStoredBehind.current) setHasLiveRun(false);
   }
 
   const isRunning = state.kind === "running";
@@ -399,14 +441,15 @@ function AnalystSlot({
           </span>
         )}
 
-        {state.kind === "done" && critique && (
+        {/* Also with no critique: another tab may have started the lens over meanwhile. */}
+        {state.kind === "done" && (
           <button
             onClick={() => run("blind")}
             disabled={!hasDataset}
             title={hasDataset ? undefined : t("analystNeedsDataset")}
             className="tap shrink-0 rounded-lg border border-violet-500/40 px-2.5 py-1 text-xs font-medium text-violet-300 transition hover:border-violet-400 hover:bg-violet-500/10 disabled:cursor-not-allowed disabled:opacity-40 print:hidden"
           >
-            {t("analystReviewRerun")}
+            {t(critique ? "analystReviewRerun" : "analystRunButton")}
           </button>
         )}
       </div>
@@ -437,7 +480,7 @@ function AnalystSlot({
           finalKillPrice={finalResult ?? undefined}
           revisions={revisions}
           gates={blindGates}
-          finalKillPriceGate={finalKillPriceGate}
+          finalGates={finalGatesToShow}
           priceSource={priceSource}
         />
       )}
@@ -451,6 +494,12 @@ function AnalystSlot({
           revisions={revisions}
           priceSource={priceSource}
         />
+      )}
+
+      {isOtherCurrency && (
+        <p className="mt-2 text-xs text-warning">
+          {t("lensCurrencyMismatch").replace("{lens}", finalResult.currency || "?").replace("{analysis}", analysisCurrency || "?")}
+        </p>
       )}
 
       {critique && (

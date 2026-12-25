@@ -389,7 +389,8 @@ function sanitizeRevisions(raw: unknown): AnalystResult["revisions"] {
  * - `dividends` keeps a declared null (a non-payer) apart from an absent or malformed
  *   outlook (no key).
  * - `contract`, `run` and `marginOfSafety` are never kept: the server writes them, and only
- *   readSavedResult reads them back from the column. A model block that names one does not
+ *   the readers of a stored column take them back (readSavedResult all three, parseBlindJson
+ *   the contract alone). A model block that names one does not
  *   get past here.
  *
  * @returns the sanitized result, or null when `raw` isn't a JSON object at all.
@@ -461,7 +462,7 @@ export function contractOf(raw: unknown): number | undefined {
  * The `resultJson` column of a saved analysis: the model's fields through the shared sanitizer,
  * plus what the server itself wrote there (`contract`, `run`, `marginOfSafety`), read from the
  * raw column because the sanitizer drops it from any model text. The one reader that turns that column into a
- * result; a lens's JSON has no such field and stays on sanitizeDeepValueResult.
+ * result, and a lens's *ResultJson too (it carries the `contract` alone).
  * @returns null when the column is empty, not JSON or not an object.
  */
 export function readSavedResult(resultJson: string | null | undefined): ParsedAnalystResult | null {
@@ -587,7 +588,10 @@ export function parseBlindJson(json: string): ParsedAnalystResult | null {
   const result = sanitizeDeepValueResult(raw);
   if (!result) return null;
   // Read here, from the column the route wrote, and not in the shared sanitizer: a model
-  // block that named a quote must never set the price a phase works on.
+  // block must never set the contract its gates are judged under, nor the price a phase
+  // works on.
+  const contract = contractOf(raw);
+  if (contract !== undefined) result.contract = contract;
   const quote = (raw as { phase1Quote?: unknown }).phase1Quote;
   if (quote === null) {
     result.phase1Quote = null;

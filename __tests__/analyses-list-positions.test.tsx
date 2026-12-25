@@ -26,12 +26,13 @@ vi.mock("@/components/report/valuation-ruler", () => ({
     <div data-testid="ruler" data-buy-target={buyTargetEdge} data-fv={fvEdge} data-price={price ?? ""} />
   ),
   ComparisonTable: () => null,
+  LensRangeLine: ({ range }: { range: { low: number; high: number; count: number } }) => <p data-testid="lens-range">{JSON.stringify(range)}</p>,
 }));
 
 import AnalysesList from "@/components/analyses-list";
 
 // Same numbers as the e2e seed's ORNT fixture: MoS 25%, base 135 and three lenses at
-// 90/120/105 → consensus base 112.5 → intrinsic 150, the stub quote price.
+// 90/120/105 (worth 120/160/140). The analysis is worth 180; the stub quote price is 150.
 const ORNT: SavedAnalysis = {
   id: "an1",
   ticker: "ORNT",
@@ -108,11 +109,16 @@ describe("AnalysesList — open lots and verdict basis", () => {
     expect(link.closest("button")).toBeNull();
   });
 
-  it("measures the ruler against the consensus basis", async () => {
+  it("measures the ruler on the analysis alone, and shows the lenses' range when open", async () => {
     render(<AnalysesList />);
     const ruler = await screen.findByTestId("ruler");
-    await waitFor(() => expect(Number(ruler.dataset.buyTarget)).toBeCloseTo(112.5, 10));
-    expect(Number(ruler.dataset.fv)).toBeCloseTo(150, 10);
+    await waitFor(() => expect(Number(ruler.dataset.buyTarget)).toBeCloseTo(135, 10));
+    expect(Number(ruler.dataset.fv)).toBeCloseTo(180, 10);
+    expect(screen.queryByTestId("lens-range")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(JSON.parse((await screen.findByTestId("lens-range")).textContent!)).toEqual({ low: 120, high: 160, count: 3 });
+    expect(screen.queryByText(/consensus/i)).not.toBeInTheDocument();
   });
 });
 
@@ -145,7 +151,7 @@ describe("AnalysesList — the verdict weighs only a quote in the analysis's cur
     quote({ regularMarketPrice: 150, currency: "GBP" });
     render(<AnalysesList />);
 
-    // 150 against the consensus basis (buy target 112.5, intrinsic 150): a verdict is drawn.
+    // 150 against the analysis (buy target 135, intrinsic 180): a verdict is drawn.
     expect(await screen.findByText(/^(OVER FV|WATCH|BUY) [+-]?\d+%$/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("ruler").dataset.price).toBe("150"));
     expect(screen.queryByText(/No verdict/)).not.toBeInTheDocument();

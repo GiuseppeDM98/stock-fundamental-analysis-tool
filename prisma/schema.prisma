@@ -58,10 +58,11 @@ model Analysis {
   reviewMd         String?
   // The reviewer's own independent valuation, parsed from the review's closing JSON
   // block (its last fence; the only one in reviews saved before 2026-10-29). Same unit as fairValue* above (MoS-adjusted buy targets), so the two can be
-  // averaged into a consensus. Null when no review was run or it emitted no valid JSON.
+  // compared. Null when no review was run, it emitted no valid JSON, or it answered in another
+  // currency than the analysis's (its JSON is then in *ResultJson alone).
   // NOTE: review* is the "skeptic" analyst of the analyst panel (kept under the legacy
   // name to avoid renaming a shipped column). The optimist/quality analysts below mirror
-  // this exact shape; the consensus is the mean of the base analysis + every analyst run.
+  // this exact shape. No reader averages them with fairValue*: they are second opinions.
   reviewFairValueBull   Float?
   reviewFairValueBase   Float?
   reviewFairValueBear   Float?
@@ -85,7 +86,7 @@ model Analysis {
   // completes Phase 1 successfully; never set for a degraded-Phase-1 run, nor for a lens
   // run without a dataset (possible until 2026-11-09).
   // Persisted ALONGSIDE the existing *FairValue* columns (which hold the FINAL,
-  // post-reconciliation triple and remain what feeds the consensus/ruler/watchlist/digest,
+  // post-reconciliation triple and remain what feeds the lens range/ruler/watchlist/digest,
   // so no historical row or downstream consumer changes meaning), one flat column per lens
   // (not a shared blob — the panel can run all three lenses in parallel, and a shared blob
   // would race on read-modify-write).

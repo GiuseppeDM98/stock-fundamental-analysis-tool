@@ -515,19 +515,19 @@ export default function AdvisorClient() {
       {/* Chat area */}
       <div className="flex flex-1 flex-col overflow-hidden">
         {/* Header: mobile sessions trigger (< lg) + mode toggle */}
-        <div className="flex items-center justify-between gap-2 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
           <button
             onClick={() => setSidebarOpen(true)}
             aria-label={t("advisorConversations")}
             aria-expanded={sidebarOpen}
-            className="tap inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1 text-xs font-medium text-slate-400 transition hover:border-sky-500/40 hover:text-sky-300 lg:hidden"
+            className="tap inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1 text-xs font-medium text-slate-400 transition hover:border-sky-500/40 hover:text-sky-300 lg:hidden"
           >
             <svg width="15" height="15" viewBox="0 0 15 15" fill="none" aria-hidden="true">
               <path d="M2 3.5h11M2 7.5h11M2 11.5h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
             {t("advisorConversations")}
           </button>
-          <div className="inline-flex gap-0.5 rounded-lg border border-slate-800 bg-slate-900/60 p-0.5">
+          <div className="inline-flex shrink-0 gap-0.5 rounded-lg border border-slate-800 bg-slate-900/60 p-0.5">
             <button
               onClick={() => setMode("portfolio")}
               className={`tap rounded-md px-3 py-1 text-xs font-medium transition ${

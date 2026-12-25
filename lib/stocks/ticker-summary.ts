@@ -5,7 +5,7 @@
 // its base, the distance, the signal and the reliability are readLatestValuation's (lib/report/valuation-read.ts),
 // only gathered with the rest. Pure — no I/O, shared by client and server.
 //
-// Scales: `intrinsic`, `consensus` and `analysts` are fair values (grossed up with the
+// Scales: `intrinsic`, `lensRange` and `analysts` are fair values (grossed up with the
 // analysis's own MoS); `basis.buyTargetBase` is a buy target.
 // `distanceToBuyTargetPct` and `holding.pnlPct` are PERCENTAGES (10.2 = +10.2%), like the
 // figures the lists print, not fractions.
@@ -14,13 +14,13 @@ import type { EarningsConfidence } from "@/types/earnings";
 import { aggregateOpenLots, type OpenLot } from "@/lib/portfolio-math";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { isAnalysisStalePreEarnings, isFutureEarnings } from "@/lib/earnings";
-import { consensusTriple, presentAnalysts } from "@/lib/report/consensus";
+import { presentAnalysts, type LensRange } from "@/lib/report/consensus";
 import { computeEvolutionChain, type Evolution } from "@/lib/report/evolution";
 import type { VerdictBasis } from "@/lib/report/latest-analysis";
 import { isDone } from "@/lib/report/run-status";
 import type { SignalStrength } from "@/lib/report/signal";
 import { formatBarePrice } from "@/lib/format";
-import { formatEstimate } from "@/lib/format-estimate";
+import { formatEstimate, formatLensRange } from "@/lib/format-estimate";
 import { grossUpTriple, type Triple } from "@/lib/report/valuation";
 import { readLatestValuation, type Reliability, type ReliabilityReason } from "@/lib/report/valuation-read";
 import type { Verdict } from "@/lib/report/verdict";
@@ -49,9 +49,10 @@ export type TickerSummary = {
   /** Finished analyses only: a run in progress or cut is not an analysis. */
   analysisCount: number;
   basis: VerdictBasis | null;
-  /** The REPORT's own triple, grossed up: with a lens its base is not basis.intrinsicBase. */
+  /** The analysis's own triple, before the margin of safety. */
   intrinsic: Triple | null;
-  consensus: Triple | null;
+  /** The lenses' base values, lowest and highest: beside the number, never in it. */
+  lensRange: LensRange | null;
   analysts: { angle: AnalystAngle; triple: Triple }[];
   /** The quote as given, shown even when it cannot be compared. */
   price: number | null;
@@ -88,7 +89,6 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
   const intrinsic = latest
     ? grossUpTriple({ bear: latest.fairValueBear!, base: latest.fairValueBase!, bull: latest.fairValueBull! }, mos)
     : null;
-  const consensusBuyTarget = latest ? consensusTriple(latest) : null;
   const analysts = latest
     ? presentAnalysts(latest).map(({ angle, triple }) => ({ angle, triple: grossUpTriple(triple, mos) }))
     : [];
@@ -111,7 +111,7 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
     analysisCount: analyses.length,
     basis: read ? { buyTargetBase: read.buyTarget.base, intrinsicBase: read.intrinsic.base, source: read.source } : null,
     intrinsic,
-    consensus: consensusBuyTarget ? grossUpTriple(consensusBuyTarget, mos) : null,
+    lensRange: read?.lensRange ?? null,
     analysts,
     price: input.price,
     currency: input.currency,
@@ -186,8 +186,8 @@ export function formatTickerSummaryForPrompt(s: TickerSummary): string {
   } else {
     parts.push(`fair value bear/base/bull ${triple(s.intrinsic)}`);
   }
-  if (s.consensus) parts.push(`consensus base ${estimate(s.consensus.base)} (${counted(s.analysts.length, "lens", "lenses")})`);
-  if (s.verdict) parts.push(`verdict ${s.verdict.toUpperCase()} (${s.basis.source})`);
+  if (s.lensRange) parts.push(formatLensRange(s.lensRange, { range: "lenses {low}–{high} ({count})", single: "lens {value} (1)" }, "en"));
+  if (s.verdict) parts.push(`verdict ${s.verdict.toUpperCase()}`);
   if (s.verdict && s.reliability) parts.push(reliabilityPart(s.reliability));
   if (s.price != null) {
     const note = s.currencyMismatch ? ` (analysis in ${s.latest.currency ?? "an unknown currency"}: no verdict)` : "";

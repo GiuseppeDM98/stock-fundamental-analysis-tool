@@ -17,8 +17,8 @@ function makeAnalysis(overrides: Partial<SavedAnalysis>): SavedAnalysis {
   };
 }
 
-// Round, invented figures. Buy targets 60/80/100 at MoS 20% are fair values 75/100/125; a
-// Skeptic at 44/64/84 makes the consensus base 72 (buy target) = 90 (fair value).
+// Round, invented figures. Buy targets 60/80/100 at MoS 20% are fair values 75/100/125; the
+// Skeptic's 44/64/84 are 55/80/105.
 const VALUED = { fairValueBear: 60, fairValueBase: 80, fairValueBull: 100 };
 const SKEPTIC = { reviewFairValueBear: 44, reviewFairValueBase: 64, reviewFairValueBull: 84 };
 
@@ -41,35 +41,37 @@ function input(overrides: Partial<TickerSummaryInput>): TickerSummaryInput {
 }
 
 describe("buildTickerSummary", () => {
-  it("should read the consensus, the verdict on it and one evolution step from two analyses with a lens", () => {
+  it("should read the verdict on the analysis alone, the lens beside it and one evolution step from two analyses", () => {
     const s = buildTickerSummary(input({}));
 
     expect(s.latest?.id).toBe("new");
     expect(s.analysisCount).toBe(2);
     expect(s.intrinsic).toEqual({ bear: 75, base: 100, bull: 125 });
-    expect(s.consensus).toEqual({ bear: 65, base: 90, bull: 115 });
+    expect(s.lensRange).toEqual({ low: 80, high: 80, count: 1 });
     expect(s.analysts.map((a) => a.angle)).toEqual(["skeptic"]);
-    expect(s.basis).toEqual({ buyTargetBase: 72, intrinsicBase: 90, source: "consensus" });
-    // 85 sits between the consensus buy target (72) and its fair value (90).
+    expect(s.basis).toEqual({ buyTargetBase: 80, intrinsicBase: 100, source: "analysis" });
+    // 85 sits between the analysis's buy target (80) and its fair value (100).
     expect(s.verdict).toBe("watch");
-    expect(s.distanceToBuyTargetPct).toBeCloseTo(((85 - 72) / 72) * 100, 10);
-    // Edge |90 − 85| / 85 against the cone (125 − 75) / 90: about a tenth, inside the noise.
-    expect(s.signal).toBe("low");
+    expect(s.distanceToBuyTargetPct).toBeCloseTo(6.25, 10);
+    // Edge |100 − 85| / 85 against the cone (125 − 75) / 100: about a third.
+    expect(s.signal).toBe("moderate");
     expect(s.evolution).toHaveLength(1);
     expect(s.evolution[0].base).toMatchObject({ prev: 80, curr: 100 });
   });
 
-  it("should rate the signal on the analysis's own cone around the verdict's base, like the /analyses ruler", () => {
-    // A narrow Skeptic (buy targets 60/64/68) makes the consensus 75/90/105 at fair value.
-    // At 84 the edge is |90 − 84| / 84: «low» against the analysis's cone (125 − 75) / 90,
-    // «moderate» against the consensus's narrower one, and «moderate» around the analysis's
-    // own base of 100.
-    const narrow = makeAnalysis({ id: "narrow", ...VALUED, reviewFairValueBear: 60, reviewFairValueBase: 64, reviewFairValueBull: 68 });
+  it("should give the range of three lenses, and one line that keeps them out of the verdict", () => {
+    const lenses = {
+      reviewFairValueBear: 44, reviewFairValueBase: 64, reviewFairValueBull: 84,
+      optimistFairValueBear: 80, optimistFairValueBase: 112, optimistFairValueBull: 140,
+      qualityFairValueBear: 60, qualityFairValueBase: 88, qualityFairValueBull: 100,
+    };
+    // Buy targets 64 / 112 / 88 are worth 80 / 140 / 110. A mean would call 85 a buy.
+    const s = buildTickerSummary(input({ analyses: [makeAnalysis({ ...VALUED, ...lenses })] }));
 
-    const s = buildTickerSummary(input({ analyses: [narrow], price: 84 }));
-
-    expect(s.consensus).toEqual({ bear: 75, base: 90, bull: 105 });
-    expect(s.signal).toBe("low");
+    expect(s.lensRange).toEqual({ low: 80, high: 140, count: 3 });
+    const line = formatTickerSummaryForPrompt(s);
+    expect(line).toContain(" · lenses 80.0–140 (3) · verdict WATCH · ");
+    expect(line).not.toContain("consensus");
   });
 
   it("should call the valuation stale when a report came out after the analysis it reads, not after the newest save", () => {
@@ -167,7 +169,7 @@ describe("formatTickerSummaryForPrompt", () => {
 
     expect(line).not.toContain("\n");
     expect(line).toBe(
-      `- TEST [DCF, 2 analyses, saved Mar 1, 2026] intrinsic bear/base/bull 75.0/100/125 · buy target (−20%) 60.0/80.0/100 · consensus base 90.0 (1 lens) · verdict WATCH (consensus) · price 85.00 USD · next earnings 2099-01-15 (confirmed) · on watchlist · held 10 sh @ 50.00 (+70.0%)`
+      `- TEST [DCF, 2 analyses, saved Mar 1, 2026] intrinsic bear/base/bull 75.0/100/125 · buy target (−20%) 60.0/80.0/100 · lens 80.0 (1) · verdict WATCH · price 85.00 USD · next earnings 2099-01-15 (confirmed) · on watchlist · held 10 sh @ 50.00 (+70.0%)`
     );
   });
 
@@ -188,8 +190,8 @@ describe("formatTickerSummaryForPrompt", () => {
       });
     const lineOf = (a: SavedAnalysis, price: number | null) => formatTickerSummaryForPrompt(buildTickerSummary(input({ analyses: [a], price, currency: price == null ? null : "USD" })));
 
-    expect(lineOf(withRun([70, 100, 130], 130), 60)).toContain("verdict BUY (analysis) · reliability low (samples spread, cross-check far) · price 60.00 USD");
-    expect(lineOf(withRun([98, 100, 102], 110), 60)).toContain("verdict BUY (analysis) · reliability high · price");
+    expect(lineOf(withRun([70, 100, 130], 130), 60)).toContain("verdict BUY · reliability low (samples spread, cross-check far) · price 60.00 USD");
+    expect(lineOf(withRun([98, 100, 102], 110), 60)).toContain("verdict BUY · reliability high · price");
     // The price lost in the cone is a reason; no other word says «signal».
     expect(lineOf(withRun([98, 100, 102], 110), 98)).toContain("reliability medium (weak signal)");
     expect(lineOf(withRun([70, 100, 130], 130), null)).not.toContain("reliability");

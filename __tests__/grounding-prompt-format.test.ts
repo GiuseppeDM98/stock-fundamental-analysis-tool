@@ -1,10 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { formatGroundingForPrompt, buildGroundingPromptContext, type GroundingPromptContext } from "@/lib/grounding/prompt-format";
+import { formatGroundingForPrompt, formatLensGatesForPrompt, buildGroundingPromptContext, type GroundingPromptContext } from "@/lib/grounding/prompt-format";
 import { computeMultipleStats, computeValuationGrid, computeMarketImplied, computeImpliedExpectations } from "@/lib/grounding/anchors";
 import { computeBasisReconciliation } from "@/lib/grounding/basis";
 import { checkReconciliation } from "@/lib/grounding/reconcile";
 import { makeFinancialsRow, makeMultiplesRow, makeExtract, makeMeta } from "./grounding-test-helpers";
 import type { GroundingBlock } from "@/types/grounding";
+import type { Gate, GateCode } from "@/lib/grounding/postcheck";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
 import { pasteSource } from "@/lib/grounding/merge";
 
@@ -320,5 +321,54 @@ describe("buildGroundingPromptContext — a stored dataset's warnings and proven
     expect(text).toContain('"ebitda": 14200');
     expect(text).not.toMatch(/sources|blockId|datasetMeta/);
     expect(text).toContain("FY2025 — income: paste");
+  });
+});
+
+describe("formatLensGatesForPrompt", () => {
+  const pass = (code: GateCode): Gate => ({ code, status: "pass", detail: "ok" });
+  const HEAD = "--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS (computed in code — NOT a judgment) ---";
+
+  it("lists the failed repairable gates alone, and counts the others of the list", () => {
+    const gates: Gate[] = [
+      { code: "horizon_consistent", status: "fail", detail: "bull 2027 · base 2026 · bear 2026" },
+      { code: "bear_breaks_price", status: "fail", detail: "bear 80.00 · price 60.00" },
+      { code: "multiple_vs_market", status: "fail", detail: "base 8.00x · market 8.00x" },
+      ...(["units_match", "scenario_order", "probabilities", "fixed_inputs", "kill_price"] as const).map(pass),
+      { code: "basis_same", status: "unavailable", detail: "no dataset" },
+      { code: "cross_check_basis", status: "unavailable", detail: "no dataset" },
+      { code: "cost_of_capital", status: "fail", detail: "Ke 8.40 (declared 8.90)" },
+      pass("method_distinct"),
+    ];
+    expect(formatLensGatesForPrompt(gates)).toBe(
+      [
+        HEAD,
+        "FAIL horizon_consistent — bull 2027 · base 2026 · bear 2026",
+        "FAIL cost_of_capital — Ke 8.40 (declared 8.90)",
+        "A repair redoes the sum: correct the piece the check names, then recompute every value built on it and let the value move. Never change a year, a label or a multiple so that the old value comes back.",
+        "horizon_consistent: bring the scenarios to one year. A scenario that changes year takes THAT year's own driver (the figure you expect for it, not the one you had for the other year) and the multiple you would apply to it, and its value is recomputed from the two.",
+        "5 checks passed, 2 could not be computed.",
+        "--- END GATES ---",
+      ].join("\n")
+    );
+  });
+
+  it("lets a beta the lens argued for stand, and says so only when its inputs failed", () => {
+    const text = formatLensGatesForPrompt([{ code: "fixed_inputs", status: "fail", detail: "beta 1.20 vs 0.90" }]);
+    expect(text).toContain("FAIL fixed_inputs — beta 1.20 vs 0.90\nA repair redoes the sum: ");
+    expect(text).not.toContain("horizon_consistent:");
+    expect(text).toContain("comes back.\nfixed_inputs: a beta between 0.3 and 2.5 that your Phase-1 rationale argued for may stay as it is; repair it if you gave no reason or it is outside that range, and never by moving the difference into extraPremium. The premium, and a risk-free rate FIXED INPUTS gives, are never yours to choose.");
+    expect(formatLensGatesForPrompt([{ code: "kill_price", status: "fail", detail: "x" }])).not.toContain("fixed_inputs:");
+  });
+
+  it("asks for no recomputed value when the check is of a name, a weight or the kill price", () => {
+    const fail = (code: Gate["code"]): Gate => ({ code, status: "fail", detail: "x" });
+    expect(formatLensGatesForPrompt([fail("units_match"), fail("probabilities"), fail("kill_price")])).not.toContain("A repair redoes the sum");
+    expect(formatLensGatesForPrompt([fail("units_match"), fail("cost_of_capital")])).toContain("A repair redoes the sum");
+  });
+
+  it("says no check failed when only a gate of the market did", () => {
+    expect(formatLensGatesForPrompt([pass("scenario_order"), { code: "bear_breaks_price", status: "fail", detail: "x" }])).toBe(
+      `${HEAD}\nNo check failed on your Phase-1 numbers.\n1 checks passed, 0 could not be computed.\n--- END GATES ---`
+    );
   });
 });

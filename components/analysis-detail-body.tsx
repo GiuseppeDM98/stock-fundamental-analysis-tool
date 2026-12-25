@@ -9,7 +9,7 @@
 //
 // A row without a complete valuation block (legacy, or a JSON that failed to parse) gets
 // the plain Markdown fallback: no quote fetch, no margin card, no checks card, no analyst panel.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "@/context/language-context";
 import ReportShell, { type VerdictLabels } from "@/components/report/report-shell";
 import ReportBody from "@/components/report/report-body";
@@ -20,7 +20,10 @@ import { WebUpdateCard } from "@/components/report/web-update-card";
 import { DividendOutlook } from "@/components/report/dividend-outlook";
 import AnalystPanel from "@/components/analyst-panel";
 import OpenPositionBanner from "@/components/open-position-banner";
+import { formatLensRange, lensSide } from "@/lib/format-estimate";
+import { lensSideWords } from "@/lib/i18n/lens-side";
 import { sameCurrency } from "@/lib/grounding/currency";
+import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { readValuation } from "@/lib/report/valuation-read";
 import type { DeepValueResult } from "@/components/report/types";
 import type { GroundedFinancials } from "@/types/grounding";
@@ -113,7 +116,7 @@ export default function AnalysisDetailBody(props: Props) {
 }
 
 function ValuationBody({
-  analysis,
+  analysis: loadedAnalysis,
   analysisId,
   ticker,
   companyName,
@@ -131,8 +134,10 @@ function ValuationBody({
   initialResult,
   initialFinal,
 }: Props & { result: DeepValueResult }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const [price, setPrice] = useState<PagePrice>({ status: "loading" });
+  // The row the page loaded, then the one the panel re-reads when a lens ends.
+  const [analysis, setAnalysis] = useState(loadedAnalysis);
 
   useEffect(() => {
     let active = true;
@@ -145,18 +150,24 @@ function ValuationBody({
   }, [ticker, priceAtAnalysis, priceCurrency]);
 
   const ready = price.status === "ready" ? price : null;
+  const updateFacts = useMemo(() => parseUpdateFacts(updateNotesMd), [updateNotesMd]);
 
   // The verdict of THIS analysis (not of the ticker's newest one) against the page's one
   // price; on the price saved with the analysis it still shows, and says which price it is.
-  // The row is the one the page loaded: a lens finishing here does not move it until a reload.
+  // A lens finishing here never moves the verdict: its value enters the lenses' range and the
+  // reliability, on the row the panel re-reads.
   // Without a price the read still carries the margin, the valuations' range and a reliability
   // (one signal fewer), and no verdict.
   const read = readValuation(analysis, ready ? { price: ready.value, currency: ready.currency } : null);
+  // Only to keep the verdict's place in the header while the quote loads: never shown.
+  const placeholderRead =
+    price.status === "loading" && priceAtAnalysis != null ? readValuation(analysis, { price: priceAtAnalysis, currency: priceCurrency ?? "" }) : null;
   const verdictLabels: VerdictLabels = {
     verdict: { buy: t("verdictBuy"), watch: t("verdictWatch"), over: t("verdictOver") },
-    below: read?.source === "consensus" ? t("belowBuyTargetConsensusPhrase") : t("belowBuyTargetPhrase"),
-    above: read?.source === "consensus" ? t("aboveBuyTargetConsensusPhrase") : t("aboveBuyTargetPhrase"),
+    below: t("belowBuyTargetPhrase"),
+    above: t("aboveBuyTargetPhrase"),
     priceNote: ready?.source === "analysis" ? t("recapPriceAtAnalysis") : null,
+    lensRange: read?.lensRange ? formatLensRange(read.lensRange, { range: t("lensRangeLabel"), single: t("lensRangeSingle") }, locale, lensSide(read.lensRange, read.intrinsic.base, lensSideWords(t), locale)) : null,
   };
 
   return (
@@ -181,6 +192,7 @@ function ValuationBody({
         mosPercent={mosPercent}
         read={read}
         verdictLabels={verdictLabels}
+        placeholderRead={placeholderRead}
         labels={{
           recapTableTitle: t("recapTableTitle"),
           recapCurrentPrice: ready?.source === "analysis" ? t("recapPriceAtAnalysis") : t("recapCurrentPrice"),
@@ -251,6 +263,10 @@ function ValuationBody({
         initialResult={initialResult}
         initialFinal={initialFinal}
         groundingExtract={groundingExtract}
+        updateFacts={updateFacts}
+        // The column holds an ISO code alone; the result knows an analysis in pence.
+        analysisCurrency={analysis.currency ?? result.currency}
+        onRow={setAnalysis}
         // A lens runs blind-first on the extract this page read, the one the verify route
         // re-reads: with none (no dataset, or one that no longer validates) Run is disabled
         // instead of failing with the route's 400. Until 2026-11-09 it read the columns,

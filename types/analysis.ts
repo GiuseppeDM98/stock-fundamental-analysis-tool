@@ -3,9 +3,9 @@ import type { AnalysisRunStatus, DeepValuePhase } from "@/types/ai-run";
 /**
  * The lenses of the analyst panel. After a Deep Value analysis is saved the user can
  * run up to three independent second-opinion passes, each reading the report through a
- * distinct angle and committing to its own valuation. The base analysis + every analyst
- * run are averaged into a consensus. Canonical definition — imported by the prompts,
- * the consensus math and the API routes so the set stays in one place.
+ * distinct angle and committing to its own valuation, shown beside the analysis's and never
+ * averaged into it. Canonical definition — imported by the prompts, the readers of the lens
+ * columns and the API routes so the set stays in one place.
  *
  * "skeptic" keeps the legacy `review*` column prefix (it shipped as the sole reviewer);
  * "optimist"/"quality" use their own prefixes. See ANALYST_COLUMNS in lib/report/consensus.ts.
@@ -31,7 +31,7 @@ export type SavedAnalysis = {
   valuationMethod?: string | null;
   // Skeptic analyst (red-team) — kept under the legacy `review*` names. Null until run.
   // The critique Markdown, plus its own independent valuation (same MoS-adjusted unit as
-  // fairValue*), used to compute the consensus.
+  // fairValue*; null when the lens answered in another currency).
   reviewMd?: string | null;
   reviewFairValueBull?: number | null;
   reviewFairValueBase?: number | null;

@@ -4,7 +4,7 @@
 // getVerdict and getSignalStrength are called in the app from here only.
 import type { SavedAnalysis } from "@/types/analysis";
 import { sameCurrency } from "@/lib/grounding/currency";
-import { consensusTriple, presentAnalysts } from "@/lib/report/consensus";
+import { lensBases, lensRange, type LensRange } from "@/lib/report/consensus";
 import { isDone } from "@/lib/report/run-status";
 import type { MarginOfSafety } from "@/lib/report/margin-of-safety";
 import { readSavedResult } from "@/lib/report/parse-deep-value-json";
@@ -28,9 +28,8 @@ export type QuoteInput = { price: number | null | undefined; currency: string | 
 
 export type ValuationRead = {
   analysis: SavedAnalysis;
-  /** Before the margin of safety. Bear and bull are the analysis's own; base is the base
-   *  the verdict is measured on: the consensus once a lens ran. It is NOT the report's own
-   *  base: a surface that shows the report's triple reads the columns. */
+  /** Before the margin of safety: the analysis's own triple. The verdict is measured on its
+   *  base; no lens moves it. */
   intrinsic: Triple;
   /** After the margin of safety: the price to buy at, per scenario. */
   buyTarget: Triple;
@@ -40,10 +39,11 @@ export type ValuationRead = {
   mosSource: "user" | "analysis";
   /** The computed margin with the points it is made of; null when the user chose it. */
   marginOfSafety: MarginOfSafety | null;
-  /** Where the base comes from: the consensus once a lens ran. */
-  source: "analysis" | "consensus";
-  /** The lenses' intrinsic bases, lowest and highest; null when no lens ran. */
-  lensRange: { low: number; high: number; count: number } | null;
+  /** Where the base comes from: always the analysis's own valuation. */
+  source: "analysis";
+  /** The lenses' intrinsic bases, lowest and highest: second opinions to show beside the
+   *  number. Null when no lens ran. */
+  lensRange: LensRange | null;
   /** The run's own valuations, lowest and highest INTRINSIC base: shown only beside the
    *  analysis's intrinsic base. Null with fewer than two, and on a row saved before 2026-12-25. */
   samplesRange: { low: number; high: number; count: number } | null;
@@ -77,10 +77,9 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
   if (!isDone(a) || !hasTriple(a)) return null;
 
   const ownMos = (a.mosPercent ?? 0) / 100;
-  const consensus = consensusTriple(a); // buy targets; null when no lens ran
-  // The stored value (or the consensus mean) IS the buy target: never rebuilt through the
-  // gross-up, so a list that showed 82.50 yesterday shows 82.50 today.
-  const storedBuyBase = consensus ? consensus.base : a.fairValueBase!;
+  // The stored value IS the buy target: never rebuilt through the gross-up, so a list that
+  // showed 82.50 yesterday shows 82.50 today.
+  const storedBuyBase = a.fairValueBase!;
   const intrinsic: Triple = {
     bear: grossUpToIntrinsic(a.fairValueBear!, ownMos),
     base: grossUpToIntrinsic(storedBuyBase, ownMos),
@@ -95,11 +94,6 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
   const samplesRange =
     sampleBases.length >= 2 ? { low: Math.min(...sampleBases), high: Math.max(...sampleBases), count: sampleBases.length } : null;
 
-  const lensBases = presentAnalysts(a).map(({ triple }) => grossUpToIntrinsic(triple.base, ownMos));
-  const lensRange = lensBases.length
-    ? { low: Math.min(...lensBases), high: Math.max(...lensBases), count: lensBases.length }
-    : null;
-
   // A GBp quote against GBP values is off by a factor of 100: only a quote in the
   // analysis's own currency is weighed, never converted.
   // getQuote refuses a quote with no price; a 0 from anywhere else is read the same: a price
@@ -113,11 +107,10 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
   const reliability = run
     ? computeReliability({
         samples: run.samples,
-        // The analysis's own base, the one the margin's factor measured the cross-check
-        // from: the consensus would move the distance when a lens ran.
-        baseIntrinsic: result?.base?.intrinsic ?? grossUpToIntrinsic(a.fairValueBase!, ownMos),
+        // The base the margin's factor measured the cross-check from.
+        baseIntrinsic: result?.base?.intrinsic ?? intrinsic.base,
         crossCheckIntrinsic: result?.crossCheck?.intrinsicPerShare ?? null,
-        lensBases,
+        lensBases: lensBases(a),
         failedGates: run.failedGates,
         signal,
       })
@@ -130,8 +123,8 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
     mosPercent: a.mosPercent ?? 0,
     mosSource: marginOfSafety ? "analysis" : "user",
     marginOfSafety,
-    source: consensus ? "consensus" : "analysis",
-    lensRange,
+    source: "analysis",
+    lensRange: lensRange(a),
     samplesRange,
     price: given,
     currencyMismatch: given != null && comparable == null,

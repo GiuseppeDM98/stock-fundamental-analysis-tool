@@ -119,8 +119,7 @@ describe("checkFixedInputs", () => {
   it("passes the facts' own inputs and shows the distance of net debt and shares without judging it", () => {
     const gate = checkFixedInputs(EQUITY, FACTS, { netDebt: 4000, shares: 100 }, NEW);
     expect(gate.status).toBe("pass");
-    expect(gate.detail).toContain("net debt 900.0% from the latest published");
-    expect(gate.detail).toContain("shares 0.0% from the latest published");
+    expect(gate.detail).toContain("not judged, distance from the latest published: net debt 900.0%, shares 0.0%");
   });
 
   it("fails another premium, another risk-free rate, and a beta more than 0.10 away", () => {
@@ -131,6 +130,24 @@ describe("checkFixedInputs", () => {
     // Exactly 0.10 away is not above 0.10, whatever floating point says (1.1 − 1.0 > 0.1).
     const atOne = { ...FACTS, beta: { ...FACTS.beta!, value: 1 } };
     expect(checkFixedInputs({ ...EQUITY, beta: 1.1 }, atOne, bridge, NEW).status).toBe("pass");
+  });
+
+  it("never matches a beta outside 0.3–2.5, and does not hold the valuation to one found there", () => {
+    const found = (value: number) => ({ ...FACTS, beta: { ...FACTS.beta!, value } });
+    // Its own, on a found beta no rate can stand on: not compared, and the premium still judged.
+    expect(checkFixedInputs({ ...EQUITY, beta: 0.8 }, found(0.149), bridge, NEW)).toMatchObject({
+      status: "unavailable",
+      detail: expect.stringContaining("beta 0.80 its own: the 0.149 found is outside the plausible range 0.3–2.5"),
+    });
+    expect(checkFixedInputs({ ...EQUITY, beta: 0.8, equityRiskPremium: 4.5 }, found(0.149), bridge, NEW).status).toBe("fail");
+    // The found one written back, one near a plausible one, or one where none was found.
+    expect(checkFixedInputs({ ...EQUITY, beta: 0.149 }, found(0.149), bridge, NEW)).toMatchObject({ status: "fail", detail: expect.stringContaining("beta 0.149 outside the plausible range") });
+    expect(checkFixedInputs({ ...EQUITY, beta: 0.28 }, found(0.35), bridge, NEW).status).toBe("fail");
+    expect(checkFixedInputs({ ...EQUITY, beta: 3 }, { ...FACTS, beta: null }, bridge, NEW).status).toBe("fail");
+    // The ends of the range are inside it.
+    expect(checkFixedInputs({ ...EQUITY, beta: 0.3 }, found(0.3), bridge, NEW).status).toBe("pass");
+    expect(checkFixedInputs({ ...EQUITY, beta: 2.5 }, found(2.5), bridge, NEW).status).toBe("pass");
+    expect(checkFixedInputs({ ...EQUITY, beta: null }, found(0.149), bridge, NEW).status).toBe("fail");
   });
 
   it("never passes on the premium alone: an input with no fact is unavailable, a fact with no input a fail", () => {

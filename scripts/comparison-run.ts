@@ -5,6 +5,7 @@
  *   npx tsx scripts/comparison-run.ts import <export.json>                    → the dataset's id
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> [--lenses]     → the analysis's id
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> --resume <analysisId> [--lenses]
+ *   npx tsx scripts/comparison-run.ts lenses <analysisId>                     → the analysis's id
  *   npx tsx scripts/comparison-run.ts export <analysisId> <out.json> [--price <n>]
  *   npx tsx scripts/comparison-run.ts margin <folder>                         → JSON on stdout
  *   npx tsx scripts/comparison-run.ts reliability <export.json>...            → JSON on stdout
@@ -13,11 +14,12 @@
  * with no request, no server and no database; `reliability` reads the exports it is given the
  * same way: the verdict of each at the price saved with it, and how far to trust it. The rest
  * only ever touches the isolated `file:` database (e2e/support/env.ts) and the server started
- * by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` calls
- * PAID models: it starts only with the owner's yes. The export goes outside the repository;
+ * by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` and `lenses`
+ * call PAID models: they start only with the owner's yes. `lenses` runs the three lenses of a
+ * finished analysis again from their first phase, over the ones it has: export it before. The export goes outside the repository;
  * this file holds no figure and no ticker.
  *
- * `run` leaves the durations of its requests in `.e2e/comparison-<analysisId>.json`, which
+ * `run` and `lenses` leave the durations of their requests in `.e2e/comparison-<analysisId>.json`, which
  * `export` reads back. The tokens and searches of each request are in the server's log
  * (`[tool-loop] round N usage`, `sample M round N` inside the valuation), one request at a time
  * because this driver never sends two.
@@ -31,11 +33,11 @@ import { E2E_BASE_URL, E2E_DB_URL, E2E_DIR, assertIsolatedDatabaseUrl } from "..
 import { E2E_PASSWORD, USER_A } from "../e2e/support/fixtures";
 import { parseStoredDataset } from "../lib/datasets/parse";
 import { buildDividendProjection } from "../lib/dividends/projection";
-import { checkReportStructure, checkValuationBridges } from "../lib/grounding/postcheck";
-import { consensusIntrinsicBase, consensusTriple } from "../lib/report/consensus";
+import { checkReportStructure, checkValuationBridges, withDeclaredKillPrice } from "../lib/grounding/postcheck";
+import { ANALYST_COLUMNS } from "../lib/report/consensus";
 import { lensNextPhase } from "../lib/report/lens-progress";
 import { computeMarginOfSafety, type MarginOfSafety } from "../lib/report/margin-of-safety";
-import { hasFullTriple, readSavedResult, stripJsonBlock } from "../lib/report/parse-deep-value-json";
+import { hasFullTriple, parseBlindJson, readSavedResult, stripJsonBlock, type ParsedAnalystResult } from "../lib/report/parse-deep-value-json";
 import { UNIT_SCALE } from "../lib/report/units";
 import { parseUpdateFacts } from "../lib/report/update-facts";
 import { withoutFloatNoise } from "../lib/report/valuation";
@@ -43,6 +45,7 @@ import { readValuation, type Reliability } from "../lib/report/valuation-read";
 import { samplesSpread, type ValuationSample } from "../lib/report/valuation-samples";
 import { getVerdict, type Verdict } from "../lib/report/verdict";
 import type { AnalystResult } from "../components/report/types";
+import type { GroundedFinancials } from "../types/grounding";
 import { parseSseEvent } from "../lib/sse-reader";
 import { DEEP_VALUE_PHASES, LENS_PHASES, isDeepValuePhase, nextDeepValuePhase, type AiRunEvent, type DeepValuePhase } from "../types/ai-run";
 import { ANALYST_ANGLES, type SavedAnalysis } from "../types/analysis";
@@ -165,17 +168,57 @@ async function readRow(analysisId: string): Promise<SavedAnalysis> {
   }
 }
 
+const readRecords = (analysisId: string): RequestRecord[] =>
+  fs.existsSync(telemetryPath(analysisId)) ? (JSON.parse(fs.readFileSync(telemetryPath(analysisId), "utf8")) as RequestRecord[]) : [];
+
+const logRecord = (record: RequestRecord) =>
+  console.log(`${record.what}: ${record.terminal} in ${Math.round(record.wallMs / 1000)} s${record.error ? ` — ${record.error}` : ""}`);
+
+/** Empties the three lenses of an analysis, so that whatever a stopped rerun leaves on the row
+ *  is of this round: a resume skips a complete lens, and one of the round before would be
+ *  exported as if it had been run again. */
+export async function clearLenses(analysisId: string, url: string = E2E_DB_URL): Promise<void> {
+  const db = openDatabase(url, "comparison-run lenses");
+  try {
+    const columns = ANALYST_ANGLES.flatMap((angle) => Object.values(ANALYST_COLUMNS[angle]));
+    await db.analysis.update({ where: { id: analysisId }, data: Object.fromEntries(columns.map((column) => [column, null])) });
+  } finally {
+    await db.$disconnect();
+  }
+}
+
+/** The three lenses of a finished analysis, run again from their first phase; stops at the
+ *  first request that is not done (`run … --resume <id> --lenses` finishes what is left).
+ *  The telemetry starts over: it is that of the lenses on the row. @returns the analysis's id. */
+export async function rerunLenses(analysisId: string): Promise<string> {
+  const { ticker, runStatus } = await readRow(analysisId);
+  if (runStatus !== "done") throw new Error(`analysis ${analysisId} is not finished`);
+  const cookie = await signIn();
+  await clearLenses(analysisId);
+  const records: RequestRecord[] = [];
+  for (const angle of ANALYST_ANGLES) {
+    for (const phase of LENS_PHASES) {
+      const { record } = await runPhase(cookie, "/api/ai/deep-value/verify", `${angle} ${phase}`, { ticker, analysisId, angle, language: "Italiano", phase });
+      records.push(record);
+      fs.writeFileSync(telemetryPath(analysisId), JSON.stringify(records, null, 2));
+      logRecord(record);
+      if (record.terminal !== "done") throw new Error(`stopped at ${record.what}; resume with run ${ticker} <datasetId> --resume ${analysisId} --lenses`);
+    }
+  }
+  return analysisId;
+}
+
 /** The whole chain of a run, one request at a time; stops at the first phase that is not done,
  *  naming the command that resumes it. @returns the analysis's id. */
 export async function runComparison(ticker: string, datasetId: string, { lenses = false, resume }: { lenses?: boolean; resume?: string } = {}): Promise<string> {
   assertIsolatedDatabaseUrl(E2E_DB_URL, "comparison-run run");
   const cookie = await signIn();
   let analysisId = resume ?? null;
-  const records: RequestRecord[] = resume && fs.existsSync(telemetryPath(resume)) ? (JSON.parse(fs.readFileSync(telemetryPath(resume), "utf8")) as RequestRecord[]) : [];
+  const records: RequestRecord[] = resume ? readRecords(resume) : [];
   const note = ({ record }: PhaseEnd) => {
     records.push(record);
     if (analysisId) fs.writeFileSync(telemetryPath(analysisId), JSON.stringify(records, null, 2));
-    console.log(`${record.what}: ${record.terminal} in ${Math.round(record.wallMs / 1000)} s${record.error ? ` — ${record.error}` : ""}`);
+    logRecord(record);
     if (record.terminal !== "done") throw new Error(`stopped at ${record.what}${analysisId ? `; resume with --resume ${analysisId}${lenses ? " --lenses" : ""}` : ""}`);
   };
 
@@ -205,6 +248,25 @@ export async function runComparison(ticker: string, datasetId: string, { lenses 
     }
   }
   return analysisId!;
+}
+
+/** What each lens said, blind and final, with the gates on its own numbers at the price of
+ *  its first phase: a check that was red on the commitment is repaired when it is green on the
+ *  final JSON, whatever the lens says. */
+function lensesOf(analysis: SavedAnalysis, extract: GroundedFinancials | null) {
+  const facts = parseUpdateFacts(analysis.updateNotesMd);
+  return Object.fromEntries(
+    ANALYST_ANGLES.map((angle) => {
+      const columns = ANALYST_COLUMNS[angle];
+      const blindJson = analysis[columns.blind] as string | null | undefined;
+      const blind = parseBlindJson(blindJson ?? "");
+      const final = readSavedResult(analysis[columns.result] as string | null | undefined);
+      const quote = blind?.phase1Quote ?? (analysis.priceAtAnalysis != null ? { price: analysis.priceAtAnalysis, currency: analysis.priceCurrency ?? "" } : null);
+      const gatesOf = (result: ParsedAnalystResult | null) =>
+        quote && hasFullTriple(result) ? checkValuationBridges(withDeclaredKillPrice(result, angle), analysis.mosPercent, quote.price, quote.currency, extract, facts, { isLens: true })?.gates ?? [] : [];
+      return [angle, { blind, final, blindGates: gatesOf(blind), finalGates: gatesOf(final) }];
+    })
+  );
 }
 
 /** Writes an analysis with its dataset, the durations of its requests and what the app reads
@@ -246,13 +308,13 @@ export async function exportAnalysis(analysisId: string, outFile: string, url: s
       basis: postCheck?.basis ?? null,
       updateFacts: parseUpdateFacts(analysis.updateNotesMd),
       dividends: hasFullTriple(result) && extract ? buildDividendProjection(result, extract.financials, price) : null,
-      consensusBuyTarget: consensusTriple(saved),
-      consensusIntrinsicBase: consensusIntrinsicBase(saved),
+      lensRange: read?.lensRange ?? null,
+      lenses: lensesOf(saved, extract),
       datasetWarnings: stored?.warnings ?? [],
       datasetResearch: stored?.research ?? null,
       datasetParsed: stored != null,
     };
-    const requests = fs.existsSync(telemetryPath(analysisId)) ? (JSON.parse(fs.readFileSync(telemetryPath(analysisId), "utf8")) as RequestRecord[]) : [];
+    const requests = readRecords(analysisId);
     const file = {
       exportedAt: new Date().toISOString(),
       note: `Comparison run on dataset ${analysis.datasetId}, isolated database, fixture user A, MoS ${analysis.mosPercent}, ${analysis.reportLanguage}. Run status: ${analysis.runStatus}.`,
@@ -327,7 +389,7 @@ export function reliabilityOfExports(files: string[]): ReliabilityOfRun[] {
   });
 }
 
-const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | export <analysisId> <out.json> [--price <n>] | margin <folder> | reliability <export.json>...";
+const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | lenses <analysisId> | export <analysisId> <out.json> [--price <n>] | margin <folder> | reliability <export.json>...";
 
 async function main(argv: string[]): Promise<void> {
   const lenses = argv.includes("--lenses");
@@ -343,6 +405,7 @@ async function main(argv: string[]): Promise<void> {
   if (command === "reliability" && first) return console.log(JSON.stringify(reliabilityOfExports(operands), null, 2));
   if (command === "import" && first) return console.log(await importDataset(first));
   if (command === "run" && first && second && (resumeAt === -1 || resume)) return console.log(await runComparison(first, second, { lenses, resume }));
+  if (command === "lenses" && first) return console.log(await rerunLenses(first));
   if (command === "export" && first && second) {
     await exportAnalysis(first, second, E2E_DB_URL, atPrice);
     return console.log(`written ${second}`);

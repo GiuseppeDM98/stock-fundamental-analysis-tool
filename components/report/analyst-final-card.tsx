@@ -30,6 +30,7 @@ export default function AnalystFinalCard({ final, gates, revisions, priceSource 
       {killPrice != null && (
         <p className="mt-2 text-[11px] text-slate-400">
           {t("analystBlindKillPrice")}: <span className="tabular-nums text-slate-300">{killPrice}</span>
+          <span className="block text-muted">{t("analystBlindKillPriceHint")}</span>
         </p>
       )}
 

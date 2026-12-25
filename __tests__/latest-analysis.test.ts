@@ -79,8 +79,8 @@ describe("latestAnalysisWithValues", () => {
 });
 
 describe("verdictBasis", () => {
-  it("should use the consensus when an analyst lens ran", () => {
-    // Base 80 + skeptic 60 → consensus base 70; MoS 30% → intrinsic 100.
+  it("ignores the lenses: the analysis's own base, whatever they say", () => {
+    // 80 at a 30% margin is worth 114.29; a mean with the skeptic's 60 would buy at 70.
     const a = makeAnalysis({
       ...VALUED,
       mosPercent: 30,
@@ -89,9 +89,9 @@ describe("verdictBasis", () => {
       reviewFairValueBull: 80,
     });
     const basis = verdictBasis(a)!;
-    expect(basis.source).toBe("consensus");
-    expect(basis.buyTargetBase).toBe(70);
-    expect(basis.intrinsicBase).toBeCloseTo(100, 10);
+    expect(basis.source).toBe("analysis");
+    expect(basis.buyTargetBase).toBe(80);
+    expect(basis.intrinsicBase).toBeCloseTo(114.285714286, 8);
   });
 
   it("should fall back to the analysis's own base without lenses", () => {
@@ -107,8 +107,7 @@ describe("verdictBasis", () => {
 });
 
 describe("watchlistBuyTarget", () => {
-  it("should be the verdict basis's own buy target, the consensus once a lens ran", () => {
-    // Consensus base (80 + 60) / 2 = 70, already after the analysis's 30%.
+  it("should be the verdict basis's own buy target, with a lens as without", () => {
     const a = makeAnalysis({
       ...VALUED,
       mosPercent: 30,
@@ -116,7 +115,7 @@ describe("watchlistBuyTarget", () => {
       reviewFairValueBase: 60,
       reviewFairValueBull: 80,
     });
-    expect(watchlistBuyTarget(a)).toBe(70);
+    expect(watchlistBuyTarget(a)).toBe(80);
     expect(watchlistBuyTarget(a)).toBe(verdictBasis(a)!.buyTargetBase);
   });
 
@@ -161,18 +160,20 @@ describe("getExitSignal", () => {
 });
 
 describe("digestPriceRead", () => {
-  it("reads under or over the analysis's buy target on a comparable quote", () => {
+  it("reads the verdict of every page on a comparable quote", () => {
     const a = makeAnalysis({ ...VALUED, fairValueBase: 60, fairValueBear: 40, mosPercent: 25, currency: "EUR" });
     const under = digestPriceRead(50, "EUR", a);
-    expect(under).toMatchObject({ status: "under", currencyMismatch: false });
+    expect(under).toMatchObject({ verdict: "buy", currencyMismatch: false });
     // (50 − 60) / 60: negative under the buy target.
     expect(under.upside).toBeCloseTo(-0.1667, 4);
-    expect(digestPriceRead(75, "EUR", a)).toMatchObject({ status: "over", currencyMismatch: false });
-    expect(digestPriceRead(60, "EUR", a)).toMatchObject({ upside: 0, status: "under" });
+    expect(digestPriceRead(75, "EUR", a)).toMatchObject({ verdict: "watch", currencyMismatch: false });
+    // Worth 80: above it the email says what the app says, not only «above the buy target».
+    expect(digestPriceRead(85, "EUR", a)).toMatchObject({ verdict: "over" });
+    expect(digestPriceRead(60, "EUR", a)).toMatchObject({ upside: 0, verdict: "buy" });
   });
 
   it("measures the distance on the buy target, positive above it", () => {
-    // Report base 75 with lenses at 60 / 90 / 105, margin 25: consensus buy target 82.50.
+    // Report base 75 with lenses at 60 / 90 / 105, margin 25: the buy target stays 75.
     const a = makeAnalysis({
       currency: "EUR",
       mosPercent: 25,
@@ -190,15 +191,15 @@ describe("digestPriceRead", () => {
       qualityFairValueBull: 131.25,
     });
     const read = digestPriceRead(95, "EUR", a);
-    expect(read.status).toBe("over");
-    // (95 − 82.50) / 82.50; on the price it would be 0.1316.
-    expect(read.upside).toBeCloseTo(0.1515, 4);
+    expect(read.verdict).toBe("watch");
+    // (95 − 75) / 75, whatever the three lenses say; on the price it would be 0.2105.
+    expect(read.upside).toBeCloseTo(0.2667, 4);
   });
 
-  it("reads unknown on a quote in another currency, and flags it", () => {
+  it("has no verdict on a quote in another currency, and flags it", () => {
     expect(digestPriceRead(5000, "GBp", makeAnalysis({ ...VALUED, currency: "GBP" }))).toEqual({
       upside: null,
-      status: "unknown",
+      verdict: null,
       currencyMismatch: true,
       reliability: null,
     });
@@ -212,7 +213,7 @@ describe("a row with a base and no bear", () => {
   it("has no verdict basis, no watchlist buy target and an unknown digest read", () => {
     expect(verdictBasis(lone)).toBeNull();
     expect(watchlistBuyTarget(lone)).toBeNull();
-    expect(digestPriceRead(50, "EUR", lone)).toEqual({ upside: null, status: "unknown", currencyMismatch: false, reliability: null });
+    expect(digestPriceRead(50, "EUR", lone)).toEqual({ upside: null, verdict: null, currencyMismatch: false, reliability: null });
     expect(getExitSignal(500, "EUR", [lone])).toEqual({ triggered: false, fairValueBase: null, currencyMismatch: false });
   });
 });

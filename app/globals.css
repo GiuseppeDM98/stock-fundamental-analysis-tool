@@ -188,6 +188,13 @@
       min-height: 44px;
       min-width: 44px;
     }
+    /* A button centres its own label; a link given the same floor leaves it at the top. */
+    a.tap:not(.flex, .inline-flex) {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
   }
 
   /*

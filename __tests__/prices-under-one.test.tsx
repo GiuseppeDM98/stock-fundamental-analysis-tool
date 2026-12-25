@@ -91,8 +91,8 @@ describe("a stock under 1 in the prompts", () => {
   it.each<[string, () => string, string]>([
     ["valuation", () => buildValuationUserPrompt({ ...common, updateNotes: "", facts: null }), "Current price: 0.102 EUR"],
     ["report", () => buildReportUserPrompt({ ...common, language: "English", mosPercent: 20, updateNotes: "", resultJson: "{}", memo: "" }), "Current price: 0.102 EUR"],
-    ["lens, single pass", () => buildAnalystUserPrompt({ ...common, angle: "skeptic", language: "English", reportMd: report }), "0.102 EUR. Treat this as the true current price"],
-    ["lens, blind", () => buildAnalystBlindUserPrompt({ ...common, language: "English" }), "0.102 EUR. Treat this as the true current price"],
+    ["lens, single pass", () => buildAnalystUserPrompt({ facts: null, ...common, angle: "skeptic", language: "English", reportMd: report }), "0.102 EUR. Treat this as the true current price"],
+    ["lens, blind", () => buildAnalystBlindUserPrompt({ facts: null, ...common, language: "English" }), "0.102 EUR. Treat this as the true current price"],
     [
       "lens, reconciliation",
       () => buildAnalystReconcileUserPrompt({ ticker: "PENY", language: "English", currentDate: "December 25, 2026", reportMd: report, blind: { bull: 0.1304, base: 0.1125, bear: 0.0985 } }),

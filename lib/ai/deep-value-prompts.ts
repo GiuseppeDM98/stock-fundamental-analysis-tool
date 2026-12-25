@@ -184,7 +184,7 @@ function assumptionsCrossCheckJson(): string {
   }`;
 }
 
-// The cost of capital of the valuation (2026-12-24): its inputs are given, not chosen, and every
+// The cost of capital of the valuation (2026-12-24) and of every lens (2026-12-25): its inputs are given, not chosen, and every
 // piece is declared, so the code can redo the sum. Until then only the resulting WACC reached
 // the JSON, and five runs on one ticker hid different betas and premiums under one rate.
 const COST_OF_CAPITAL_BLOCK = `## Cost of capital — fixed inputs (MANDATORY)
@@ -213,10 +213,15 @@ The multiple in your BASE bridge may differ from anchorValue: "note" says by how
 - Per scenario: "flows", "discountRate" and "terminalGrowth" in percentage points, and "enterpriseValue" (for FCFE: the equity value).
 One convention, so the code can redo your sum: each flow is discounted at the end of its year — flow i (starting at 1) by (1 + r)^i — and the terminal value is flow_n × (1 + g) / (r − g), discounted by (1 + r)^n. Your scenario's "enterpriseValue" is that sum, and it is the "driverValue" of the scenario's bridge (with "multiple" omitted). base.discountRate equals assumptions.wacc. On FCFE too the driverValue is that sum (the equity value), never one year's flow, with "netDebt": 0 and "minorities": 0. The code also redoes the last step, (driverValue − netDebt − minorities) / shares = intrinsicPerShare: associates, preferred equity, pension and other bridge items have no field of their own, so on FCFF add their net amount to "minorities" (preferred equity and pensions raise it, associates lower it; nothing your "netDebt" already includes), on FCFE put their yearly amounts in the flows, and say so in your rationale.`;
 
-// The keys the code redoes the levers from: the valuation's JSON only. The lenses keep the
-// shared assumptionsCrossCheckJson alone.
+/** The cost of capital's key, with no comma after it: the valuation's JSON and every lens's. */
+function costOfCapitalJsonLine(): string {
+  return `  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": ${EQUITY_RISK_PREMIUM_PP}, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> }`;
+}
+
+// The keys the code redoes the levers from: the valuation's JSON only. A lens judges the
+// report's number, it does not redo it, so it declares its cost of capital alone.
 function declaredLeversJson(): string {
-  return `  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": ${EQUITY_RISK_PREMIUM_PP}, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
+  return `${costOfCapitalJsonLine()},
   "leverBasis": { "kind": "history" | "peers" | "formula" | "judgment", "anchorValue": <the statistic you started from — null for "formula" and "judgment">, "roe": <pp — "formula" only, else null>, "growth": <pp — "formula" only, else null>, "note": "<one sentence: the distance from the anchor and why>" } — OMIT this key when your method applies no multiple,
   "dcf": { "flowKind": "FCFF" | "FCFE", "perimeter": "<one phrase>", "firstYear": <fiscal year of the first flow>, "bull": { "flows": [<5 to 10 numbers>], "discountRate": <pp>, "terminalGrowth": <pp>, "enterpriseValue": <number> }, "base": { ... }, "bear": { ... } } — OMIT this key when your primary method is not a DCF,`;
 }
@@ -616,8 +621,8 @@ export function buildReportContinuationPrompt({ language }: { language: string }
 // After a Deep Value report is SAVED, the user can run a panel of up to three
 // independent Opus passes, each reading the same finished report through a distinct
 // LENS and committing to its OWN bull/base/bear valuation (a JSON block after the
-// critique; the server writes its buy prices with the analysis's own margin). The app averages the base analysis with every
-// analyst run into a "consensus" and surfaces the disagreement spatially. None of
+// critique; the server writes its buy prices with the analysis's own margin). The app shows
+// the range of their values beside the analysis's own; none enters the verdict. None of
 // these passes rewrites the report — they stress-test it and give a second opinion
 // before the user acts on a money decision. The JSON is stripped before the critique
 // is rendered via <ReportBody>.
@@ -647,16 +652,16 @@ export const LENS_CRITIQUE_MAX_WORDS = 700;
 const ANGLE_CONFIG: Record<AnalystAngle, AngleConfig> = {
   skeptic: {
     persona:
-      "an adversarial senior investment analyst performing an independent second review of a colleague's valuation report. Your job is not to judge whether it holds up but to **break the thesis** — find the kill price below which it is dead — not to rewrite the report.",
+      "an adversarial senior investment analyst performing an independent second review of a colleague's valuation report. Your job is not to judge whether it holds up but to **break the thesis** — find the market price at which the base thesis is disproved — not to rewrite the report.",
     focus: [
       "**Internal consistency** — do the numbers add up? Does the fair value follow from the stated assumptions and method?",
       "**Assumption defensibility** — are growth, margin, discount-rate and terminal assumptions realistic vs. history and peers, or optimistic/pessimistic? Flag anything that materially swings the fair value.",
       "**Data accuracy** — do any figures conflict with what web search returns? Call out stale, wrong, or unverifiable numbers.",
       "**The single biggest risk to the thesis** — what would most likely make this valuation wrong?",
-      "**Kill price & verdict** — at what price, and under which conditions, is the thesis dead? State that kill price (or state plainly that no coherent adverse scenario breaks the current price), then by how much the base-case fair value must be revised and in which direction.",
+      "**Kill price & verdict** — at what market price is the base thesis disproved, and by which observable condition? State that kill price (or state plainly that no coherent adverse scenario breaks the current price), then by how much the base-case fair value must be revised and in which direction.",
     ],
     valuationFraming:
-      "Your job is not to judge whether the thesis holds — it is to BREAK it. Construct a kill price: the specific price below which the thesis is dead, and the conditions that get there. Either build a bear scenario that breaks the current market price, or state explicitly that you cannot — which is itself the finding that no coherent adverse scenario exists at this price (see the kill price field in the JSON block below). Commit to your OWN independent bull/base/bear fair value reflecting this red-team pass — do NOT simply copy the report's values; where you disagree, your numbers should reflect that disagreement.",
+      "Your job is not to judge whether the thesis holds — it is to BREAK it. Construct a kill price: the market price at which the BASE thesis is disproved, and the observable condition that would take the stock there (a figure in the next results, a covenant, a lost contract, a regulatory decision). It is not your bear-case value restated: your bear case is what the company is worth if things go wrong; the kill price is where you stop believing the base case. Either build a bear scenario that breaks the current market price, or state explicitly that you cannot — which is itself the finding that no coherent adverse scenario exists at this price (see the kill price field in the JSON block below). Commit to your OWN independent bull/base/bear fair value reflecting this red-team pass — do NOT simply copy the report's values; where you disagree, your numbers should reflect that disagreement.",
   },
   optimist: {
     persona:
@@ -701,7 +706,7 @@ These are the defects prior reviews have repeatedly missed. Check each explicitl
 3. **Same-basis comparables.** Any peer-multiple discount/premium must compare net debt and EBITDA on the SAME basis (pre- vs post-IFRS 16, same reported/adjusted EBITDA definition) for both the subject and the peers. Flag a "discount vs peers" that may be a perimeter/definition artifact.
 4. **Scenario figures vs the report's own sensitivity.** Check each scenario's operating figure against the sensitivity the report itself states (e.g. "$10/bbl of Brent ≈ €2–3bn of EBITDA"): a bear EBITDA that contradicts the bear's own commodity assumption is an internal contradiction — call it out.
 5. **Anchoring.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked?
-6. **Deterministic gates (when provided).** If the user message includes a "DETERMINISTIC GATES" section, it was computed in code from the report's own declared numbers, not your judgment. You must address every gate marked FAIL explicitly in your critique — you may not ignore it.
+6. **Deterministic gates (when provided).** Two sections may reach you, both computed in code, never a judgment. "DETERMINISTIC GATES ON THE BASE REPORT" is about the report's own declared numbers (and, for fixed_inputs, the web update's facts): address every gate marked FAIL explicitly in your critique. "DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS" arrives with the last message and is about YOUR numbers: it lists only arithmetic and consistency checks — never a comparison with the market price — and a FAIL there is a defect of yours to repair in the final JSON.
 `;
 
 // Item 7 of ANALYST_STRUCTURAL_CHECKS, in every lens: the basis ratio it refers to is in
@@ -758,7 +763,7 @@ export function buildAnalystSystemPrompt({
   // gate (lib/grounding/postcheck.ts).
   const killPriceLine =
     angle === "skeptic"
-      ? `,\n  "killPrice": <the price below which your thesis is dead — REQUIRED; null ONLY if your critique explicitly states you could not construct one>,\n  "killPriceNote": "<ONLY when killPrice is null: one sentence on why no kill price can be given — omit this key otherwise>"`
+      ? `,\n  "killPrice": <the market price at which the BASE thesis is disproved — not equal to your bear intrinsicValue; REQUIRED; null ONLY if your critique explicitly states you could not construct one>,\n  "killPriceNote": "<ONLY when killPrice is null: one sentence on why no kill price can be given — omit this key otherwise>"`
       : "";
 
   const valuationSection = `## Your own independent valuation (MANDATORY, THREE PHASES)
@@ -775,13 +780,14 @@ ${UNITS_JSON_LINE}
 ${scenarioJsonLine("bull")},
 ${scenarioJsonLine("base")},
 ${scenarioJsonLine("bear")},
-${assumptionsCrossCheckJson()}${killPriceLine}
+${assumptionsCrossCheckJson()},
+${costOfCapitalJsonLine()}${killPriceLine}
 }
 \`\`\`
 
 **PHASE 2 — a later message brings you the finished report.** Reconcile your Phase-1 commitment against it and write your critique: open with the exact line \`${CRITIQUE_START_MARKER}\`, keep it under ${LENS_CRITIQUE_MAX_WORDS} words, and say for EACH scenario whether your Phase-1 number stands or moves, and why. You may move a number ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own. Emit NO JSON in this phase.
 
-**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else — same shape as Phase 1, plus a mandatory "revisions" array (empty if you revised nothing): every revision must be one your Phase-2 critique argued. No tool is available in this phase.
+**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else — same shape as Phase 1, plus a mandatory "revisions" array (empty if you revised nothing). Repair in the final JSON every FAILED gate the last message lists on your own Phase-1 numbers. A scenario's intrinsicValue may change for one of two reasons only: your Phase-2 critique argued it from a fact you did not have in Phase 1, or repairing a failed gate moves it (write "gate: <code>" as that revision's reason). A repair that moves no scenario — a corrected kill price, a corrected cost of capital — needs no entry in "revisions". No tool is available in this phase.
 
 \`\`\`json
 {
@@ -792,8 +798,9 @@ ${UNITS_JSON_LINE}
 ${scenarioJsonLine("bull")},
 ${scenarioJsonLine("base")},
 ${scenarioJsonLine("bear")},
-${assumptionsCrossCheckJson()}${killPriceLine},
-  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
+${assumptionsCrossCheckJson()},
+${costOfCapitalJsonLine()}${killPriceLine},
+  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact your critique argued, or \\"gate: <code>\\" when repairing a failed gate moved the number — required for every entry>" }]
 }
 \`\`\`
 
@@ -815,6 +822,7 @@ ${focusList}
 ${ANALYST_STRUCTURAL_CHECKS}${ANALYST_BASIS_CHECK}
 ${DATASET_RULES_BLOCK}
 
+${COST_OF_CAPITAL_BLOCK}
 ${valuationSection}
 
 Rules:
@@ -843,6 +851,7 @@ export function buildAnalystUserPrompt({
   currentDate = "",
   currentPrice,
   currency = "",
+  facts,
   grounding,
   gatesText,
 }: {
@@ -853,6 +862,9 @@ export function buildAnalystUserPrompt({
   currentDate?: string;
   currentPrice?: number;
   currency?: string;
+  // The fixed inputs again: this review replaces the blind message, the only other one that
+  // carries them, and the final JSON answers to them.
+  facts: UpdateFacts | null;
   // Re-read through readAnalysisGrounding by the caller (verify/route.ts: the analysis's
   // dataset, or its legacy groundingJson), never passed in the request body (it would add 100-200KB per lens). `blocks` is deliberately empty
   // even when the saved analysis has raw paste blocks: the lens's job is to judge the
@@ -871,7 +883,7 @@ export function buildAnalystUserPrompt({
     currentPrice != null
       ? ` Authoritative current price (live market feed${currentDate ? `, as of ${currentDate}` : ""}): ${formatBarePrice(currentPrice)} ${currency}. Treat this as the true current price; do not override it with web-searched quotes.`
       : "";
-  const groundingSection = `\n\n${formatGroundingForPrompt(grounding)}`;
+  const groundingSection = `\n\n${formatUpdateFactsForPrompt(facts, EQUITY_RISK_PREMIUM_PP)}\n\n${formatGroundingForPrompt(grounding)}`;
   const gatesSection = gatesText ? `\n\n${gatesText}` : "";
   const spotCheckUserClause = "spot-check key figures against the dataset, using web search only for newer or qualitative facts";
   return `Independently review the following Deep Value report on ${ticker}.${dateClause}${priceClause} Scrutinize its numbers and assumptions through your lens, ${spotCheckUserClause}. Write your critique, opening with the line \`${CRITIQUE_START_MARKER}\`, in ${language}, under ${LENS_CRITIQUE_MAX_WORDS} words; emit no JSON: the final numbers are asked in the next message.
@@ -887,6 +899,10 @@ ${reportMd}
  * `reportMd` in this signature IS the point: the lens commits to its own bull/base/bear
  * from the extract/anchors alone, before it has seen the report's conclusion, so its
  * Phase-1 number cannot anchor to it.
+ * @param facts the fixed inputs of the cost of capital, the ones the valuation got: facts of
+ *   the market and the accounts, never a conclusion of the report. Until 2026-12-25 each lens
+ *   searched for its own, and two rates read as a disagreement on the thesis. The block is
+ *   always there, a missing fact «not found»: the system prompt names it.
  */
 export function buildAnalystBlindUserPrompt({
   ticker,
@@ -894,6 +910,7 @@ export function buildAnalystBlindUserPrompt({
   currentDate = "",
   currentPrice,
   currency = "",
+  facts,
   grounding,
 }: {
   ticker: string;
@@ -901,6 +918,7 @@ export function buildAnalystBlindUserPrompt({
   currentDate?: string;
   currentPrice?: number;
   currency?: string;
+  facts: UpdateFacts | null;
   grounding: GroundingPromptContext;
 }): string {
   const dateClause = currentDate ? ` Today's date: ${currentDate}.` : "";
@@ -909,6 +927,8 @@ export function buildAnalystBlindUserPrompt({
       ? ` Authoritative current price (live market feed${currentDate ? `, as of ${currentDate}` : ""}): ${formatBarePrice(currentPrice)} ${currency}. Treat this as the true current price; do not override it with web-searched quotes.`
       : "";
   return `Independently value ${ticker} — this is PHASE 1 of your review. You do NOT have the report yet; it arrives in a later message.${dateClause}${priceClause} Use the authoritative data below plus web search (per the rules above) to commit to your own bull/base/bear valuation in the JSON block, followed by your ≤200-word rationale, in ${language}.
+
+${formatUpdateFactsForPrompt(facts, EQUITY_RISK_PREMIUM_PP)}
 
 ${formatGroundingForPrompt(grounding)}`;
 }
@@ -953,7 +973,10 @@ ${reportMd}
 --- END REPORT ---`;
 }
 
-/** Phase 3 of a lens: the final numbers, after the critique the row already holds. */
-export function buildAnalystFinalUserPrompt({ language }: { language: string }): string {
-  return `PHASE 3 — emit the FINAL JSON now, and nothing else: same shape as Phase 1, plus the mandatory "revisions" array. Every scenario your critique did not argue to move keeps its Phase-1 number unchanged; every revision cites the fact your critique gave for it; with no Phase-1 commitment, "revisions" is empty. Free-text fields in ${language}. No tool is available in this step.`;
+/** Phase 3 of a lens: the final numbers, after the critique the row already holds.
+ *  @param ownGatesText the failed checks on the lens's own Phase-1 numbers
+ *    (formatLensGatesForPrompt). Absent without a commitment or without any price. */
+export function buildAnalystFinalUserPrompt({ language, ownGatesText }: { language: string; ownGatesText?: string }): string {
+  const gatesSection = ownGatesText ? `\n\n${ownGatesText}` : "";
+  return `PHASE 3 — emit the FINAL JSON now, and nothing else: same shape as Phase 1, plus the mandatory "revisions" array. Every scenario your critique did not argue to move keeps its Phase-1 number unchanged, unless repairing a failed gate below moves it; every revision cites the fact your critique gave for it, or "gate: <code>"; with no Phase-1 commitment, "revisions" is empty. Free-text fields in ${language}. No tool is available in this step.${gatesSection}`;
 }
