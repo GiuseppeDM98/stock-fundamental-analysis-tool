@@ -124,7 +124,7 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
     // The same buy target the watchlist page and /analyses show.
     const adjustedBase = watchlistBuyTarget(valued)!;
     // Only a quote in the analysis's own currency is weighed against the buy target.
-    const { upside, status, currencyMismatch } = digestPriceRead(currentPrice, currency, valued);
+    const { upside, status, currencyMismatch, reliability } = digestPriceRead(currentPrice, currency, valued);
 
     const lots = lotsByTicker.get(item.ticker) ?? [];
     const holding = aggregateOpenLots(lots);
@@ -151,6 +151,7 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
       adjustedBase,
       upside,
       status,
+      reliability: reliability?.level ?? null,
       analysisDate: analysis.createdAt.toISOString(),
       holdingShares: holding?.totalShares ?? null,
       holdingWeightedAvgCost: holding?.weightedAvgCost ?? null,

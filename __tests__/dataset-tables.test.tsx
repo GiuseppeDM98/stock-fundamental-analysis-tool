@@ -40,6 +40,15 @@ describe("DatasetTables", () => {
     expect(income.getByText("0.90")).toBeInTheDocument();
   });
 
+  it("writes earnings and dividends per share under 1 with up to four decimals, and a ratio with two", () => {
+    const extract = makeExtract({
+      financials: [makeFinancialsRow({ fiscalYear: 2025, eps: 0.0125, dividendsPerShare: 0.0035 })],
+      multiples: [makeMultiplesRow({ fiscalYear: 2025, pb: 0.4567 })],
+    });
+    render(createElement(DatasetTables, { extract }));
+    for (const figure of ["0.0125", "0.0035", "0.46"]) expect(screen.getByText(figure)).toBeInTheDocument();
+  });
+
   it("shows a statement with values but no recorded source with a dash chip, and hides the empty ones", () => {
     render(createElement(DatasetTables, { extract: EXTRACT }));
     const balance = within(screen.getByTestId("dataset-table-balance"));

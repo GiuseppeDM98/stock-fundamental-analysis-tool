@@ -2,7 +2,7 @@
 // the base value of one valuation moved by 10-29% from run to run, and the median of three by
 // 5-9%: the run now asks for five and keeps, whole, the one whose base is the median. Never
 // an average of figures: the saved JSON is one real valuation, whose own bridges add up.
-// Pure: read by the server's valuation phase and by the checks card.
+// Pure: read by the server's valuation phase and by every surface that says how far apart they are.
 import type { AnalystResult } from "@/components/report/types";
 import type { Triple } from "@/lib/report/valuation";
 import { AI_MODEL_CATALOG, type AiModelId } from "@/types/ai-settings";

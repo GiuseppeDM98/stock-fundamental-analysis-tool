@@ -200,6 +200,7 @@ describe("digestPriceRead", () => {
       upside: null,
       status: "unknown",
       currencyMismatch: true,
+      reliability: null,
     });
   });
 });
@@ -211,7 +212,7 @@ describe("a row with a base and no bear", () => {
   it("has no verdict basis, no watchlist buy target and an unknown digest read", () => {
     expect(verdictBasis(lone)).toBeNull();
     expect(watchlistBuyTarget(lone)).toBeNull();
-    expect(digestPriceRead(50, "EUR", lone)).toEqual({ upside: null, status: "unknown", currencyMismatch: false });
+    expect(digestPriceRead(50, "EUR", lone)).toEqual({ upside: null, status: "unknown", currencyMismatch: false, reliability: null });
     expect(getExitSignal(500, "EUR", [lone])).toEqual({ triggered: false, fairValueBase: null, currencyMismatch: false });
   });
 });

@@ -5,7 +5,7 @@
 // analysis's own currency. Pure — shared by client and server.
 import type { SavedAnalysis } from "@/types/analysis";
 import { sameCurrency } from "@/lib/grounding/currency";
-import { readLatestValuation, readValuation } from "@/lib/report/valuation-read";
+import { readLatestValuation, readValuation, type Reliability } from "@/lib/report/valuation-read";
 
 /** The newest FINISHED analysis that carries a full bull/base/bear triple, or null. */
 export function latestAnalysisWithValues(analysesNewestFirst: SavedAnalysis[]): SavedAnalysis | null {
@@ -85,6 +85,8 @@ export type DigestPriceRead = {
   upside: number | null;
   status: "under" | "over" | "unknown";
   currencyMismatch: boolean;
+  // How far the verdict can be trusted; null without a verdict to stand beside.
+  reliability: Reliability | null;
 };
 
 /** The digest's read of a watched ticker against its buy target (watchlistBuyTarget),
@@ -97,12 +99,12 @@ export function digestPriceRead(
 ): DigestPriceRead {
   const read = readValuation(a, { price, currency: quoteCurrency });
   if (!read || read.verdict == null || read.price == null) {
-    return { upside: null, status: "unknown", currencyMismatch: read ? read.currencyMismatch : currencyMismatch(price, quoteCurrency, a) };
+    return { upside: null, status: "unknown", currencyMismatch: read ? read.currencyMismatch : currencyMismatch(price, quoteCurrency, a), reliability: null };
   }
   // No distance on a buy target that is not positive (a base case worth nothing): the
   // verdict stands, the email prints a dash instead of "Infinity%".
   const upside = read.distanceToBuyPct == null ? null : (read.price - read.buyTarget.base) / read.buyTarget.base;
-  return { upside, status: read.verdict === "buy" ? "under" : "over", currencyMismatch: false };
+  return { upside, status: read.verdict === "buy" ? "under" : "over", currencyMismatch: false, reliability: read.reliability };
 }
 
 /** The watchlist's buy target: the verdict basis (the consensus once a lens ran) discounted by

@@ -90,6 +90,31 @@ describe("WatchlistClient — the verdict weighs only a quote in the analysis's 
     expect(screen.queryByText("MoS −10%")).not.toBeInTheDocument();
   });
 
+  it("shows the reliability beside the verdict, closed and open, and none on an analysis saved before", async () => {
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.8, intrinsic });
+    const resultJson = JSON.stringify({
+      method: "DCF", sector: "Test", currency: "GBP", bear: scenario(70), base: scenario(100), bull: scenario(130),
+      run: { samples: [80, 100, 120].map((base) => ({ method: "DCF", bear: base - 10, base, bull: base + 10 })), failedGates: [] },
+    });
+    stubFetch({ regularMarketPrice: 98, currency: "GBP" });
+    const { unmount } = render(<WatchlistClient />);
+    await screen.findByText(/^WATCH/);
+    expect(screen.queryByText(/reliability|weak signal/)).not.toBeInTheDocument();
+    unmount();
+
+    fetchAnalysesMock.mockResolvedValue([{ ...ANALYSIS, resultJson }]);
+    render(<WatchlistClient />);
+    expect((await screen.findByText("low reliability")).parentElement).toHaveTextContent(/^£98\.00WATCH/);
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(screen.getByText("low reliability").parentElement).toHaveTextContent(/^WATCH · \d+% above buy target/);
+  });
+
+  it("writes a price under 1 with up to four decimals", async () => {
+    stubFetch({ regularMarketPrice: 0.102, currency: "GBP" });
+    render(<WatchlistClient />);
+    expect(await screen.findByText("£0.102")).toBeInTheDocument();
+  });
+
   it("a ticker never analysed shows no margin", async () => {
     fetchAnalysesMock.mockResolvedValue([]);
     stubFetch({ regularMarketPrice: 88, currency: "GBP" });

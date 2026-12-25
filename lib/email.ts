@@ -1,7 +1,10 @@
 import { Resend } from "resend";
 import type { AnalystAngle } from "@/types/analysis";
 import type { EarningsConfidence } from "@/types/earnings";
+import { priceDigits } from "@/lib/format";
+import { formatEstimate } from "@/lib/format-estimate";
 import { sameCurrency } from "@/lib/grounding/currency";
+import type { ReliabilityLevel } from "@/lib/report/valuation-read";
 
 // Lazily initialized — avoids throwing during build when the env var is absent.
 let _resend: Resend | null = null;
@@ -17,6 +20,8 @@ const ANALYST_LABEL_IT: Record<AnalystAngle, string> = {
   quality: "Qualità",
 };
 
+const RELIABILITY_LABEL_IT: Record<ReliabilityLevel, string> = { high: "alta", medium: "media", low: "bassa" };
+
 // One watched ticker, priced against the user's latest saved Deep Value analysis. All
 // fair-value fields are on the intrinsic scale; `adjustedBase` is the buy target (intrinsic
 // base discounted by the analysis's margin) — sourced from the consensus (analysis +
@@ -26,7 +31,7 @@ export interface DigestItem {
   ticker: string;
   companyName: string;
   method: string;
-  // The analysis's currency: formats every value. The price has its own (priceCurrency),
+  // The analysis's currency: written after every value. The price has its own (priceCurrency),
   // and is weighed against the values only when the two match (currencyMismatch false).
   currency: string;
   priceCurrency: string | null;
@@ -50,6 +55,9 @@ export interface DigestItem {
   // Null when the price is unknown, on a buy target that is not positive, or in another currency than the analysis
   upside: number | null;
   status: "under" | "over" | "unknown";
+  // How far that status can be trusted, beside it. Null without a comparable price, and on
+  // an analysis saved before the measure existed.
+  reliability: ReliabilityLevel | null;
   // ISO timestamp of the analysis the values come from
   analysisDate: string;
   // User's open-position holding for this ticker, aggregated across all open lots —
@@ -97,9 +105,13 @@ function formatPrice(value: number, currency: string): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    ...priceDigits(value),
   }).format(value);
+}
+
+// An estimate, to three significant figures: "12,3 EUR". Prices keep formatPrice.
+function estimateIt(value: number, currency: string): string {
+  return `${formatEstimate(value, "it")} ${escapeHtml(currency)}`;
 }
 
 function formatDate(iso: string): string {
@@ -158,13 +170,14 @@ function priceVsTargetCell(item: DigestItem): string {
   if (item.currencyMismatch) {
     return `<span style="color:${C.muted};">quotazione in ${escapeHtml(item.priceCurrency ?? "?")}, analisi in ${escapeHtml(item.currency)}: nessun confronto</span>`;
   }
-  if (item.currentPrice === null || item.upside === null) return `<span style="color:${C.muted};">—</span>`;
+  const reliability = item.reliability ? `<span style="color:${C.muted};"> · affidabilità ${RELIABILITY_LABEL_IT[item.reliability]}</span>` : "";
+  if (item.currentPrice === null || item.upside === null) return `<span style="color:${C.muted};">—</span>${reliability}`;
   const dist = item.upside * 100;
   const below = dist <= 0;
   const color = below ? C.emerald : C.amber;
   const word = below ? "sotto" : "sopra";
   const source = item.consensusBase !== null ? "consenso" : "analisi";
-  return `<span style="color:${color};font-weight:600;">${Math.abs(dist).toFixed(1)}% ${word} il buy target (${source})</span>`;
+  return `<span style="color:${color};font-weight:600;">${Math.abs(dist).toFixed(1)}% ${word} il buy target (${source})</span>${reliability}`;
 }
 
 // One row of the per-ticker valuation table (Bear / Base / Bull), used for the analysis,
@@ -176,9 +189,9 @@ function fvRow(label: string, bear: number, base: number, bull: number, currency
   return `
     <tr>
       <td style="padding:4px 0;color:${labelColor};font-size:11px;font-weight:600;">${label}</td>
-      <td style="padding:4px 8px;text-align:right;color:${valColor};font-weight:${weight};">${formatPrice(bear, currency)}</td>
-      <td style="padding:4px 8px;text-align:right;color:${valColor};font-weight:${weight};">${formatPrice(base, currency)}</td>
-      <td style="padding:4px 0 4px 8px;text-align:right;color:${valColor};font-weight:${weight};">${formatPrice(bull, currency)}</td>
+      <td style="padding:4px 8px;text-align:right;color:${valColor};font-weight:${weight};white-space:nowrap;">${estimateIt(bear, currency)}</td>
+      <td style="padding:4px 8px;text-align:right;color:${valColor};font-weight:${weight};white-space:nowrap;">${estimateIt(base, currency)}</td>
+      <td style="padding:4px 0 4px 8px;text-align:right;color:${valColor};font-weight:${weight};white-space:nowrap;">${estimateIt(bull, currency)}</td>
     </tr>`;
 }
 
@@ -274,7 +287,7 @@ function buildCard(item: DigestItem, now: Date): string {
         <tr>
           <td style="text-align:left;vertical-align:middle;padding-top:10px;font-size:11px;color:${C.muted};">
             Buy target (${hasConsensus ? "consenso" : "analisi"} base −${(item.mosPercent * 100).toFixed(0)}%):
-            <span style="color:${C.accent};font-weight:700;">${formatPrice(item.adjustedBase, item.currency)}</span>
+            <span style="color:${C.accent};font-weight:700;">${estimateIt(item.adjustedBase, item.currency)}</span>
           </td>
           <td style="text-align:right;vertical-align:middle;padding-top:10px;font-size:11px;color:${C.faint};white-space:nowrap;">${escapeHtml(item.method)} · ${formatDate(item.analysisDate)}</td>
         </tr>
@@ -314,8 +327,8 @@ export function renderWatchlistDigestHtml(params: { runDate: string; items: Dige
 /**
  * Sends the watchlist digest email for one user via Resend (weekdays only, see
  * app/api/cron/watchlist-analysis).
- * Each ticker is a card: live price + distance to the base buy target (with an under-target
- * note when applicable), an open-position line when held, a next/last-earnings note when the
+ * Each ticker is a card: live price + distance to the base buy target and the reliability of
+ * that verdict (with an under-target note when applicable), an open-position line when held, a next/last-earnings note when the
  * user has fetched one, a bear/base/bull table for the analysis, each analyst-panel lens and
  * their consensus (when present), the MoS-adjusted buy target, the source analysis date, and
  * a link to the ticker's page in the app.

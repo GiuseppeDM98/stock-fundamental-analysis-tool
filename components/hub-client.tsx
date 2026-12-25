@@ -7,6 +7,7 @@ import type { Route } from "next";
 import { useLanguage } from "@/context/language-context";
 import { fetchAnalyses } from "@/lib/analyses";
 import { isDone } from "@/lib/report/run-status";
+import { ReliabilityBadge } from "@/components/report/reliability-badge";
 import { VERDICT_BADGE, type Verdict } from "@/lib/report/verdict";
 import { buildTickerSummary } from "@/lib/stocks/ticker-summary";
 import { fetchSnapshots } from "@/lib/portfolio";
@@ -155,9 +156,8 @@ function RecentActivity({ t }: { t: (key: keyof Translations) => string }) {
 
   // One row per ticker, not per save (2026-11-28: three saves of one ticker used to fill the
   // strip with the same name), with the verdict every list shows for it.
-  const recent = recentTickerGroups(analyses ?? []).map(([ticker, group]) => ({
-    ticker,
-    verdict: buildTickerSummary({
+  const recent = recentTickerGroups(analyses ?? []).map(([ticker, group]) => {
+    const { verdict, reliability } = buildTickerSummary({
       ticker,
       analyses: group,
       price: quotes[ticker]?.price ?? null,
@@ -167,8 +167,9 @@ function RecentActivity({ t }: { t: (key: keyof Translations) => string }) {
       onWatchlist: false,
       earnings: null,
       dividendsReceivedEur: null,
-    }).verdict,
-  }));
+    });
+    return { ticker, verdict, reliability };
+  });
   const verdictLabel = (v: Verdict) => (v === "buy" ? t("verdictBuy") : v === "watch" ? t("verdictWatch") : t("verdictOver"));
   const last = snapshots && snapshots.length > 0 ? snapshots[snapshots.length - 1] : null;
   const pnl = last ? last.totalEur - last.costEur : null;
@@ -186,17 +187,20 @@ function RecentActivity({ t }: { t: (key: keyof Translations) => string }) {
           </div>
           {recent.length > 0 ? (
             <ul className="mt-2 space-y-1">
-              {recent.map(({ ticker, verdict }) => (
+              {recent.map(({ ticker, verdict, reliability }) => (
                 <li key={ticker}>
                   {/* The cast goes once the /stocks/[ticker] route exists (typedRoutes). */}
                   <Link
                     href={`/stocks/${encodeURIComponent(ticker)}` as Route}
-                    className="flex items-center justify-between text-xs text-slate-300 transition hover:text-slate-100"
+                    className="flex items-center justify-between gap-2 text-xs text-slate-300 transition hover:text-slate-100"
                   >
                     <span className="font-mono">{ticker}</span>
                     {verdict && (
-                      <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_BADGE[verdict]}`}>
-                        {verdictLabel(verdict)}
+                      <span className="flex flex-wrap items-center justify-end gap-1.5">
+                        <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_BADGE[verdict]}`}>
+                          {verdictLabel(verdict)}
+                        </span>
+                        <ReliabilityBadge reliability={reliability} />
                       </span>
                     )}
                   </Link>

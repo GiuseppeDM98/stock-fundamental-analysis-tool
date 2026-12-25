@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { useLanguage } from "@/context/language-context";
 import { DividendChart } from "@/components/report/dividend-chart";
+import { priceDigits } from "@/lib/format";
 import { buildDividendProjection, type DividendProjection } from "@/lib/dividends/projection";
 import { sameCurrency } from "@/lib/grounding/currency";
 import type { DeepValueResult } from "@/components/report/types";
@@ -88,7 +89,7 @@ export function DividendOutlook({ result, extract, price, position }: Props) {
     forwardCoverage?.status === "pass" ? "text-success" : forwardCoverage?.status === "fail" ? "text-danger" : undefined;
 
   const tiles: { label: string; value: string; tone?: string }[] = [
-    { label: t("dividendLastDps"), value: lastDps != null ? decimal(lastDps) : "—" },
+    { label: t("dividendLastDps"), value: lastDps != null ? lastDps.toLocaleString(locale, priceDigits(lastDps)) : "—" },
     { label: t("dividendCagr3y"), value: percent(stats?.cagr3y, true) },
     { label: t("dividendCagr5y"), value: percent(stats?.cagr5y, true) },
     { label: t("dividendPayout"), value: percent(last?.payoutOnEps) },

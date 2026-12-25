@@ -1,7 +1,7 @@
 "use client";
 
 import { QuoteResponse } from "@/types/market";
-import { formatCompactNumber, formatCurrency } from "@/lib/format";
+import { formatCompactNumber, formatSharePrice } from "@/lib/format";
 import { useLanguage } from "@/context/language-context";
 
 type PriceSummaryProps = {
@@ -22,7 +22,7 @@ export function PriceSummary({ quote }: PriceSummaryProps) {
         </div>
         <div className="text-right">
           <p className="font-display text-2xl font-bold text-accent sm:text-3xl">
-            {formatCurrency(quote.regularMarketPrice, quote.currency)}
+            {formatSharePrice(quote.regularMarketPrice, quote.currency)}
           </p>
           <p className="text-sm text-muted">
             {t("marketCap")} {quote.marketCap ? formatCompactNumber(quote.marketCap) : "n/a"}

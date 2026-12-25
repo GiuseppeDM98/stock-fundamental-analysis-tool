@@ -261,7 +261,7 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
 
     // 135 < 150 ≤ 180, and (150 − 135) / 135 = 11.1%.
     expect(await screen.findByText("WATCH")).toBeInTheDocument();
-    expect(screen.getByText("11.1% above buy target (analysis)")).toBeInTheDocument();
+    expect(screen.getByText("11.1% above buy target (analysis): USD 135")).toBeInTheDocument();
     expect(screen.queryByText("Price at analysis")).not.toBeInTheDocument();
   });
 
@@ -271,7 +271,7 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
 
     expect(await screen.findByText("BUY")).toBeInTheDocument();
     // (108 − 135) / 135 = −20.0%.
-    expect(screen.getByText("20.0% below buy target (analysis)")).toBeInTheDocument();
+    expect(screen.getByText("20.0% below buy target (analysis): USD 135")).toBeInTheDocument();
   });
 
   it("at a price equal to the buy target: BUY, and the distance reads 0.0% below", async () => {
@@ -279,7 +279,7 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
     renderBody();
 
     expect(await screen.findByText("BUY")).toBeInTheDocument();
-    expect(screen.getByText("0.0% below buy target (analysis)")).toBeInTheDocument();
+    expect(screen.getByText("0.0% below buy target (analysis): USD 135")).toBeInTheDocument();
   });
 
   it("a quote of 0 is no quote: the verdict is read on the price saved with the analysis", async () => {
@@ -289,7 +289,7 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
 
     // 135 < 142 ≤ 180, and (142 − 135) / 135 = 5.2%: never "BUY 100.0% below".
     expect(await screen.findByText("WATCH")).toBeInTheDocument();
-    expect(screen.getByText("5.2% above buy target (analysis)")).toBeInTheDocument();
+    expect(screen.getByText("5.2% above buy target (analysis): USD 135")).toBeInTheDocument();
     expect(screen.getAllByText("Price at analysis").length).toBeGreaterThan(0);
   });
 
@@ -299,7 +299,7 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
     renderBody({ analysis: { ...ANALYSIS, reviewFairValueBull: 135, reviewFairValueBase: 105, reviewFairValueBear: 75 } });
 
     expect(await screen.findByText("WATCH")).toBeInTheDocument();
-    expect(screen.getByText("25.0% above buy target (consensus)")).toBeInTheDocument();
+    expect(screen.getByText("25.0% above buy target (consensus): USD 120")).toBeInTheDocument();
   });
 
   it("on a quote in another currency than the analysis: no verdict", async () => {
@@ -317,10 +317,50 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
 
     // (142 − 135) / 135 = 5.2%.
     expect(await screen.findByText("WATCH")).toBeInTheDocument();
-    expect(screen.getByText("5.2% above buy target (analysis)")).toBeInTheDocument();
+    expect(screen.getByText("5.2% above buy target (analysis): USD 135")).toBeInTheDocument();
     const note = screen.getAllByText("Price at analysis").find((el) => el.tagName === "SPAN");
     expect(note).toBeDefined();
     expect(screen.getByText("WATCH").parentElement).toContainElement(note!);
+  });
+
+  /** The same analysis as the server saves it since 2026-12-25: its run beside its numbers. */
+  const withRun = (bases: number[]) => {
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.75, intrinsic });
+    const result: DeepValueResult = {
+      ...RESULT, bull: scenario(220), base: scenario(180), bear: scenario(130),
+      run: { samples: bases.map((base) => ({ method: "EV/EBITDA", bear: base - 50, base, bull: base + 40 })), failedGates: [] },
+    };
+    return { result, analysis: { ...ANALYSIS, resultJson: JSON.stringify(result) } };
+  };
+
+  it("shows the reliability beside the verdict, the valuations' range beside the base, and the card of both", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 100, currency: "USD" } });
+    renderBody(withRun([150, 180, 200]));
+
+    // 50 on 180 is 28% apart: one reason.
+    expect((await screen.findByText("BUY")).parentElement).toContainElement(screen.getByText("medium reliability"));
+    expect(screen.getAllByText("(150–200)", { exact: false }).length).toBe(2);
+    const card = screen.getByTestId("margin-reliability");
+    expect(card).toHaveTextContent("the valuations are far apart");
+    // Right above the checks.
+    expect(card.compareDocumentPosition(screen.getByText("Deterministic checks")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("without any price keeps the level on the card, and no badge", async () => {
+    stubQuote({ ok: false, status: 503 });
+    renderBody({ ...withRun([150, 180, 200]), priceAtAnalysis: null });
+
+    expect(await screen.findByText("Reliability: medium")).toBeInTheDocument();
+    expect(screen.queryByText("medium reliability")).not.toBeInTheDocument();
+  });
+
+  it("an analysis saved before has a card with its margin alone, and no reliability", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 100, currency: "USD" } });
+    renderBody();
+
+    expect((await screen.findByTestId("margin-reliability")).textContent).toBe("Margin of safety 25% — chosen by the user");
+    expect(screen.getByText("BUY")).toBeInTheDocument();
+    expect(screen.queryByText(/reliability/i)).not.toBeInTheDocument();
   });
 
   it("a row whose columns are empty shows the report's cards and no verdict", async () => {
@@ -328,7 +368,7 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
     renderBody({ analysis: { ...ANALYSIS, fairValueBull: null, fairValueBase: null, fairValueBear: null } });
 
     expect(await screen.findByText(/checks against the live price · 150\.00 USD/)).toBeInTheDocument();
-    expect(screen.getAllByText("USD 135.00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("USD 135").length).toBeGreaterThan(0);
     expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$/)).not.toBeInTheDocument();
   });
 });

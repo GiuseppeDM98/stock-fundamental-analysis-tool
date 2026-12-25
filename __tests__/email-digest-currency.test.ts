@@ -30,6 +30,7 @@ function item(overrides: Partial<DigestItem>): DigestItem {
     adjustedBase: 80,
     upside: (60 - 80) / 80,
     status: "under",
+    reliability: null,
     analysisDate: "2026-10-01T00:00:00.000Z",
     holdingShares: 10,
     holdingWeightedAvgCost: 50,
@@ -102,7 +103,7 @@ describe("watchlist digest — a price is weighed only in its own currency", () 
     expect(html).toContain("$60.00");
     expect(html).not.toContain("£60.00");
     // The buy target stays in the analysis's currency.
-    expect(html).toContain("£80.00");
+    expect(html).toContain("80,0 GBP");
   });
 
   it("lots in another currency than the quote: the holding line stays, its P&L does not", async () => {

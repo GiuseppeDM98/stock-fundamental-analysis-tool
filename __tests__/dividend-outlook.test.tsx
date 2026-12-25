@@ -128,6 +128,14 @@ describe("DividendOutlook", () => {
     expect(tile("FCF coverage")).toBe("0.00 ✓");
   });
 
+  it("writes a published dividend under 1 with up to four decimals, on the tile and in the chart's table", () => {
+    const small = extract("EUR");
+    small.financials.forEach((row) => (row.dividendsPerShare = 0.0035));
+    const { container } = renderCard({ extract: small });
+    expect(tile("Last DPS")).toBe("0.0035");
+    expect(container.querySelector("tbody tr")?.textContent).toBe("20210.0035———");
+  });
+
   it("labels the chart alone as an image, and keeps its data table outside it", () => {
     const { container } = renderCard();
     const img = screen.getByRole("img", { name: "Dividend per share, history and projected path" });
@@ -139,7 +147,7 @@ describe("DividendOutlook", () => {
     const rows = within(table as HTMLElement).getAllByRole("row");
     expect(rows.slice(1).map((r) => r.querySelector("th")?.textContent)).toEqual(["2021", "2022", "2023", "2024", "2025", "2026", "2027", "2028"]);
     expect(rows[1].textContent).toBe("20210.36———");
-    expect(rows[6].textContent).toBe("2026—0.440.420.38");
+    expect(rows[6].textContent).toBe("2026—0.4400.4200.380");
     // The chart's sources, from the income statement the DPS lives on.
     expect(screen.getByTestId("source-legend").textContent).toContain("📋 paste");
   });

@@ -16,6 +16,7 @@
 // language or the section numbering; the routes drop everything before it
 // (lib/ai/stream-gate.ts).
 
+import { formatBarePrice } from "@/lib/format";
 import type { AnalystAngle } from "@/types/analysis";
 import type { GroundingPromptContext } from "@/lib/grounding/prompt-format";
 import { formatGroundingForPrompt } from "@/lib/grounding/prompt-format";
@@ -514,7 +515,7 @@ export function buildValuationUserPrompt({
   facts: UpdateFacts | null;
 }): string {
   const { dateClause } = priceClauses(currentDate);
-  return `Value ${ticker}. Current price: ${currentPrice.toFixed(2)} ${currency} — this is the authoritative market price of this run. Use it for all upside/downside math.${dateClause}
+  return `Value ${ticker}. Current price: ${formatBarePrice(currentPrice)} ${currency} — this is the authoritative market price of this run. Use it for all upside/downside math.${dateClause}
 
 Take the historical financial data from the authoritative data below and the recent facts from WEB UPDATE. Then choose the appropriate valuation method and compute the fair values for the bull/base/bear scenarios, following the required format.
 
@@ -591,7 +592,7 @@ export function buildReportUserPrompt({
 }): string {
   const { dateClause } = priceClauses(currentDate);
   const mosClause = ` The margin of safety is ${mosPercent}%, computed by the tool (FIXED VALUATION, "marginOfSafety" lists its factors): each scenario's "fairValue" is the buy price after it.`;
-  return `Write the report on ${ticker}. Current price: ${currentPrice.toFixed(2)} ${currency} — the authoritative market price of this run.${dateClause}${mosClause}
+  return `Write the report on ${ticker}. Current price: ${formatBarePrice(currentPrice)} ${currency} — the authoritative market price of this run.${dateClause}${mosClause}
 
 --- FIXED VALUATION ---
 ${JSON.stringify(JSON.parse(resultJson), null, 2)}
@@ -868,7 +869,7 @@ export function buildAnalystUserPrompt({
   const dateClause = currentDate ? ` Today's date: ${currentDate}.` : "";
   const priceClause =
     currentPrice != null
-      ? ` Authoritative current price (live market feed${currentDate ? `, as of ${currentDate}` : ""}): ${currentPrice.toFixed(2)} ${currency}. Treat this as the true current price; do not override it with web-searched quotes.`
+      ? ` Authoritative current price (live market feed${currentDate ? `, as of ${currentDate}` : ""}): ${formatBarePrice(currentPrice)} ${currency}. Treat this as the true current price; do not override it with web-searched quotes.`
       : "";
   const groundingSection = `\n\n${formatGroundingForPrompt(grounding)}`;
   const gatesSection = gatesText ? `\n\n${gatesText}` : "";
@@ -905,7 +906,7 @@ export function buildAnalystBlindUserPrompt({
   const dateClause = currentDate ? ` Today's date: ${currentDate}.` : "";
   const priceClause =
     currentPrice != null
-      ? ` Authoritative current price (live market feed${currentDate ? `, as of ${currentDate}` : ""}): ${currentPrice.toFixed(2)} ${currency}. Treat this as the true current price; do not override it with web-searched quotes.`
+      ? ` Authoritative current price (live market feed${currentDate ? `, as of ${currentDate}` : ""}): ${formatBarePrice(currentPrice)} ${currency}. Treat this as the true current price; do not override it with web-searched quotes.`
       : "";
   return `Independently value ${ticker} — this is PHASE 1 of your review. You do NOT have the report yet; it arrives in a later message.${dateClause}${priceClause} Use the authoritative data below plus web search (per the rules above) to commit to your own bull/base/bear valuation in the JSON block, followed by your ≤200-word rationale, in ${language}.
 
@@ -945,7 +946,7 @@ export function buildAnalystReconcileUserPrompt({
 }): string {
   const dateClause = currentDate ? ` Today's date: ${currentDate}.` : "";
   const gatesSection = gatesText ? `\n\n${gatesText}` : "";
-  return `PHASE 2 — here is the finished Deep Value report on ${ticker}.${dateClause} Reconcile your Phase-1 commitment against it: your own bull/base/bear intrinsic values were bull ${blind.bull.toFixed(2)} / base ${blind.base.toFixed(2)} / bear ${blind.bear.toFixed(2)}. You may revise a scenario ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own; if you have no such fact, restate your Phase-1 number unchanged. Write your critique, opening with the line \`${CRITIQUE_START_MARKER}\`, in ${language}, under ${LENS_CRITIQUE_MAX_WORDS} words; emit no JSON: the final numbers are asked in the next message.${gatesSection}
+  return `PHASE 2 — here is the finished Deep Value report on ${ticker}.${dateClause} Reconcile your Phase-1 commitment against it: your own bull/base/bear intrinsic values were bull ${formatBarePrice(blind.bull)} / base ${formatBarePrice(blind.base)} / bear ${formatBarePrice(blind.bear)}. You may revise a scenario ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own; if you have no such fact, restate your Phase-1 number unchanged. Write your critique, opening with the line \`${CRITIQUE_START_MARKER}\`, in ${language}, under ${LENS_CRITIQUE_MAX_WORDS} words; emit no JSON: the final numbers are asked in the next message.${gatesSection}
 
 --- REPORT UNDER REVIEW ---
 ${reportMd}

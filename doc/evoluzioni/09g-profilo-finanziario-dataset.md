@@ -1,7 +1,7 @@
 # 09g — Il profilo finanziario e le righe del dataset che mancano: banche e assicurazioni, RAB, azioni di fine periodo
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.7, proposta 7); riletta in modo adversariale il 2026-11-29: 36 rilievi, 15 decisioni (D-190, D-197, D-198, D-199, D-210, D-211, T-99, T-116, T-117, T-118, T-146…T-150). È la spec che D-120 rimandava a dopo la serie (D-182 la porta qui).
-> **Branch**: `feature/financial-profile` da `develop`. **Dipende da**: 09f (il profilo nel dataset, `requiredMethods`, il decisore, `run.profile`, `opts.profile`), 09b unita il 2026-12-24 (`leverBasis`, i fatti della nota web, `checkFixedInputs`, `scripts/comparison-run.ts`), 09d2 (`ARITHMETIC_GATES`), 09e (le lenti: `isLens`, `LENS_UNDECLARED_GATES`, `LENS_REPAIRABLE_GATES`). **La leggono**: 07b (i grafici dei fondamentali per profilo), 08b.
+> **Branch**: `feature/financial-profile` da `develop`. **Dipende da**: 09f (il profilo nel dataset, `requiredMethods`, il decisore, `run.profile`, `opts.profile`), 09b unita il 2026-12-24 (`leverBasis`, i fatti della nota web, `checkFixedInputs`, `scripts/comparison-run.ts`), 09d2 unita il 2026-12-25 (`ARITHMETIC_GATES`), 09e (le lenti: `isLens`, `LENS_UNDECLARED_GATES`, `LENS_REPAIRABLE_GATES`). **La leggono**: 07b (i grafici dei fondamentali per profilo), 08b.
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-99, D-120, D-182, D-190, D-197, D-198, D-199, D-210, D-211; scelte T-95, T-96, T-99, T-101, T-116, T-117, T-118, T-146…T-150; contratto C-34 (e C-29, C-32, C-33, che qui cambiano); regole § 7: 1, 8, 9, 13, 16, 17.
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `confronto.json`, `revisione3.json`)

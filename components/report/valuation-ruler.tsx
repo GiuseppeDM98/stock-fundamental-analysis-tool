@@ -7,6 +7,9 @@
 // up / projected to the selected level) — this module is presentation only.
 
 import { Fragment, type ReactNode } from "react";
+import { useLanguage } from "@/context/language-context";
+import { priceDigits } from "@/lib/format";
+import { formatEstimate } from "@/lib/format-estimate";
 import { grossUpTriple, type Triple } from "@/lib/report/valuation";
 
 // Re-exported for existing consumers that import Triple from this module.
@@ -28,21 +31,22 @@ export function axisFraction(value: number, min: number, max: number): number {
   return Math.min(1, Math.max(0, (value - min) / (max - min)));
 }
 
-// Currency-aware when `currency` is passed; otherwise a plain 2-decimal number (the saved
-// analyses card renders on the intrinsic scale without a currency symbol).
+/** An estimate to three significant figures, its currency after it when the caller passes one. */
+function estimateText(value: number, locale: string, currency?: string): string {
+  return currency ? `${formatEstimate(value, locale)}\u00a0${currency}` : formatEstimate(value, locale);
+}
+
+// The market price alone: a fact, in its own format (priceDigits). Currency-aware when `currency` is passed;
+// otherwise a plain number (the saved analyses card renders without a currency symbol).
 function formatPrice(price: number, currency?: string): string {
   if (currency) {
     return new Intl.NumberFormat(undefined, {
       style: "currency",
       currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      ...priceDigits(price),
     }).format(price);
   }
-  return price.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return price.toLocaleString(undefined, priceDigits(price));
 }
 
 // ─── Valuation ruler ─────────────────────────────────────────────────────────
@@ -87,6 +91,7 @@ export function ValuationRuler({
   currency?: string;
   compact?: boolean;
 }) {
+  const { locale } = useLanguage();
   const pct = (v: number) => axisFraction(v, min, max) * 100;
   const buyPct = pct(buyTargetEdge);
   const fvPct = pct(fvEdge);
@@ -130,14 +135,14 @@ export function ValuationRuler({
     <span className={`inline-block h-3 w-0.5 ${ANALYST_TICK_BG[key] ?? "bg-slate-400"}`} />
   );
 
-  const legend: { key: string; glyph: ReactNode; label: string; value: number }[] = [];
-  if (price != null) legend.push({ key: "p", glyph: priceGlyph, label: priceLabel, value: price });
+  const legend: { key: string; glyph: ReactNode; label: string; text: string }[] = [];
+  if (price != null) legend.push({ key: "p", glyph: priceGlyph, label: priceLabel, text: formatPrice(price, currency) });
   if (markers) {
-    legend.push({ key: "a", glyph: analysisGlyph, label: markers.analysisLabel, value: markers.analysis });
+    legend.push({ key: "a", glyph: analysisGlyph, label: markers.analysisLabel, text: estimateText(markers.analysis, locale, currency) });
     for (const an of markers.analysts ?? [])
-      legend.push({ key: `an-${an.key}`, glyph: analystGlyph(an.key), label: an.label, value: an.value });
+      legend.push({ key: `an-${an.key}`, glyph: analystGlyph(an.key), label: an.label, text: estimateText(an.value, locale, currency) });
     if (markers.consensus != null)
-      legend.push({ key: "c", glyph: consensusGlyph, label: markers.consensusLabel, value: markers.consensus });
+      legend.push({ key: "c", glyph: consensusGlyph, label: markers.consensusLabel, text: estimateText(markers.consensus, locale, currency) });
   }
 
   return (
@@ -179,8 +184,8 @@ export function ValuationRuler({
 
       {/* Endpoints — neutral axis scale (intrinsic bear→bull). */}
       <div className="mt-1.5 flex justify-between text-[10px] font-medium tabular-nums text-slate-500">
-        <span>{formatPrice(min, currency)}</span>
-        <span>{formatPrice(max, currency)}</span>
+        <span>{estimateText(min, locale, currency)}</span>
+        <span>{estimateText(max, locale, currency)}</span>
       </div>
 
       {/* Legend with values — decodes each mark and updates with the level toggle. */}
@@ -190,7 +195,7 @@ export function ValuationRuler({
             <span key={item.key} className="flex items-center gap-1">
               {item.glyph}
               <span className="text-slate-500">{item.label}</span>
-              <span className="font-semibold text-slate-200 tabular-nums">{formatPrice(item.value, currency)}</span>
+              <span className="font-semibold text-slate-200 tabular-nums">{item.text}</span>
             </span>
           ))}
         </div>
@@ -232,6 +237,7 @@ export function ComparisonTable({
   };
   currency?: string;
 }) {
+  const { locale } = useLanguage();
   const project = (t: Triple): Triple => (level === "intrinsic" ? grossUpTriple(t, mos) : t);
 
   const cols: { key: string; label: string; triple: Triple; emphasize?: boolean }[] = [
@@ -274,7 +280,7 @@ export function ComparisonTable({
               const weight = r.emphasize || c.emphasize ? "font-semibold" : "";
               return (
                 <span key={c.key} className={`px-1 py-1 text-right ${color} ${weight}`}>
-                  {formatPrice(c.triple[r.key], currency)}
+                  {estimateText(c.triple[r.key], locale, currency)}
                 </span>
               );
             })}

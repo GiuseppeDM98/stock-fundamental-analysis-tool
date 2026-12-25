@@ -11,6 +11,8 @@
 // the legend names them. Animations are off: they carry no information.
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useLanguage } from "@/context/language-context";
+import { priceDigits } from "@/lib/format";
+import { formatEstimate } from "@/lib/format-estimate";
 import { SourceChip } from "@/components/report/source-chip";
 import { SourceLegend } from "@/components/report/source-legend";
 import type { DividendPathYear } from "@/components/report/types";
@@ -73,8 +75,13 @@ export function DividendChart({ stats, path, extract, currency }: Props) {
   if (data.length === 0) return null;
 
   const format = (v: number | undefined) =>
-    v == null ? "—" : v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    v == null ? "—" : v.toLocaleString(locale, priceDigits(v));
+  // The path is an estimate, the reported DPS a fact.
+  const formatPath = (v: number | undefined) => (v == null ? "—" : formatEstimate(v, locale));
   const scenarioLabel = (s: Scenario) => (s === "bull" ? t("bullLabel") : s === "base" ? t("baseLabel") : t("bearLabel"));
+  // Under 0.4 a tick can need four decimals ("0.0045") and from 10 it has more digits: the
+  // narrow gutter cuts the first one.
+  const top = Math.max(...data.flatMap((p) => [p.dps ?? 0, p.bull ?? 0, p.base ?? 0, p.bear ?? 0]));
   const hasPath = data.some((p) => p.base != null);
   const hasHistory = data.some((p) => p.dps != null);
 
@@ -82,7 +89,7 @@ export function DividendChart({ stats, path, extract, currency }: Props) {
     <figure className="space-y-2">
       <div role="img" aria-label={t("dividendChartAria")}>
         <ResponsiveContainer width="100%" height={200}>
-          <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -12 }}>
+          <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: top < 0.4 || top >= 10 ? 4 : -12 }}>
             <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
             <XAxis dataKey="fiscalYear" stroke="var(--chart-axis)" tick={{ fontSize: 11, fill: "var(--chart-axis)" }} tickLine={false} />
             <YAxis
@@ -95,7 +102,7 @@ export function DividendChart({ stats, path, extract, currency }: Props) {
             />
             <Tooltip
               cursor={{ fill: "var(--chart-grid)", opacity: 0.5 }}
-              content={<DividendTooltip format={format} scenarioLabel={scenarioLabel} reportedLabel={t("dividendChartReported")} currency={currency} />}
+              content={<DividendTooltip format={format} formatPath={formatPath} scenarioLabel={scenarioLabel} reportedLabel={t("dividendChartReported")} currency={currency} />}
             />
             <Bar dataKey="dps" fill="var(--chart-1)" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
             {SCENARIOS.map(({ key, color, dash }) => (
@@ -137,7 +144,7 @@ export function DividendChart({ stats, path, extract, currency }: Props) {
               <th scope="row">{p.fiscalYear}</th>
               <td>{format(p.dps)}</td>
               {SCENARIOS.map(({ key }) => (
-                <td key={key}>{format(p[key])}</td>
+                <td key={key}>{formatPath(p[key])}</td>
               ))}
             </tr>
           ))}
@@ -177,6 +184,7 @@ function DividendTooltip({
   active,
   payload,
   format,
+  formatPath,
   scenarioLabel,
   reportedLabel,
   currency,
@@ -184,6 +192,7 @@ function DividendTooltip({
   active?: boolean;
   payload?: TooltipEntry[];
   format: (v: number | undefined) => string;
+  formatPath: (v: number | undefined) => string;
   scenarioLabel: (s: Scenario) => string;
   reportedLabel: string;
   currency: string;
@@ -203,7 +212,7 @@ function DividendTooltip({
       )}
       {SCENARIOS.filter(({ key }) => point[key] != null).map(({ key }) => (
         <p key={key}>
-          {scenarioLabel(key)}: {format(point[key])} {currency}
+          {scenarioLabel(key)}: {formatPath(point[key])} {currency}
         </p>
       ))}
     </div>

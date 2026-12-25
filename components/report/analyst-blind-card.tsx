@@ -7,6 +7,7 @@
 // if a lens keeps converging on the report even after committing blind, the anchoring was
 // never in the prompt.
 import { useLanguage } from "@/context/language-context";
+import { formatEstimate } from "@/lib/format-estimate";
 import type { DeepValueResult } from "@/components/report/types";
 import type { Triple } from "@/lib/report/valuation";
 import type { Gate } from "@/lib/grounding/postcheck";
@@ -52,9 +53,9 @@ type Props = {
 const SCENARIOS = ["bull", "base", "bear"] as const;
 
 // "1.50", the lens's own note when it declared none, or null when the key is absent.
-export function formatKillPrice(fields: KillPriceFields | undefined): string | null {
+export function formatKillPrice(fields: KillPriceFields | undefined, locale: string): string | null {
   if (!fields) return null;
-  if (fields.killPrice != null) return fields.killPrice.toFixed(2);
+  if (fields.killPrice != null) return formatEstimate(fields.killPrice, locale);
   if (fields.killPriceNote) return `— ${fields.killPriceNote}`;
   return "killPrice" in fields ? "—" : null;
 }
@@ -70,12 +71,12 @@ export default function AnalystBlindCard({
   finalKillPriceGate,
   priceSource,
 }: Props) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
 
   const scenarioLabel = (s: (typeof SCENARIOS)[number]) =>
     s === "bear" ? t("bearLabel") : s === "base" ? t("baseLabel") : t("bullLabel");
-  const blindKill = formatKillPrice(blind);
-  const finalKill = formatKillPrice(finalKillPrice);
+  const blindKill = formatKillPrice(blind, locale);
+  const finalKill = formatKillPrice(finalKillPrice, locale);
 
   return (
     <div className="mt-3 rounded-lg border border-slate-700/60 bg-slate-950/40 p-3">
@@ -106,12 +107,12 @@ export default function AnalystBlindCard({
                   {scenarioLabel(s)}
                 </td>
                 <td data-label={t("analystBlindPhase1")} className="py-1 text-right tabular-nums text-slate-300">
-                  {blindValue.toFixed(2)}
+                  {formatEstimate(blindValue, locale)}
                 </td>
                 {/* Empty ("…") until the final numbers are written: a lens left at its
                     critique offers "Retry phase 3" above the card (2026-11-20). */}
                 <td data-label={t("analystBlindFinal")} className="py-1 text-right tabular-nums text-slate-300">
-                  {finalValue != null ? finalValue.toFixed(2) : "…"}
+                  {finalValue != null ? formatEstimate(finalValue, locale) : "…"}
                 </td>
                 <td
                   data-label={t("analystBlindDrift")}
@@ -157,7 +158,7 @@ export default function AnalystBlindCard({
 
 /** The FINAL JSON's revisions, one line each — shared with AnalystFinalCard. */
 export function RevisionList({ revisions }: { revisions: Revision[] }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const scenarioLabel = (s: Revision["scenario"]) => (s === "bear" ? t("bearLabel") : s === "base" ? t("baseLabel") : t("bullLabel"));
   return (
     <div className="mt-2 space-y-1">
@@ -167,7 +168,7 @@ export function RevisionList({ revisions }: { revisions: Revision[] }) {
       ) : (
         revisions.map((r, i) => (
           <p key={i} className="text-[11px] text-slate-400">
-            <span className="text-slate-300">{scenarioLabel(r.scenario)}</span>: {r.from.toFixed(2)} → {r.to.toFixed(2)} — {r.reason}
+            <span className="text-slate-300">{scenarioLabel(r.scenario)}</span>: {formatEstimate(r.from, locale)} → {formatEstimate(r.to, locale)} — {r.reason}
           </p>
         ))
       )}

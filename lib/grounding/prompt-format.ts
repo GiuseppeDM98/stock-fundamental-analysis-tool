@@ -3,6 +3,7 @@
 // deterministic anchors (same-basis stats/grid/market-implied/implied-expectations), and
 // any reconciliation warnings. Pure, no server-only — same category as the rest of
 // lib/grounding/*.
+import { formatBarePrice } from "@/lib/format";
 import type { GroundingBlock, GroundingBlockKind, GroundedFinancials } from "@/types/grounding";
 import { sourceHost, type DataSource } from "@/types/dataset";
 import { computeMultipleStats, computeValuationGrid, computeMarketImplied, computeImpliedExpectations } from "@/lib/grounding/anchors";
@@ -251,7 +252,7 @@ function formatGrid(grid: ValuationGrid | null): string | null {
     .map((c) => `${c.label} ${c.multiple.toFixed(1)}x`)
     .join(" | ")}`;
   const rows = grid.rows.map((row, ri) => {
-    const cells = grid.cells[ri].map((c) => (c ? c.perShare.toFixed(2) : "—")).join(" | ");
+    const cells = grid.cells[ri].map((c) => (c ? formatBarePrice(c.perShare) : "—")).join(" | ");
     return `  ${row.label} ${HORIZON_LABEL[row.horizon]}: ${cells}`;
   });
   return [header, ...rows].join("\n");

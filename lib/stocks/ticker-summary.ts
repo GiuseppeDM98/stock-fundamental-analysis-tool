@@ -2,7 +2,7 @@
 // price says against it, how the estimate moved, what the user holds and whether they watch it. One
 // computation for every surface that sums a ticker up (the Advisor's prompt, the hub's
 // recent strip), so they cannot disagree on the verdict the lists already show: the verdict,
-// its base, the distance and the signal are readLatestValuation's (lib/report/valuation-read.ts),
+// its base, the distance, the signal and the reliability are readLatestValuation's (lib/report/valuation-read.ts),
 // only gathered with the rest. Pure — no I/O, shared by client and server.
 //
 // Scales: `intrinsic`, `consensus` and `analysts` are fair values (grossed up with the
@@ -19,8 +19,10 @@ import { computeEvolutionChain, type Evolution } from "@/lib/report/evolution";
 import type { VerdictBasis } from "@/lib/report/latest-analysis";
 import { isDone } from "@/lib/report/run-status";
 import type { SignalStrength } from "@/lib/report/signal";
+import { formatBarePrice } from "@/lib/format";
+import { formatEstimate } from "@/lib/format-estimate";
 import { grossUpTriple, type Triple } from "@/lib/report/valuation";
-import { readLatestValuation } from "@/lib/report/valuation-read";
+import { readLatestValuation, type Reliability, type ReliabilityReason } from "@/lib/report/valuation-read";
 import type { Verdict } from "@/lib/report/verdict";
 
 export type TickerSummaryInput = {
@@ -54,12 +56,15 @@ export type TickerSummary = {
   /** The quote as given, shown even when it cannot be compared. */
   price: number | null;
   currency: string | null;
-  /** A price is there but in another currency than the analysis: no verdict, distance or
-   *  signal, and the reader is told why. */
+  /** A price is there but in another currency than the analysis: no verdict, distance,
+   *  signal or reliability, and the reader is told why. */
   currencyMismatch: boolean;
   verdict: Verdict | null;
   distanceToBuyTargetPct: number | null;
   signal: SignalStrength | null;
+  /** How far the verdict can be trusted, with its reasons; null without a verdict, and on an
+   *  analysis saved before the measure existed. */
+  reliability: Reliability | null;
   /** One step per adjacent pair of finished saves, newest step first. */
   evolution: Evolution[];
   holding: { totalShares: number; weightedAvgCost: number; pnlPct: number | null } | null;
@@ -75,7 +80,7 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
   // cut run in analysisCount or as a step of the evolution.
   const analyses = input.analyses.filter(isDone);
   // One read against the quote: which analysis speaks, and what the price says against it.
-  // A quote in another currency leaves verdict, distance and signal null.
+  // A quote in another currency leaves verdict, distance, signal and reliability null.
   const read = readLatestValuation(analyses, { price: input.price, currency: input.currency });
   const latest = read?.analysis ?? null;
   const mos = (latest?.mosPercent ?? 0) / 100;
@@ -114,6 +119,7 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
     verdict: read?.verdict ?? null,
     distanceToBuyTargetPct: read?.distanceToBuyPct ?? null,
     signal: read?.signal ?? null,
+    reliability: read?.verdict != null ? read.reliability : null,
     evolution: computeEvolutionChain(analyses),
     holding,
     onWatchlist: input.onWatchlist,
@@ -123,20 +129,35 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
   };
 }
 
-const n2 = (v: number) => v.toFixed(2);
-const triple = (t: Triple) => `${n2(t.bear)}/${n2(t.base)}/${n2(t.bull)}`;
+// The prompt is in English: so are its estimates, to three significant figures; prices keep their own format.
+const estimate = (v: number) => formatEstimate(v, "en");
+const triple = (t: Triple) => `${estimate(t.bear)}/${estimate(t.base)}/${estimate(t.bull)}`;
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function holdingPart(holding: TickerSummary["holding"]): string | null {
   if (!holding) return null;
   const pnl = holding.pnlPct == null ? "" : ` (${holding.pnlPct >= 0 ? "+" : ""}${holding.pnlPct.toFixed(1)}%)`;
-  return `held ${holding.totalShares} sh @ ${n2(holding.weightedAvgCost)}${pnl}`;
+  return `held ${holding.totalShares} sh @ ${formatBarePrice(holding.weightedAvgCost)}${pnl}`;
+}
+
+// The words the Advisor's prompt explains one by one (lib/ai/advisor-prompts.ts).
+const REASON_WORDS: Record<ReliabilityReason, string> = {
+  samples_spread: "samples spread",
+  methods_differ: "methods differ",
+  cross_check_far: "cross-check far",
+  lens_outside: "lens outside",
+  gate_failed: "gate failed",
+  weak_signal: "weak signal",
+};
+
+function reliabilityPart({ level, reasons }: Reliability): string {
+  return `reliability ${level}${reasons.length ? ` (${reasons.map((r) => REASON_WORDS[r]).join(", ")})` : ""}`;
 }
 
 /**
  * One line per ticker for the Advisor's system prompt. Every figure is computed in code
  * from saved analyses and the live quote: the model reads a verdict, it does not derive
- * one. Parts with nothing to say are left out (no price: no verdict, signal or P&L; a past
+ * one. Parts with nothing to say are left out (no price: no verdict, reliability or P&L; a past
  * or missing earnings date; a ticker not on the watchlist), and a ticker with no valued analysis reads
  * "no valuation" — it still has a line when the user holds it.
  */
@@ -165,12 +186,12 @@ export function formatTickerSummaryForPrompt(s: TickerSummary): string {
   } else {
     parts.push(`fair value bear/base/bull ${triple(s.intrinsic)}`);
   }
-  if (s.consensus) parts.push(`consensus base ${n2(s.consensus.base)} (${counted(s.analysts.length, "lens", "lenses")})`);
+  if (s.consensus) parts.push(`consensus base ${estimate(s.consensus.base)} (${counted(s.analysts.length, "lens", "lenses")})`);
   if (s.verdict) parts.push(`verdict ${s.verdict.toUpperCase()} (${s.basis.source})`);
-  if (s.signal) parts.push(`signal ${s.signal}`);
+  if (s.verdict && s.reliability) parts.push(reliabilityPart(s.reliability));
   if (s.price != null) {
     const note = s.currencyMismatch ? ` (analysis in ${s.latest.currency ?? "an unknown currency"}: no verdict)` : "";
-    parts.push(`price ${n2(s.price)} ${s.currency ?? ""}`.trimEnd() + note);
+    parts.push(`price ${formatBarePrice(s.price)} ${s.currency ?? ""}`.trimEnd() + note);
   }
   if (s.earnings?.nextEarningsDate && isFutureEarnings(s.earnings.nextEarningsDate)) {
     parts.push(`next earnings ${s.earnings.nextEarningsDate.slice(0, 10)} (${s.earnings.confidence})`);

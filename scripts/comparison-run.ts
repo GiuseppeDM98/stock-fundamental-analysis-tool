@@ -7,10 +7,13 @@
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> --resume <analysisId> [--lenses]
  *   npx tsx scripts/comparison-run.ts export <analysisId> <out.json> [--price <n>]
  *   npx tsx scripts/comparison-run.ts margin <folder>                         → JSON on stdout
+ *   npx tsx scripts/comparison-run.ts reliability <export.json>...            → JSON on stdout
  *
  * `margin` applies the margin-of-safety rule to runs already exported (`<TICKER>-run<N>.json`),
- * with no request, no server and no database. The rest only ever touches the isolated `file:` database (e2e/support/env.ts) and the server
- * started by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` calls
+ * with no request, no server and no database; `reliability` reads the exports it is given the
+ * same way: the verdict of each at the price saved with it, and how far to trust it. The rest
+ * only ever touches the isolated `file:` database (e2e/support/env.ts) and the server started
+ * by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` calls
  * PAID models: it starts only with the owner's yes. The export goes outside the repository;
  * this file holds no figure and no ticker.
  *
@@ -36,7 +39,7 @@ import { hasFullTriple, readSavedResult, stripJsonBlock } from "../lib/report/pa
 import { UNIT_SCALE } from "../lib/report/units";
 import { parseUpdateFacts } from "../lib/report/update-facts";
 import { withoutFloatNoise } from "../lib/report/valuation";
-import { readValuation } from "../lib/report/valuation-read";
+import { readValuation, type Reliability } from "../lib/report/valuation-read";
 import { samplesSpread, type ValuationSample } from "../lib/report/valuation-samples";
 import { getVerdict, type Verdict } from "../lib/report/verdict";
 import type { AnalystResult } from "../components/report/types";
@@ -311,7 +314,20 @@ export function marginsOfFolder(folder: string): Record<string, MarginOfRun[]> {
   );
 }
 
-const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | export <analysisId> <out.json> [--price <n>] | margin <folder>";
+export type ReliabilityOfRun = { file: string; price: number | null; currency: string | null; verdict: Verdict | null; reliability: Reliability | null };
+
+/** What the app says of each exported analysis at the price saved with it. */
+export function reliabilityOfExports(files: string[]): ReliabilityOfRun[] {
+  return files.map((file) => {
+    const { analysis } = JSON.parse(fs.readFileSync(file, "utf8")) as { analysis: SavedAnalysis };
+    const [price, currency] = [analysis.priceAtAnalysis ?? null, analysis.priceCurrency ?? null];
+    const read = readValuation(analysis, { price, currency });
+    if (!read) throw new Error(`${file}: no finished valuation to read`);
+    return { file: path.basename(file), price, currency, verdict: read.verdict, reliability: read.reliability };
+  });
+}
+
+const USAGE = "usage: comparison-run.ts import <export.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | export <analysisId> <out.json> [--price <n>] | margin <folder> | reliability <export.json>...";
 
 async function main(argv: string[]): Promise<void> {
   const lenses = argv.includes("--lenses");
@@ -321,8 +337,10 @@ async function main(argv: string[]): Promise<void> {
   const atPrice = priceAt === -1 ? undefined : Number(argv[priceAt + 1]);
   if (atPrice !== undefined && !(atPrice > 0)) throw new Error(USAGE);
   const isFlagValue = (i: number) => (resumeAt !== -1 && i === resumeAt + 1) || (priceAt !== -1 && i === priceAt + 1);
-  const [command, first, second] = argv.filter((arg, i) => !arg.startsWith("--") && !isFlagValue(i));
+  const [command, ...operands] = argv.filter((arg, i) => !arg.startsWith("--") && !isFlagValue(i));
+  const [first, second] = operands;
   if (command === "margin" && first) return console.log(JSON.stringify(marginsOfFolder(first), null, 2));
+  if (command === "reliability" && first) return console.log(JSON.stringify(reliabilityOfExports(operands), null, 2));
   if (command === "import" && first) return console.log(await importDataset(first));
   if (command === "run" && first && second && (resumeAt === -1 || resume)) return console.log(await runComparison(first, second, { lenses, resume }));
   if (command === "export" && first && second) {

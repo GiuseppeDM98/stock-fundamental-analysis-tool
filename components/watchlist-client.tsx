@@ -20,6 +20,8 @@ import type { SavedAnalysis, AnalystAngle } from "@/types/analysis";
 import type { Translations } from "@/lib/i18n/translations";
 import { ValuationRuler, ComparisonTable, type Triple } from "@/components/report/valuation-ruler";
 import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
+import { ReliabilityBadge } from "@/components/report/reliability-badge";
+import { priceDigits } from "@/lib/format";
 import { grossUpTriple } from "@/lib/report/valuation";
 import { presentAnalysts, meanTriple } from "@/lib/report/consensus";
 import { latestAnalysisWithValues } from "@/lib/report/latest-analysis";
@@ -35,8 +37,7 @@ function formatPrice(value: number, currency: string): string {
   return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    ...priceDigits(value),
   }).format(value);
 }
 
@@ -171,7 +172,7 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
 
   const currency = analysis?.currency || priceCurrency || "EUR";
   // One read of the analysis against the quote: verdict, margin, buy target, distance and
-  // signal all come from it.
+  // reliability all come from it.
   const read = analysis ? readValuation(analysis, { price: currentPrice, currency: priceCurrency }) : null;
   // The price the ruler dot sits on: null when the quote is in another currency than the
   // analysis (the read then carries no verdict either), and then a note says so.
@@ -208,10 +209,6 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
   const verdict: Verdict | null = read?.verdict ?? null;
   // Distance of the price from the buy target (the actionable reference).
   const buyTargetPct = read?.distanceToBuyPct ?? null;
-
-  // "low" when the bull↔bear cone dwarfs the price-vs-fair-value edge: the verdict is
-  // inside the model's own uncertainty. Deterministic, no AI. Same flag as /analyses.
-  const weakSignal = read?.signal === "low";
 
   const verdictLabel = (v: Verdict) =>
     v === "buy" ? t("verdictBuy") : v === "watch" ? t("verdictWatch") : t("verdictOver");
@@ -297,14 +294,7 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
               ) : !hasFV ? (
                 <span className="text-[10px] text-slate-600">{t("watchlistNoLastRun")}</span>
               ) : null}
-              {weakSignal && (
-                <span
-                  className="rounded-sm bg-slate-700/60 px-1.5 py-0.5 text-[10px] font-medium text-slate-300"
-                  title={t("weakSignalHint")}
-                >
-                  {t("weakSignalLabel")}
-                </span>
-              )}
+              {verdict && <ReliabilityBadge reliability={read?.reliability ?? null} />}
             </div>
           )}
 
@@ -377,7 +367,8 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                         ? t("belowBuyTargetPhrase")
                         : t("aboveBuyTargetPhrase")}
                   </span>
-                  )}
+                  )}{" "}
+                  <ReliabilityBadge reliability={read?.reliability ?? null} />
                 </p>
               )}
 

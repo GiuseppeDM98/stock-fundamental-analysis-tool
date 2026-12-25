@@ -18,6 +18,7 @@
 //   every analyst average into a consensus), no tools, nothing streamed;
 //   persisted in the lens's fair-value, method and result columns.
 // A phase that the platform cuts is retried alone: what it reasons from is on the row.
+import { formatBarePrice } from "@/lib/format";
 import { NextResponse } from "next/server";
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
@@ -125,7 +126,7 @@ function buildBaseGatesText(
   const gatesText = formatGatesForPrompt(postCheck.gates);
   if (livePrice != null) return gatesText;
   const saved = analysis.createdAt.toISOString().slice(0, 10);
-  return `Gates computed against the price at analysis (${gatePrice.toFixed(2)} ${gateCurrency}, saved ${saved}) — the live quote was unavailable; this is NOT the current price.\n${gatesText}`;
+  return `Gates computed against the price at analysis (${formatBarePrice(gatePrice)} ${gateCurrency}, saved ${saved}) — the live quote was unavailable; this is NOT the current price.\n${gatesText}`;
 }
 
 /** Everything both phases of one lens read, prepared before the stream opens. */

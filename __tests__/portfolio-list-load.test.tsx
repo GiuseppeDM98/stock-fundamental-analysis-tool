@@ -100,6 +100,9 @@ describe("PortfolioList — the exit signal weighs only a quote in the analysis'
     render(<PortfolioList />);
     expect(await screen.findByText(/At Fair Value/)).toBeInTheDocument();
     expect(screen.queryByText(/No verdict/)).not.toBeInTheDocument();
+    // The value it reached is an estimate: three figures.
+    fireEvent.click(screen.getByText(/1 saved analysis/));
+    expect(screen.getByText("(100)")).toBeInTheDocument();
   });
 });
 
@@ -140,23 +143,59 @@ describe("PortfolioList — the list of a ticker's saved analyses names the curr
     fetchAnalysesMock.mockResolvedValue([{ ...analysis, mosPercent: 25, fairValueBull: 93.75, fairValueBase: 75, fairValueBear: 52.5 }]);
     render(<PortfolioList />);
     await openList("1 saved analysis");
-    const line = await screen.findByText(/MoS 25% · Buy Target EUR 75\.00 · FV EUR 100\.00$/);
+    const line = await screen.findByText(/MoS 25% · Buy Target EUR 75\.0 · FV EUR 100$/);
     // A non-breaking space: the currency never wraps away from its number on a phone.
-    expect(line.textContent).toContain("EUR\u00a075.00");
+    expect(line.textContent).toContain("EUR\u00a075.0");
+  });
+
+  it("opens on the verdict of the newest valued analysis, with its reliability when it has one", async () => {
+    // Worth 100, bought at 75: a quote of 60 is a buy.
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.75, intrinsic });
+    const resultJson = JSON.stringify({
+      method: "DCF", sector: "Test", currency: "EUR", bear: scenario(70), base: scenario(100), bull: scenario(125),
+      run: { samples: [80, 100, 120].map((base) => ({ method: "DCF", bear: base - 10, base, bull: base + 10 })), failedGates: [] },
+    });
+    const valued = { ...analysis, mosPercent: 25, fairValueBull: 93.75, fairValueBase: 75, fairValueBear: 52.5 };
+    const quote = (currency: string) =>
+      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ regularMarketPrice: 60, regularMarketChange: 0, regularMarketChangePercent: 0, currency }) })));
+
+    quote("EUR");
+    fetchAnalysesMock.mockResolvedValue([{ ...valued, resultJson }]);
+    const first = render(<PortfolioList />);
+    expect(screen.queryByText("BUY")).not.toBeInTheDocument();
+    await openList("1 saved analysis");
+    expect((await screen.findByText("BUY")).parentElement).toContainElement(screen.getByText("medium reliability"));
+    first.unmount();
+
+    // Saved before the measure existed: the verdict alone.
+    fetchAnalysesMock.mockResolvedValue([valued]);
+    const second = render(<PortfolioList />);
+    await openList("1 saved analysis");
+    expect(await screen.findByText("BUY")).toBeInTheDocument();
+    expect(screen.queryByText(/reliability/)).not.toBeInTheDocument();
+    second.unmount();
+
+    // A quote in another currency weighs nothing: neither of the two.
+    quote("USD");
+    fetchAnalysesMock.mockResolvedValue([{ ...valued, resultJson }]);
+    render(<PortfolioList />);
+    await openList("1 saved analysis");
+    await screen.findByText(/MoS 25%/);
+    expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$|reliability/)).not.toBeInTheDocument();
   });
 
   it("without a margin: the base fair value alone, with its currency", async () => {
     fetchAnalysesMock.mockResolvedValue([analysis]);
     render(<PortfolioList />);
     await openList("1 saved analysis");
-    expect(await screen.findByText(/MoS 0% · FV base EUR 100\.00$/)).toBeInTheDocument();
+    expect(await screen.findByText(/MoS 0% · FV base EUR 100$/)).toBeInTheDocument();
   });
 
   it("an analysis without a currency keeps its figures bare", async () => {
     fetchAnalysesMock.mockResolvedValue([{ ...analysis, currency: null }]);
     render(<PortfolioList />);
     await openList("1 saved analysis");
-    expect(await screen.findByText(/MoS 0% · FV base 100\.00$/)).toBeInTheDocument();
+    expect(await screen.findByText(/MoS 0% · FV base 100$/)).toBeInTheDocument();
   });
 });
 

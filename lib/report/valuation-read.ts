@@ -1,6 +1,6 @@
 // One reading point for every surface that weighs a price against a saved valuation: which
 // base the verdict is measured on, the price to buy at, how far the price is from it, the
-// verdict, the signal. Pure: no I/O, no formatting. A page formats; it never recomputes.
+// verdict, the signal, how far to trust them. Pure: no I/O, no formatting. A page formats; it never recomputes.
 // getVerdict and getSignalStrength are called in the app from here only.
 import type { SavedAnalysis } from "@/types/analysis";
 import { sameCurrency } from "@/lib/grounding/currency";
@@ -8,6 +8,7 @@ import { consensusTriple, presentAnalysts } from "@/lib/report/consensus";
 import { isDone } from "@/lib/report/run-status";
 import type { MarginOfSafety } from "@/lib/report/margin-of-safety";
 import { readSavedResult } from "@/lib/report/parse-deep-value-json";
+import { computeReliability } from "@/lib/report/reliability";
 import { getSignalStrength, type SignalStrength } from "@/lib/report/signal";
 import { grossUpToIntrinsic, type Triple } from "@/lib/report/valuation";
 import { getVerdict, type Verdict } from "@/lib/report/verdict";
@@ -43,6 +44,9 @@ export type ValuationRead = {
   source: "analysis" | "consensus";
   /** The lenses' intrinsic bases, lowest and highest; null when no lens ran. */
   lensRange: { low: number; high: number; count: number } | null;
+  /** The run's own valuations, lowest and highest INTRINSIC base: shown only beside the
+   *  analysis's intrinsic base. Null with fewer than two, and on a row saved before 2026-12-25. */
+  samplesRange: { low: number; high: number; count: number } | null;
   /** The quote's price, shown even when it cannot be compared; null when there is none or it is not positive. */
   price: number | null;
   /** A price is there but in another currency: no verdict, distance or signal. */
@@ -54,7 +58,9 @@ export type ValuationRead = {
   /** Null without a comparable price, and when the intrinsic base is not positive. */
   distanceToIntrinsicPct: number | null;
   signal: SignalStrength | null;
-  /** Always null today: the field is here so the type does not change when it is computed. */
+  /** How far the verdict can be trusted (lib/report/reliability.ts). It never moves the
+   *  verdict. Null on a row saved without the facts of its run (before 2026-12-25): a level
+   *  from one signal alone would be made up. */
   reliability: Reliability | null;
 };
 
@@ -82,7 +88,12 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
   };
 
   const buyTarget: Triple = { bear: a.fairValueBear!, base: storedBuyBase, bull: a.fairValueBull! };
-  const marginOfSafety = readSavedResult(a.resultJson)?.marginOfSafety ?? null;
+  const result = readSavedResult(a.resultJson);
+  const marginOfSafety = result?.marginOfSafety ?? null;
+  const run = result?.run ?? null;
+  const sampleBases = run?.samples.map((s) => s.base) ?? [];
+  const samplesRange =
+    sampleBases.length >= 2 ? { low: Math.min(...sampleBases), high: Math.max(...sampleBases), count: sampleBases.length } : null;
 
   const lensBases = presentAnalysts(a).map(({ triple }) => grossUpToIntrinsic(triple.base, ownMos));
   const lensRange = lensBases.length
@@ -97,6 +108,21 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
   const given = quoted != null && quoted > 0 ? quoted : null;
   const comparable = given != null && sameCurrency(quote?.currency, a.currency) ? given : null;
 
+  // The model's own cone around the base the verdict is measured on.
+  const signal = comparable == null ? null : getSignalStrength(comparable, intrinsic);
+  const reliability = run
+    ? computeReliability({
+        samples: run.samples,
+        // The analysis's own base, the one the margin's factor measured the cross-check
+        // from: the consensus would move the distance when a lens ran.
+        baseIntrinsic: result?.base?.intrinsic ?? grossUpToIntrinsic(a.fairValueBase!, ownMos),
+        crossCheckIntrinsic: result?.crossCheck?.intrinsicPerShare ?? null,
+        lensBases,
+        failedGates: run.failedGates,
+        signal,
+      })
+    : null;
+
   return {
     analysis: a,
     intrinsic,
@@ -106,6 +132,7 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
     marginOfSafety,
     source: consensus ? "consensus" : "analysis",
     lensRange,
+    samplesRange,
     price: given,
     currencyMismatch: given != null && comparable == null,
     verdict: comparable == null ? null : getVerdict(comparable, buyTarget.base, intrinsic.base),
@@ -113,9 +140,8 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
       comparable == null || buyTarget.base <= 0 ? null : ((comparable - buyTarget.base) / buyTarget.base) * 100,
     distanceToIntrinsicPct:
       comparable == null || intrinsic.base <= 0 ? null : ((comparable - intrinsic.base) / intrinsic.base) * 100,
-    // The model's own cone around the base the verdict is measured on.
-    signal: comparable == null ? null : getSignalStrength(comparable, intrinsic),
-    reliability: null,
+    signal,
+    reliability,
   };
 }
 

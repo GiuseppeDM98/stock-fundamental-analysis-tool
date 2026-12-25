@@ -195,6 +195,39 @@ describe("DeepValuePanel — a run in four requests written by the server", () =
     expect(screen.getAllByText(new RegExp(`✓ ${en.groundingCardMosLabel}`))).toHaveLength(3);
   });
 
+  it("ends on the verdict of the saved row at the price of the run, with its reliability and its margin", async () => {
+    // Worth 20, bought at 15: at 10 it is a buy. Three valuations 40% apart: one reason.
+    const scenario = (intrinsic: number) => ({ intrinsic, fairValue: intrinsic * 0.75 });
+    const finished = (columns: Record<string, unknown>) => row({
+      runStatus: "done", runPhase: null, runStartedAt: null, reportMd: "# Report", priceAtAnalysis: 10, priceCurrency: "USD", currency: "USD",
+      resultJson: JSON.stringify({
+        method: "NAV", sector: "S", currency: "USD", bull: scenario(25), base: scenario(20), bear: scenario(16), contract: 2,
+        run: { samples: [16, 20, 24].map((base) => ({ method: "NAV", bear: base - 4, base, bull: base + 5 })), failedGates: [] },
+        marginOfSafety: { percent: 25, factors: [{ code: "base", points: 15, value: null }, { code: "samples_spread", points: 5, value: 0.4 }, { code: "cyclical", points: 5, value: "high" }] },
+      }),
+      ...columns,
+    });
+    mockWholeRun(fetchMock, finished({ fairValueBull: 18.75, fairValueBase: 15, fairValueBear: 12 }));
+    // The page's own quote has moved since: the run is judged at its own price.
+    const first = render(panel({ currentPrice: 150 }));
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+
+    const verdict = await screen.findByText(en.verdictBuy);
+    expect(verdict.parentElement).toContainElement(screen.getByText("medium reliability"));
+    expect(verdict.parentElement).toHaveTextContent(`${en.recapPriceAtAnalysis}33.3% ${en.belowBuyTargetPhrase}: USD 15.0`);
+    expect(screen.getByTestId("margin-reliability")).toHaveTextContent("starting point 15 · valuations 40% apart +5 · cyclical business +5");
+    first.unmount();
+
+    // A row without its columns has no verdict to read: none of the three.
+    mockWholeRun(fetchMock, finished({}));
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+    expect(await screen.findByText(`USD ${en.recapBuyTarget} (-25%)`)).toBeInTheDocument();
+    expect(screen.queryByText(en.verdictBuy)).not.toBeInTheDocument();
+    expect(screen.queryByText(/reliability/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("margin-reliability")).not.toBeInTheDocument();
+  });
+
   it("sends the user's default effort once it arrives, with no floor lifting it", async () => {
     vi.mocked(fetchAiSettings).mockResolvedValueOnce({ model: "claude-opus-4-8", effort: "medium", thinking: true });
     fetchMock.mockReturnValueOnce(pending());

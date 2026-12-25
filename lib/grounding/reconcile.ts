@@ -6,6 +6,7 @@
 // These warnings are surfaced to the user, never blocking: stopping a 30-60s streaming run
 // on a suspected transcription error is bad UX, and the human reviewing the preview is
 // better placed to judge than a hard gate.
+import { formatBarePrice } from "@/lib/format";
 import type { GroundedFinancials } from "@/types/grounding";
 import { SAME_BASIS_TOLERANCE, EV_BRIDGE_TOLERANCE, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
@@ -110,7 +111,7 @@ export function checkReconciliation(extract: GroundedFinancials, basis: BasisRec
           code: "eps_mismatch",
           severity: "warn",
           fiscalYear: row.fiscalYear,
-          detail: `${row.eps} vs ${impliedEps.toFixed(2)}`,
+          detail: `${row.eps} vs ${formatBarePrice(impliedEps)}`,
         });
       }
     }

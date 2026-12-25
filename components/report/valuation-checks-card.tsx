@@ -15,6 +15,7 @@
 // (live, or the price saved with the analysis). Rendered after status === "done" on the
 // live Deep Value panel, and on the saved-analysis detail page (AnalysisDetailBody).
 import { useLanguage } from "@/context/language-context";
+import { formatBarePrice } from "@/lib/format";
 import type { Translations } from "@/lib/i18n/translations";
 import {
   checkReportStructure,
@@ -30,8 +31,7 @@ import { computeBaseVsMarketGap } from "@/lib/grounding-display";
 import { buildMarketImpliedWarnings } from "@/lib/grounding-warnings";
 import { warningLabelKey } from "@/components/report/grounding-preview";
 import { BasisReconciliationLine } from "@/components/report/basis-reconciliation-line";
-import { samplesSpread } from "@/lib/report/valuation-samples";
-import type { DeepValueResult, RunFacts } from "@/components/report/types";
+import type { DeepValueResult } from "@/components/report/types";
 import type { GroundedFinancials } from "@/types/grounding";
 
 type Props = {
@@ -113,28 +113,6 @@ function GateRow({ gate, t }: { gate: Gate; t: (key: keyof Translations) => stri
   );
 }
 
-/** The valuations the run weighed, in one line: how many and by which method (never "P/B ×3",
- *  which reads as a multiple of 3), their lowest and highest base intrinsic value, how far
- *  apart they are, and that the one on the page is the median. Exported for its test. */
-export function runSamplesLine(run: RunFacts, currency: string, t: (key: keyof Translations) => string): string {
-  const bases = run.samples.map((s) => s.base);
-  const spread = samplesSpread(run.samples);
-  const uses = new Map<string, number>();
-  for (const { method } of run.samples) uses.set(method, (uses.get(method) ?? 0) + 1);
-  const template = uses.size === 1 ? t("runSamplesOneMethod") : t("runSamplesMethodCount");
-  // Replacers as functions: a method is model text, and a "$&" in it would be a pattern.
-  const methods = [...uses]
-    .sort((a, b) => b[1] - a[1])
-    .map(([method, n]) => template.replace("{n}", String(n)).replace("{method}", () => method || "—"));
-  return t("runSamplesLine")
-    .replace("{count}", String(run.samples.length))
-    .replace("{low}", Math.min(...bases).toFixed(2))
-    .replace("{high}", Math.max(...bases).toFixed(2))
-    .replace("{pct}", spread == null ? "—" : `${(spread * 100).toFixed(1)}%`)
-    .replace("{currency}", () => currency)
-    .replace("{methods}", () => methods.join(", "));
-}
-
 type CardData = { postCheck: PostCheck; gates: Gate[]; warnings: ReconciliationWarning[]; hasDataset: boolean };
 
 /**
@@ -200,10 +178,8 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
       <div className="space-y-4 rounded-xl border border-slate-700/60 bg-slate-900/40 p-4 print:break-inside-avoid">
         <div>
           <h3 className="text-sm font-semibold text-slate-100">{t("valuationChecksTitle")}</h3>
-          {/* Before the price: right under it, «shown above» would read as the market price. */}
-          {result.run && result.run.samples.length >= 2 && <p className="mt-0.5 text-xs text-muted">{runSamplesLine(result.run, result.currency, t)}</p>}
           <p className="mt-0.5 text-xs text-muted">
-            {priceSource === "live" ? t("valuationChecksPriceLive") : t("valuationChecksPriceAtAnalysis")} · {currentPrice.toFixed(2)} {currency}
+            {priceSource === "live" ? t("valuationChecksPriceLive") : t("valuationChecksPriceAtAnalysis")} · {formatBarePrice(currentPrice)} {currency}
           </p>
         </div>
 
@@ -324,8 +300,8 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
         {postCheck.expectedValue && (
           <p className="text-sm text-slate-300">
             <span className="font-medium text-slate-100">{t("groundingExpectedValueTitle")}</span>:{" "}
-            {t("groundingExpectedValueIntrinsicLabel")} {postCheck.expectedValue.intrinsic.toFixed(2)} · {t("groundingExpectedValueBuyTargetLabel")}{" "}
-            {postCheck.expectedValue.buyTarget.toFixed(2)} · {t("groundingExpectedValueUpsideLabel")}{" "}
+            {t("groundingExpectedValueIntrinsicLabel")} {formatBarePrice(postCheck.expectedValue.intrinsic)} · {t("groundingExpectedValueBuyTargetLabel")}{" "}
+            {formatBarePrice(postCheck.expectedValue.buyTarget)} · {t("groundingExpectedValueUpsideLabel")}{" "}
             <span className={postCheck.expectedValue.upsidePct >= 0 ? "text-success" : "text-danger"}>
               {(postCheck.expectedValue.upsidePct * 100).toFixed(1)}%
             </span>

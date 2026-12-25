@@ -44,17 +44,17 @@ const EXTRACT = makeExtract({
   estimates: [makeEstimateRow({ fiscalYear: 2026, ebitda: 15100 })],
 });
 
-function buildResult(): GroundingExtractResponse {
-  const basis = computeBasisReconciliation(EXTRACT);
+function buildResult(extract = EXTRACT): GroundingExtractResponse {
+  const basis = computeBasisReconciliation(extract);
   return {
     blockResults: [],
     failedBlockIds: [],
-    extract: EXTRACT,
+    extract: extract,
     basis,
-    stats: computeMultipleStats(EXTRACT.multiples),
-    grid: computeValuationGrid(EXTRACT, basis),
-    marketImplied: computeMarketImplied(16, "EUR", EXTRACT, basis),
-    impliedExpectations: computeImpliedExpectations(16, "EUR", EXTRACT, basis),
+    stats: computeMultipleStats(extract.multiples),
+    grid: computeValuationGrid(extract, basis),
+    marketImplied: computeMarketImplied(16, "EUR", extract, basis),
+    impliedExpectations: computeImpliedExpectations(16, "EUR", extract, basis),
     warnings: [],
   };
 }
@@ -76,6 +76,12 @@ describe("GroundingPreview", () => {
     expect(grid.getByText("metà ciclo")).toBeInTheDocument();
     expect(grid.getByText("forward")).toBeInTheDocument();
     expect(screen.queryByText(/Last FY/)).not.toBeInTheDocument();
+  });
+
+  it("writes a grid value under 1 with up to four decimals", () => {
+    renderPreview(buildResult({ ...EXTRACT, financials: EXTRACT.financials.map((row) => ({ ...row, sharesDiluted: 315_000 })) }));
+    // Median 3.4 × 14,200 − 11,500 − 3,200 = 33,580, over 315,000 shares.
+    expect(screen.getByText("0.1066")).toBeInTheDocument();
   });
 
   it("labels the raw EV/EBITDA history as provider basis, apart from the same-basis grid", () => {

@@ -122,11 +122,11 @@ describe("AnalystPanel — a lens in three phases written by the server", () => 
     const reconcile = controllableSse();
     fetchMock.mockResolvedValueOnce(blind.response).mockResolvedValueOnce(reconcile.response).mockResolvedValueOnce(finalDone());
     renderPanel();
-    expect(screen.getByText("88.22")).toBeInTheDocument();
+    expect(screen.getByText("88.2")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText(en.analystReviewRerun));
     // The persisted card from the previous run is gone before the new run sends anything.
-    await waitFor(() => expect(screen.queryByText("88.22")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("88.2")).not.toBeInTheDocument());
 
     await act(async () => {
       blind.send({ type: "stage", stage: "blind" });
@@ -244,7 +244,7 @@ describe("AnalystPanel — a lens in three phases written by the server", () => 
       final.send({ type: "stage", stage: "final" });
     });
     expect(screen.getByText(en.analystPhaseFinal)).toBeInTheDocument();
-    expect(screen.getByText("88.22")).toBeInTheDocument();
+    expect(screen.getByText("88.2")).toBeInTheDocument();
     expect(screen.getByTestId("critique").textContent).toBe("old critique");
 
     await act(async () => {
@@ -277,11 +277,11 @@ describe("AnalystPanel — a lens in three phases written by the server", () => 
     vi.mocked(fetchAnalysis).mockResolvedValue(skepticRow({ reviewBlindJson: OLD_BLIND }) as never);
     renderPanel({ initialCritique: null });
 
-    expect(screen.getByText("88.22")).toBeInTheDocument();
+    expect(screen.getByText("88.2")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: en.analystRunButton }).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByText(retryPhase(2)));
     // The card stays while Phase 2 runs.
-    expect(screen.getByText("88.22")).toBeInTheDocument();
+    expect(screen.getByText("88.2")).toBeInTheDocument();
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     expect([bodyOf(fetchMock, 0).phase, bodyOf(fetchMock, 1).phase]).toEqual(["reconcile", "final"]);
@@ -324,12 +324,12 @@ describe("AnalystPanel — a lens in three phases written by the server", () => 
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     vi.mocked(fetchAnalysis).mockRejectedValue(new TypeError("Failed to fetch"));
     renderPanel();
-    expect(screen.getByText("88.22")).toBeInTheDocument();
+    expect(screen.getByText("88.2")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText(en.analystReviewRerun));
 
     expect(await screen.findByText(en.lensCut.replace("{phase}", "1"))).toBeInTheDocument();
-    expect(screen.getByText("88.22")).toBeInTheDocument();
+    expect(screen.getByText("88.2")).toBeInTheDocument();
     expect(screen.getByTestId("critique").textContent).toBe("old critique");
   });
 });
@@ -342,17 +342,17 @@ describe("AnalystPanel after a reload reads the FINAL JSON from *ResultJson", ()
     bull: { fairValue: 98 },
     base: { fairValue: 87 },
     bear: { fairValue: 76 },
-    killPrice: 7.9,
-    revisions: [{ scenario: "base", from: 88.22, to: 87, reason: "a pangolin-sized regulatory cut" }],
+    killPrice: 57.25,
+    revisions: [{ scenario: "base", from: 88.22, to: 87.04, reason: "a pangolin-sized regulatory cut" }],
   };
 
   it("shows the final kill price, the revisions and the final kill_price gate on the blind card", () => {
     renderPanel({ initialResult: JSON.stringify(FINAL), currentPrice: 80 });
 
-    expect(screen.getByText("88.22")).toBeInTheDocument(); // the blind column
-    expect(screen.getByText("7.90")).toBeInTheDocument(); // the final kill price
-    expect(screen.getByText(/a pangolin-sized regulatory cut/)).toBeInTheDocument();
-    expect(screen.getByText(/Final · Kill price declared — 7\.90/)).toBeInTheDocument();
+    expect(screen.getByText("88.2")).toBeInTheDocument(); // the blind column
+    expect(screen.getByText("57.3")).toBeInTheDocument(); // the final kill price
+    expect(screen.getByText(/88\.2 → 87\.0 — a pangolin-sized regulatory cut/)).toBeInTheDocument();
+    expect(screen.getByText(/Final · Kill price declared — 57\.25/)).toBeInTheDocument();
     // Lenses declare no sensitivity grid nor dividend path: the blind gates leave both out.
     expect(screen.queryByText(en.groundingGateSensitivityCenter, { exact: false })).not.toBeInTheDocument();
     expect(screen.queryByText(en.groundingGateDividendCoverage, { exact: false })).not.toBeInTheDocument();
@@ -363,7 +363,7 @@ describe("AnalystPanel after a reload reads the FINAL JSON from *ResultJson", ()
     const partial = JSON.stringify({ method: "EV/EBITDA", sector: "Utilities", currency: "EUR", base: { fairValue: 88.22 } });
     renderPanel({ initialBlind: partial, currentPrice: 80 });
 
-    expect(screen.queryByText("88.22")).not.toBeInTheDocument();
+    expect(screen.queryByText("88.2")).not.toBeInTheDocument();
     expect(screen.getByTestId("critique").textContent).toBe("old critique");
   });
 
@@ -386,7 +386,7 @@ describe("AnalystPanel after a reload reads the FINAL JSON from *ResultJson", ()
     );
 
     expect(screen.getByText(en.analystFinalCardTitle)).toBeInTheDocument();
-    expect(screen.getByText(/✓ Kill price declared — 7\.90/)).toBeInTheDocument();
+    expect(screen.getByText(/✓ Kill price declared — 57\.25/)).toBeInTheDocument();
     // The reader sees the gate's name, never its code.
     expect(screen.queryByText(/kill_price|scenario_order|horizon_consistent/)).not.toBeInTheDocument();
     expect(screen.getByText(/Consistent scenario horizon/)).toBeInTheDocument();
@@ -449,10 +449,10 @@ describe("AnalystPanel — a lens that declares intrinsic values", () => {
 
   it("compares blind and final on the scale of its revisions, not on the buy prices", () => {
     renderAt30(lens(130), FINAL);
-    expect(screen.getByText("130.00")).toBeInTheDocument();
-    expect(screen.getByText("120.00")).toBeInTheDocument();
+    expect(screen.getByText("130")).toBeInTheDocument();
+    expect(screen.getByText("120")).toBeInTheDocument();
     expect(screen.getByText("-7.7%")).toBeInTheDocument();
-    expect(screen.queryByText("84.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("84.0")).not.toBeInTheDocument();
     expect(screen.getByText(`· ${en.intrinsicBarLabel}`)).toBeInTheDocument();
   });
 
@@ -468,16 +468,16 @@ describe("AnalystPanel — a lens that declares intrinsic values", () => {
     // Saved with buy prices alone: 91 at 30% is the same 130.
     const older = { ...lens(130), bull: { fairValue: 105 }, base: { fairValue: 91 }, bear: { fairValue: 56 } };
     renderAt30(older, FINAL);
-    expect(screen.getByText("130.00")).toBeInTheDocument();
+    expect(screen.getByText("130")).toBeInTheDocument();
     expect(screen.getByText("-7.7%")).toBeInTheDocument();
-    expect(screen.queryByText("91.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("91.0")).not.toBeInTheDocument();
   });
 
   it("keeps a lens saved before on its buy prices, blind and final", () => {
     const old = (base: number) => ({ method: "P/E", sector: "U", currency: "EUR", bull: { fairValue: 105 }, base: { fairValue: base }, bear: { fairValue: 56 } });
     renderAt30(old(91), old(84));
-    expect(screen.getByText("91.00")).toBeInTheDocument();
-    expect(screen.getByText("84.00")).toBeInTheDocument();
+    expect(screen.getByText("91.0")).toBeInTheDocument();
+    expect(screen.getByText("84.0")).toBeInTheDocument();
     expect(screen.getByText("-7.7%")).toBeInTheDocument();
     expect(screen.getByText(`· ${en.buyTargetBarLabel}`)).toBeInTheDocument();
   });

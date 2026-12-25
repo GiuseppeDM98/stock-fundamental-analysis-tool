@@ -9,6 +9,7 @@
 // there and a data-label cannot hold a component, so the chips live in the tbody, never
 // in the thead.
 import { useLanguage } from "@/context/language-context";
+import { priceDigits } from "@/lib/format";
 import type { Translations } from "@/lib/i18n/translations";
 import type { GroundedFinancials } from "@/types/grounding";
 import { STATEMENT_FIELD_KIND, type DataSource, type FinancialField, type StatementKind } from "@/types/dataset";
@@ -49,8 +50,10 @@ const FIELD_LABEL_KEY: Record<string, keyof Translations> = {
   enterpriseValue: "datasetFieldEnterpriseValue",
 };
 
-// Per-share figures and ratios get two decimals; amounts (and share counts) none.
-const TWO_DECIMALS = new Set(["eps", "dividendsPerShare", "evEbitda", "evSales", "pe", "pb", "fcfYield", "dividendYield"]);
+// Per-share figures and ratios get two decimals (a per-share figure under 1 up to four, as a
+// price); amounts (and share counts) none.
+const PER_SHARE = new Set(["eps", "dividendsPerShare"]);
+const TWO_DECIMALS = new Set([...PER_SHARE, "evEbitda", "evSales", "pe", "pb", "fcfYield", "dividendYield"]);
 
 const field = (key: string): Field => ({ key, labelKey: FIELD_LABEL_KEY[key], decimals: TWO_DECIMALS.has(key) ? 2 : 0 });
 
@@ -101,8 +104,10 @@ export function DatasetTables({ extract, compact = false }: { extract: GroundedF
   if (tables.length === 0) return null;
 
   const unit = [extract.meta.reportingCurrency, extract.meta.units].filter(Boolean).join(" · ");
-  const format = (value: number | null, decimals: number) =>
-    value == null ? "—" : value.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  const format = (value: number | null, { key, decimals }: Field) =>
+    value == null
+      ? "—"
+      : value.toLocaleString(locale, PER_SHARE.has(key) ? priceDigits(value) : { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 
   return (
     <div className={compact ? "space-y-3" : "space-y-4"}>
@@ -145,7 +150,7 @@ export function DatasetTables({ extract, compact = false }: { extract: GroundedF
                       <td className={`rcell-block ${cell} pr-3 text-slate-300 print:text-slate-800`}>{t(f.labelKey)}</td>
                       {rows.map((r) => (
                         <td key={r.fiscalYear} data-label={String(r.fiscalYear)} className={`${cell} pl-3 text-right tabular-nums text-slate-200 print:text-slate-900`}>
-                          {format(numberAt(r, f.key), f.decimals)}
+                          {format(numberAt(r, f.key), f)}
                         </td>
                       ))}
                     </tr>
