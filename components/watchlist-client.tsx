@@ -6,10 +6,9 @@
 //
 // Each ticker is a card (compact → expandable) that reuses the saved-analyses valuation
 // ruler: it sources the user's latest saved Deep Value analysis per ticker, shows the
-// intrinsic fair value AND the (item-MoS-adjusted) buy target on one bear→bull axis, and —
-// when a red-team Analyst Review exists — the reviewer's fair value + the analysis↔reviewer
-// consensus. The buy target uses the *watchlist item's own* MoS (the user's per-ticker knob),
-// which is distinct from the analysis's MoS.
+// intrinsic fair value AND the buy target on one bear→bull axis, and — when a red-team
+// Analyst Review exists — the reviewer's fair value + the analysis↔reviewer consensus. The
+// buy target is the one every verdict is measured on, at the analysis's margin: a row carries none.
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import type { Route } from "next";
@@ -21,7 +20,7 @@ import type { SavedAnalysis, AnalystAngle } from "@/types/analysis";
 import type { Translations } from "@/lib/i18n/translations";
 import { ValuationRuler, ComparisonTable, type Triple } from "@/components/report/valuation-ruler";
 import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
-import { grossUpToIntrinsic } from "@/lib/report/valuation";
+import { grossUpTriple } from "@/lib/report/valuation";
 import { presentAnalysts, meanTriple } from "@/lib/report/consensus";
 import { latestAnalysisWithValues } from "@/lib/report/latest-analysis";
 import { readValuation } from "@/lib/report/valuation-read";
@@ -57,14 +56,13 @@ const inputClass =
 // ─── Add ticker form ──────────────────────────────────────────────────────────
 
 interface AddFormProps {
-  onAdd: (item: { ticker: string; companyName: string; mosPercent: number; notes?: string }) => Promise<void>;
+  onAdd: (item: { ticker: string; companyName: string; notes?: string }) => Promise<void>;
   t: (key: keyof Translations) => string;
 }
 
 function AddTickerForm({ onAdd, t }: AddFormProps) {
   const [ticker, setTicker] = useState("");
   const [companyName, setCompanyName] = useState("");
-  const [mosPercent, setMosPercent] = useState(0.2);
   const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,10 +76,9 @@ function AddTickerForm({ onAdd, t }: AddFormProps) {
     }
     setLoading(true);
     try {
-      await onAdd({ ticker: ticker.toUpperCase(), companyName, mosPercent, notes: notes || undefined });
+      await onAdd({ ticker: ticker.toUpperCase(), companyName, notes: notes || undefined });
       setTicker("");
       setCompanyName("");
-      setMosPercent(0.2);
       setNotes("");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("errorFailedSave"));
@@ -112,20 +109,6 @@ function AddTickerForm({ onAdd, t }: AddFormProps) {
             placeholder="Apple Inc."
             maxLength={100}
             className={inputClass}
-          />
-        </label>
-        <label className="flex-none sm:w-44">
-          <span className="mb-1 block text-xs text-muted">
-            {t("watchlistMosPercent")}: {(mosPercent * 100).toFixed(0)}%
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={0.8}
-            step={0.05}
-            value={mosPercent}
-            onChange={(e) => setMosPercent(parseFloat(e.target.value))}
-            className="w-full accent-sky-500"
           />
         </label>
       </div>
@@ -167,34 +150,29 @@ interface CardProps {
   refreshingEarnings: boolean;
   onRefreshEarnings: (ticker: string, companyName: string) => void;
   onDelete: (id: string) => void;
-  onSave: (id: string, mosPercent: number, notes: string | null) => Promise<void>;
+  onSave: (id: string, notes: string | null) => Promise<void>;
   t: (key: keyof Translations) => string;
 }
 
 /**
  * One ticker: compact by default (price + verdict + mini ruler), expands to the full
  * valuation ruler + comparison table + edit controls. Reuses the saved-analyses ruler so
- * the two pages read identically. The buy target uses the *watchlist item's* MoS (the user's
- * per-ticker knob), distinct from the analysis's own MoS; reviewer + consensus are secondary
+ * the two pages read identically, buy target included; reviewer + consensus are secondary
  * marks (verdict/Δ% are read on the consensus once a lens ran, as on /analyses).
  */
 function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, refreshingEarnings, onRefreshEarnings, onDelete, onSave, t }: CardProps) {
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [editMos, setEditMos] = useState(item.mosPercent);
   const [editNotes, setEditNotes] = useState(item.notes ?? "");
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // Ruler/table level: intrinsic fair value vs the (item-MoS-adjusted) buy target.
+  // Ruler/table level: intrinsic fair value vs the buy target.
   const [level, setLevel] = useState<"intrinsic" | "buyTarget">("intrinsic");
 
   const currency = analysis?.currency || priceCurrency || "EUR";
-  const itemMos = item.mosPercent; // fraction 0–0.8, the user's per-ticker knob
-  // One read of the analysis against the quote, with the ITEM's margin in place of the
-  // analysis's own: verdict, buy target, distance and signal all come from it.
-  const read = analysis
-    ? readValuation(analysis, { price: currentPrice, currency: priceCurrency }, { mosFractionOverride: itemMos })
-    : null;
+  // One read of the analysis against the quote: verdict, margin, buy target, distance and
+  // signal all come from it.
+  const read = analysis ? readValuation(analysis, { price: currentPrice, currency: priceCurrency }) : null;
   // The price the ruler dot sits on: null when the quote is in another currency than the
   // analysis (the read then carries no verdict either), and then a note says so.
   const isCurrencyMismatch = read?.currencyMismatch ?? false;
@@ -204,42 +182,27 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
     angle === "skeptic" ? t("analystSkeptic") : angle === "optimist" ? t("analystOptimist") : t("analystQuality");
 
   // ── Valuation, derived from the latest saved analysis ──
-  const aMos = (analysis?.mosPercent ?? 0) / 100; // the analysis's own MoS
+  const mos = (read?.mosPercent ?? 0) / 100;
   const hasFV =
     analysis?.fairValueBear != null &&
     analysis?.fairValueBase != null &&
     analysis?.fairValueBull != null;
 
-  // Intrinsic scale: stored fair values are buy targets discounted by the analysis MoS —
-  // gross them back up. Buy-target scale: discount the intrinsic by the *item's* MoS.
-  const toIntrinsic = (v: number) => grossUpToIntrinsic(v, aMos);
-  const toBuyTarget = (v: number) => v * (1 - itemMos);
-  const toIntrinsicTriple = (t3: Triple): Triple => ({
-    bear: toIntrinsic(t3.bear),
-    base: toIntrinsic(t3.base),
-    bull: toIntrinsic(t3.bull),
-  });
-
-  const intrinsic: Triple | null = hasFV
-    ? {
-        bear: toIntrinsic(analysis!.fairValueBear!),
-        base: toIntrinsic(analysis!.fairValueBase!),
-        bull: toIntrinsic(analysis!.fairValueBull!),
-      }
+  // The stored values ARE the buy targets (the analysis's, and each analyst opinion's); the
+  // intrinsic scale is them grossed up by the analysis's margin.
+  const analysisBT: Triple | null = hasFV
+    ? { bear: analysis!.fairValueBear!, base: analysis!.fairValueBase!, bull: analysis!.fairValueBull! }
     : null;
-  // Analyst-panel opinions on the latest analysis, grossed up to the intrinsic scale.
-  const analystsIntrinsic = analysis
-    ? presentAnalysts(analysis).map(({ angle, triple }) => ({ angle, triple: toIntrinsicTriple(triple) }))
+  const analystsBT = analysis
+    ? presentAnalysts(analysis).map(({ angle, triple }) => ({ key: angle, label: analystLabel(angle), triple }))
     : [];
-  // Consensus (mean of base + every analyst) on the intrinsic scale — null until an analyst runs.
-  const consensusIntrinsic: Triple | null =
-    intrinsic && analystsIntrinsic.length > 0
-      ? meanTriple([intrinsic, ...analystsIntrinsic.map((a) => a.triple)])
-      : null;
+  // Consensus (mean of base + every analyst) — none until an analyst runs.
+  const consensusBT = analysisBT && analystsBT.length > 0 ? meanTriple([analysisBT, ...analystsBT.map((a) => a.triple)]) : undefined;
+  const intrinsic = analysisBT ? grossUpTriple(analysisBT, mos) : null;
 
   // Verdict/zones prefer the consensus (base analysis + every analyst lens that ran) over
   // the base analysis alone — the read decides, the same rule as /analyses, the portfolio
-  // and the digest. Its buy target is re-discounted with the ITEM's MoS.
+  // and the digest.
   const verdictBaseIntrinsic = read?.intrinsic.base ?? null;
   const buyTargetBase = read?.buyTarget.base ?? null;
   const verdict: Verdict | null = read?.verdict ?? null;
@@ -254,39 +217,21 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
     v === "buy" ? t("verdictBuy") : v === "watch" ? t("verdictWatch") : t("verdictOver");
 
   // Ruler marks projected to the selected level (axis + zones stay on the intrinsic scale).
-  const projectMark = (v: number) => (level === "buyTarget" ? toBuyTarget(v) : v);
-  const markers = intrinsic
+  const markOf = (buyTarget: Triple) => (level === "buyTarget" ? buyTarget : grossUpTriple(buyTarget, mos)).base;
+  const markers = analysisBT
     ? {
         analysisLabel: level === "intrinsic" ? t("fvShort") : t("buyTargetBarLabel"),
-        analysis: projectMark(intrinsic.base),
-        analysts: analystsIntrinsic.map(({ angle, triple }) => ({
-          key: angle,
-          label: analystLabel(angle),
-          value: projectMark(triple.base),
-        })),
+        analysis: markOf(analysisBT),
+        analysts: analystsBT.map(({ key, label, triple }) => ({ key, label, value: markOf(triple) })),
         consensusLabel: t("consensusLabel"),
-        consensus: consensusIntrinsic ? projectMark(consensusIntrinsic.base) : undefined,
+        consensus: consensusBT ? markOf(consensusBT) : undefined,
       }
     : null;
-
-  // ComparisonTable takes buy-target triples + the item MoS; it re-derives intrinsic.
-  const toBuyTargetTriple = (t3: Triple): Triple => ({
-    bear: toBuyTarget(t3.bear),
-    base: toBuyTarget(t3.base),
-    bull: toBuyTarget(t3.bull),
-  });
-  const analysisBT = intrinsic ? toBuyTargetTriple(intrinsic) : null;
-  const analystsBT = analystsIntrinsic.map(({ angle, triple }) => ({
-    key: angle,
-    label: analystLabel(angle),
-    triple: toBuyTargetTriple(triple),
-  }));
-  const consensusBT = consensusIntrinsic ? toBuyTargetTriple(consensusIntrinsic) : undefined;
 
   async function handleSaveEdit() {
     setSaving(true);
     try {
-      await onSave(item.id, editMos, editNotes || null);
+      await onSave(item.id, editNotes || null);
       setEditing(false);
     } finally {
       setSaving(false);
@@ -325,9 +270,12 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                 ✓ {t("analystReviewBadge")}
               </span>
             )}
-            <span className="shrink-0 rounded-full bg-slate-700/60 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-              MoS −{(itemMos * 100).toFixed(0)}%
-            </span>
+            {/* No analysis, no margin: a ticker never analysed has none to show. */}
+            {read && (
+              <span className="shrink-0 rounded-full bg-slate-700/60 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                MoS −{read.mosPercent.toFixed(0)}%
+              </span>
+            )}
           </div>
 
           {/* Collapsed summary: price + verdict at a glance */}
@@ -421,7 +369,7 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                   <span className="text-slate-400">
                     {" · "}
                     {Math.abs(buyTargetPct).toFixed(0)}%{" "}
-                    {consensusIntrinsic
+                    {consensusBT
                       ? buyTargetPct <= 0
                         ? t("belowBuyTargetConsensusPhrase")
                         : t("aboveBuyTargetConsensusPhrase")
@@ -450,9 +398,9 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                 currency={currency}
               />
 
-              {/* Level toggle — drives the ruler marks + the table (only when the item's
+              {/* Level toggle — drives the ruler marks + the table (only when the
                   margin of safety separates the buy target from the intrinsic value). */}
-              {itemMos > 0 && (
+              {mos > 0 && (
                 <div className="mt-3 inline-flex rounded-md border border-slate-700 p-0.5 text-[11px]">
                   {(["intrinsic", "buyTarget"] as const).map((lv) => (
                     <button
@@ -473,7 +421,7 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                 analysis={analysisBT!}
                 analysts={analystsBT}
                 consensus={consensusBT}
-                mos={itemMos}
+                mos={mos}
                 level={level}
                 currency={currency}
                 labels={{
@@ -494,20 +442,6 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
           {/* Edit form / actions */}
           {editing ? (
             <div className="mt-3 flex flex-col gap-3 border-t border-slate-700/50 pt-3">
-              <label className="flex flex-col gap-1">
-                <span className="text-xs text-muted">
-                  {t("watchlistMosPercent")}: {(editMos * 100).toFixed(0)}%
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={0.8}
-                  step={0.05}
-                  value={editMos}
-                  onChange={(e) => setEditMos(parseFloat(e.target.value))}
-                  className="w-full max-w-xs accent-sky-500"
-                />
-              </label>
               <input
                 value={editNotes}
                 onChange={(e) => setEditNotes(e.target.value)}
@@ -526,7 +460,6 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                 <button
                   onClick={() => {
                     setEditing(false);
-                    setEditMos(item.mosPercent);
                     setEditNotes(item.notes ?? "");
                   }}
                   className="tap rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-muted transition hover:text-slate-100"
@@ -814,7 +747,7 @@ export default function WatchlistClient() {
     });
   }, [items]);
 
-  async function handleAdd(payload: { ticker: string; companyName: string; mosPercent: number; notes?: string }) {
+  async function handleAdd(payload: { ticker: string; companyName: string; notes?: string }) {
     const res = await fetch("/api/watchlist", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -835,15 +768,15 @@ export default function WatchlistClient() {
     setItems((prev) => prev.filter((i) => i.id !== id));
   }
 
-  async function handleSaveItem(id: string, mosPercent: number, notes: string | null) {
+  async function handleSaveItem(id: string, notes: string | null) {
     const res = await fetch(`/api/watchlist/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mosPercent, notes }),
+      body: JSON.stringify({ notes }),
     });
     if (!res.ok) return;
     setItems((prev) =>
-      prev.map((i) => (i.id === id ? { ...i, mosPercent, notes } : i))
+      prev.map((i) => (i.id === id ? { ...i, notes } : i))
     );
   }
 

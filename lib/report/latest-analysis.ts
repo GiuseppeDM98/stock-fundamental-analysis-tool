@@ -87,16 +87,15 @@ export type DigestPriceRead = {
   currencyMismatch: boolean;
 };
 
-/** The digest's read of a watched ticker against the item's buy target (watchlistBuyTarget),
+/** The digest's read of a watched ticker against its buy target (watchlistBuyTarget),
  *  on a quote in the analysis's own currency only: another currency reads "unknown", and
  *  the email says why. */
 export function digestPriceRead(
   price: number | null | undefined,
   quoteCurrency: string | null | undefined,
-  a: SavedAnalysis,
-  itemMosFraction: number
+  a: SavedAnalysis
 ): DigestPriceRead {
-  const read = readValuation(a, { price, currency: quoteCurrency }, { mosFractionOverride: itemMosFraction });
+  const read = readValuation(a, { price, currency: quoteCurrency });
   if (!read || read.verdict == null || read.price == null) {
     return { upside: null, status: "unknown", currencyMismatch: read ? read.currencyMismatch : currencyMismatch(price, quoteCurrency, a) };
   }
@@ -106,9 +105,9 @@ export function digestPriceRead(
   return { upside, status: read.verdict === "buy" ? "under" : "over", currencyMismatch: false };
 }
 
-/** The watchlist's buy target: the verdict basis on the intrinsic scale, re-discounted with
- *  the WATCHLIST ITEM's MoS (a fraction). Never basis.buyTargetBase — that one is already
- *  discounted with the analysis's MoS and would be discounted twice. */
-export function watchlistBuyTarget(a: SavedAnalysis, itemMosFraction: number): number | null {
-  return readValuation(a, null, { mosFractionOverride: itemMosFraction })?.buyTarget.base ?? null;
+/** The watchlist's buy target: the verdict basis (the consensus once a lens ran) discounted by
+ *  the analysis's margin, the one every verdict is measured on (until
+ *  2026-12-25 each watchlist row had a margin of its own, and the same stock two buy prices). */
+export function watchlistBuyTarget(a: SavedAnalysis): number | null {
+  return readValuation(a, null)?.buyTarget.base ?? null;
 }

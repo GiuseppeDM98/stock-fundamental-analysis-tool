@@ -16,7 +16,6 @@ const STARTED = "2026-11-20T10:00:00.000Z";
 const BODY: NewDeepValueBody = {
   ticker: "ORNT",
   language: "English",
-  mosPercent: 25,
   datasetId: "ds1",
   model: "claude-opus-4-8",
   effort: "high",

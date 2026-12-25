@@ -29,6 +29,16 @@ import type {
   ValuationUnits,
 } from "@/components/report/types";
 import { isGateCode } from "@/lib/grounding/gate-codes";
+import {
+  JUDGMENT_LEVELS,
+  MOS_CAP,
+  MOS_FACTOR_CODES,
+  type JudgmentLevel,
+  type MarginOfSafety,
+  type MosFactor,
+  type MosFactorCode,
+  type ValuationJudgments,
+} from "@/lib/report/margin-of-safety";
 import { VALUATION_SAMPLES, type ValuationSample } from "@/lib/report/valuation-samples";
 
 /** What the parser can prove about a JSON block: every scenario may be missing, because
@@ -60,6 +70,13 @@ export const RATIONALE_MAX_CHARS = 2500;
  *  the analyst PATCH, the gates). */
 export function hasFullTriple(result: ParsedAnalystResult | null): result is AnalystResult {
   return !!result && !!result.bull && !!result.base && !!result.bear;
+}
+
+/** Whether every scenario declares its intrinsic value: what a fresh valuation or a lens must
+ *  do to count (the buy price is the server's to write). False on a result saved before
+ *  2026-12-25, which holds buy prices alone. */
+export function hasDeclaredIntrinsic(result: AnalystResult): boolean {
+  return [result.bull, result.base, result.bear].every((s) => s.intrinsic != null && Number.isFinite(s.intrinsic));
 }
 
 // Every fenced JSON block in the text. Kept in sync with stripJsonBlock below — same fence
@@ -139,15 +156,22 @@ function sanitizeScenarioBridge(raw: unknown): ValuationBridge | undefined {
 }
 
 /**
- * Validates one bull/base/bear entry. A scenario without a finite `fairValue` is not a
- * scenario at all and is dropped (undefined); its optional `probability`/`bridge` are
- * dropped individually when malformed.
+ * Validates one bull/base/bear entry, in either of the two shapes it is read in:
+ * - from the model, `intrinsicValue`: kept as `intrinsic`, and as a provisional `fairValue`
+ *   until the server writes the buy price; a `fairValue` written beside it is ignored;
+ * - from a saved row (or a report older than 2026-12-25), `fairValue`, with `intrinsic` when
+ *   the row carries it.
+ * An entry with neither figure finite is not a scenario and is dropped (undefined); its
+ * optional `probability`/`bridge` are dropped individually when malformed.
  */
 export function sanitizeScenario(raw: unknown): Scenario | undefined {
   if (!isObject(raw)) return undefined;
-  const fairValue = finiteNumber(raw.fairValue);
+  const declared = finiteNumber(raw.intrinsicValue);
+  const fairValue = declared ?? finiteNumber(raw.fairValue);
   if (fairValue === undefined) return undefined;
   const scenario: Scenario = { fairValue };
+  const intrinsic = declared ?? finiteNumber(raw.intrinsic);
+  if (intrinsic !== undefined) scenario.intrinsic = intrinsic;
   const probability = finiteNumber(raw.probability);
   if (probability !== undefined) scenario.probability = probability;
   const bridge = sanitizeScenarioBridge(raw.bridge);
@@ -204,6 +228,26 @@ export function sanitizeLeverBasis(raw: unknown): LeverBasis | undefined {
     roe: percentagePoints(raw.roe),
     growth: percentagePoints(raw.growth),
     note: typeof raw.note === "string" ? raw.note.slice(0, DECLARED_TEXT_MAX_CHARS) : "",
+  };
+}
+
+const JUDGMENT_NOTE_MAX_CHARS = 400;
+
+function isJudgmentLevel(value: unknown): value is JudgmentLevel {
+  return (JUDGMENT_LEVELS as readonly unknown[]).includes(value);
+}
+
+/** Both levels from the closed list, or nothing: one judgment alone would be counted with the
+ *  other missing. Case and spaces are forgiven: "High" is the same word, and losing it would
+ *  take points off the margin, the imprudent side. */
+export function sanitizeJudgments(raw: unknown): ValuationJudgments | undefined {
+  if (!isObject(raw)) return undefined;
+  const [cyclicality, predictability] = [raw.cyclicality, raw.predictability].map((v) => (typeof v === "string" ? v.trim().toLowerCase() : v));
+  if (!isJudgmentLevel(cyclicality) || !isJudgmentLevel(predictability)) return undefined;
+  return {
+    cyclicality,
+    predictability,
+    note: typeof raw.note === "string" ? raw.note.slice(0, JUDGMENT_NOTE_MAX_CHARS) : "",
   };
 }
 
@@ -344,8 +388,9 @@ function sanitizeRevisions(raw: unknown): AnalystResult["revisions"] {
  *   still be judged by the gate, not vanish from it.
  * - `dividends` keeps a declared null (a non-payer) apart from an absent or malformed
  *   outlook (no key).
- * - `contract` and `run` are never kept: the server writes them, and only readSavedResult
- *   reads them back from the column. A model block that names one does not get past here.
+ * - `contract`, `run` and `marginOfSafety` are never kept: the server writes them, and only
+ *   readSavedResult reads them back from the column. A model block that names one does not
+ *   get past here.
  *
  * @returns the sanitized result, or null when `raw` isn't a JSON object at all.
  */
@@ -378,6 +423,8 @@ export function sanitizeDeepValueResult(raw: unknown): ParsedAnalystResult | nul
   if (leverBasis) result.leverBasis = leverBasis;
   const dcf = sanitizeDcf(raw.dcf);
   if (dcf) result.dcf = dcf;
+  const judgments = sanitizeJudgments(raw.judgments);
+  if (judgments) result.judgments = judgments;
 
   if ("killPrice" in raw) result.killPrice = finiteNumber(raw.killPrice) ?? null;
   if (typeof raw.killPriceNote === "string" && raw.killPriceNote.trim()) result.killPriceNote = raw.killPriceNote.trim();
@@ -412,8 +459,8 @@ export function contractOf(raw: unknown): number | undefined {
 
 /**
  * The `resultJson` column of a saved analysis: the model's fields through the shared sanitizer,
- * plus what the server itself wrote there (`contract`, `run`), read from the raw column because
- * the sanitizer drops it from any model text. The one reader that turns that column into a
+ * plus what the server itself wrote there (`contract`, `run`, `marginOfSafety`), read from the
+ * raw column because the sanitizer drops it from any model text. The one reader that turns that column into a
  * result; a lens's JSON has no such field and stays on sanitizeDeepValueResult.
  * @returns null when the column is empty, not JSON or not an object.
  */
@@ -431,7 +478,27 @@ export function readSavedResult(resultJson: string | null | undefined): ParsedAn
   if (contract !== undefined) result.contract = contract;
   const run = runFactsOf(raw);
   if (run) result.run = run;
+  const marginOfSafety = marginOfSafetyOf(raw);
+  if (marginOfSafety) result.marginOfSafety = marginOfSafety;
   return result;
+}
+
+/** The computed margin of a stored result, whole or not at all: a percent without its points,
+ *  or points that belong to no known factor, would explain a margin nobody computed. */
+function marginOfSafetyOf(raw: unknown): MarginOfSafety | undefined {
+  const margin = isObject(raw) ? raw.marginOfSafety : undefined;
+  if (!isObject(margin) || !Array.isArray(margin.factors)) return undefined;
+  const percent = finiteNumber(margin.percent);
+  if (percent === undefined || percent < 0 || percent > MOS_CAP) return undefined;
+  const factors: MosFactor[] = [];
+  for (const entry of margin.factors as unknown[]) {
+    if (!isObject(entry) || !(MOS_FACTOR_CODES as readonly unknown[]).includes(entry.code)) return undefined;
+    const points = finiteNumber(entry.points);
+    const value = entry.value === null || isJudgmentLevel(entry.value) ? entry.value : finiteNumber(entry.value);
+    if (points === undefined || value === undefined) return undefined;
+    factors.push({ code: entry.code as MosFactorCode, points, value });
+  }
+  return { percent, factors };
 }
 
 /** The `run` of a stored result, whole or not at all: a half-read one would show a range or a

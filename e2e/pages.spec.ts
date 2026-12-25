@@ -1,7 +1,8 @@
 /**
  * Main pages, signed in as fixture user A. Each test pairs what is visible (seeded decoy
  * words, so the right record is proven on screen) with the database rows it must reflect.
- * Read-only: nothing here mutates data, and every AI action button is left unclicked.
+ * Nothing here leaves the data changed (a test that adds a row removes it), and every AI action
+ * button is left unclicked.
  */
 import type { Page } from "@playwright/test";
 import { test, expect, HISTORY_STUB_POINTS } from "./support/test";
@@ -683,6 +684,62 @@ test("watchlist lists A's items and shows notes when expanded", async ({ page })
   const nsca = page.locator(".card").filter({ hasText: DECOY.cutCompany });
   await expect(nsca).toHaveCount(1);
   await expect(nsca.getByText(/^(BUY|WATCH|OVER FV)/)).toHaveCount(0);
+});
+
+test("the watchlist shows each analysis's margin, never the one an old row still holds", async ({ page }) => {
+  await fixClock(page);
+  // The seed leaves 0.1 on both rows; the analyses say 20 (computed) and 25 (chosen by the user).
+  const rows = await queryAll<{ ticker: string; stored: number; percent: number }>(
+    `SELECT w.ticker, w.mosPercent AS stored, a.mosPercent AS percent FROM WatchlistItem w JOIN Analysis a ON a.ticker = w.ticker AND a.userId = w.userId
+     WHERE a.id IN (?, ?) ORDER BY w.ticker`,
+    [IDS.analysisGrounded, IDS.analysisPanel]
+  );
+  expect(rows).toEqual([
+    { ticker: TICKERS.grounded, stored: 0.1, percent: 20 },
+    { ticker: TICKERS.panel, stored: 0.1, percent: 25 },
+  ]);
+
+  await page.goto("/watchlist");
+  const cardOf = (company: string) => page.locator(".card").filter({ hasText: company });
+  await expect(cardOf(DECOY.groundedCompany).getByText(/^MoS/)).toHaveText("MoS −20%");
+  await expect(cardOf(DECOY.panelCompany).getByText(/^MoS/)).toHaveText("MoS −25%");
+  // 11.40 against 10.32: on the row's 10% it would be a buy.
+  await expect(cardOf(DECOY.groundedCompany).getByText(/^(BUY|WATCH|OVER FV)/)).toHaveText("WATCH +10%");
+  // Never analysed: no margin to show.
+  await expect(cardOf(DECOY.watchlistOnlyCompany).getByText(/^MoS/)).toHaveCount(0);
+});
+
+test("the watchlist adds, edits and removes a row without asking for a margin", async ({ page }) => {
+  await page.goto("/watchlist");
+  await expect(page.getByText(DECOY.watchlistOnlyCompany)).toBeVisible();
+  await expect(page.locator('input[type="range"]')).toHaveCount(0);
+
+  await page.getByPlaceholder("AAPL").fill("BRTS");
+  await page.getByPlaceholder("Apple Inc.").fill("Bertuccia Test Co");
+  await page.getByRole("button", { name: "+ Add ticker" }).click();
+  const card = page.locator(".card").filter({ hasText: "BRTS" });
+  await expect(card.getByText("Bertuccia Test Co")).toBeVisible();
+
+  await card.getByRole("button", { name: "Expand" }).click();
+  await card.getByRole("button", { name: "Edit" }).click();
+  await expect(card.locator('input[type="range"]')).toHaveCount(0);
+  await card.getByPlaceholder("Notes").fill("nota-bertuccia");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(card.getByText("nota-bertuccia")).toBeVisible();
+  const saved = await queryOne<{ notes: string }>("SELECT notes FROM WatchlistItem WHERE userId = ? AND ticker = 'BRTS'", [USER_A.id]);
+  expect(saved?.notes).toBe("nota-bertuccia");
+
+  // Leaves the rows as the seed planted them: other tests count them.
+  await card.getByRole("button", { name: "Delete" }).click();
+  await card.getByRole("button", { name: "Delete" }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => count("SELECT COUNT(*) AS n FROM WatchlistItem WHERE userId = ?", [USER_A.id])).toBe(4);
+});
+
+test("/analyze has no margin to set, and says where it comes from", async ({ page }) => {
+  await page.goto(`/analyze?ticker=${TICKERS.grounded}`);
+  await expect(page.getByText("The margin of safety is computed by the analysis", { exact: false })).toBeVisible();
+  await expect(page.locator('input[type="range"]')).toHaveCount(0);
 });
 
 test("/analyses shows NSCA's cut run with Retry and its live run without, above no card", async ({ page }) => {

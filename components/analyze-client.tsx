@@ -44,8 +44,8 @@ function getStorageItem<T>(key: string, parser: (value: unknown) => T, fallback:
  * which sources its own financials via web search and autonomously picks the
  * valuation method (DCF/DDM/EV-EBITDA/P/B). The legacy Yahoo-data valuation engine
  * and scenario tuning were removed: Deep Value is now the only analysis path, so
- * this component only needs the quote (price header + Deep Value reference price)
- * plus a margin-of-safety control.
+ * this component only needs the quote (price header + Deep Value reference price).
+ * The margin of safety is no input either: the analysis computes its own.
  *
  * Uses the SSR-safe hydration guard to read localStorage and the `?ticker=` URL
  * param (set by advisor chips, watchlist, analyses re-run, and the
@@ -60,7 +60,6 @@ export function AnalyzeClient() {
   const [loadState, setLoadState] = useState<LoadState>("idle");
   const [errorMessage, setErrorMessage] = useState("");
   const [quote, setQuote] = useState<QuoteResponse | null>(null);
-  const [mosPercent, setMosPercent] = useState(25);
   // Lifted from DatasetSection and threaded into the Deep Value POST body below as its
   // datasetId: null/unconfirmed keeps Generate disabled (one path since 2026-11-09).
   const [dataset, setDataset] = useState<{ id: string; extract: GroundedFinancials } | null>(null);
@@ -72,8 +71,6 @@ export function AnalyzeClient() {
   const [resumeId, setResumeId] = useState<string | null>(null);
   // Holds a ticker from ?ticker= URL param so the post-hydration effect can auto-fetch it
   const urlTickerRef = useRef<string | null>(null);
-  // Latest MoS for use inside the async fetch callback (avoids a stale closure)
-  const mosRef = useRef(mosPercent);
 
   // SSR hydration: read URL params + persisted state on client mount only.
   useEffect(() => {
@@ -91,9 +88,7 @@ export function AnalyzeClient() {
     if (urlParam || resumeParam) window.history.replaceState({}, "", window.location.pathname);
 
     const storedTicker = urlTickerRef.current ?? getStorageItem("sfa:lastTicker", (value) => String(value), "AAPL");
-    const storedMos = getStorageItem("sfa:mosPercent", (value) => Number(value), 25);
     setTicker(storedTicker);
-    setMosPercent(Number.isFinite(storedMos) ? storedMos : 25);
     setIsHydrated(true);
   }, []);
 
@@ -107,15 +102,6 @@ export function AnalyzeClient() {
     // fell back to the default (AAPL), so the last ticker never actually persisted.
     window.localStorage.setItem("sfa:lastTicker", JSON.stringify(ticker));
   }, [ticker, isHydrated]);
-
-  // Persist margin of safety and keep the ref in sync for the async fetch callback
-  useEffect(() => {
-    mosRef.current = mosPercent;
-    if (!isHydrated) {
-      return;
-    }
-    window.localStorage.setItem("sfa:mosPercent", String(mosPercent));
-  }, [mosPercent, isHydrated]);
 
   /**
    * Fetches the live quote for a ticker: the price, name and currency this page shows and
@@ -184,7 +170,7 @@ export function AnalyzeClient() {
           </div>
         )}
 
-        {/* Success state: price header, margin-of-safety control, and the AI Deep Value panel.
+        {/* Success state: price header, the margin-of-safety note, and the AI Deep Value panel.
             print:mt-4 / print:-mb-4 keep the PDF laid out as before Tailwind 4: around the
             print:hidden siblings, its space-y puts the 16px gap after the report (collapsing out
             through this block) instead of before it, which would move every page break. */}
@@ -195,29 +181,14 @@ export function AnalyzeClient() {
             transition={{ duration: 0.35 }}
             className="space-y-4 print:mt-4 print:-mb-4"
           >
-            {/* Price header + MoS control are app chrome — the report shell below
+            {/* Price header and margin note are app chrome — the report shell below
                 carries its own masthead, so both are excluded from the PDF export. */}
             <div className="print:hidden">
               <PriceSummary quote={quote} />
             </div>
 
-            {/* Margin of safety — applied to the Deep Value buy targets */}
-            <div className="card print:hidden">
-              <label className="block">
-                <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-muted">
-                  {t("marginOfSafety")} {mosPercent}%
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={80}
-                  step={5}
-                  value={mosPercent}
-                  onChange={(e) => setMosPercent(parseInt(e.target.value, 10))}
-                  className="w-full accent-sky-500"
-                />
-              </label>
-            </div>
+            {/* Where the margin comes from: nothing on this page sets it. */}
+            <p className="max-w-3xl text-xs text-muted print:hidden">{t("marginComputedHint")}</p>
 
             <DatasetSection
               ticker={ticker}
@@ -229,7 +200,6 @@ export function AnalyzeClient() {
             <DeepValuePanel
               ticker={ticker}
               companyName={quote.shortName}
-              mosPercent={mosPercent}
               currentPrice={quote.regularMarketPrice}
               currency={quote.currency}
               dataset={dataset}

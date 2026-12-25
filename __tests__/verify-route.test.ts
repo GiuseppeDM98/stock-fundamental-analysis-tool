@@ -65,7 +65,9 @@ async function events(res: Response): Promise<AiRunEvent[]> {
 }
 const textOf = (evs: AiRunEvent[]) => evs.map((e) => (e.type === "text" ? e.text : "")).join("");
 
-const FINAL = '```json\n{"method":"DCF","sector":"S","currency":"EUR","bull":{"fairValue":12},"base":{"fairValue":10},"bear":{"fairValue":8}}\n```';
+const FINAL = '```json\n{"method":"DCF","sector":"S","currency":"EUR","bull":{"intrinsicValue":140},"base":{"intrinsicValue":120},"bear":{"intrinsicValue":90}}\n```';
+// The contract before: buy prices alone.
+const OLD_FINAL = '```json\n{"method":"DCF","sector":"S","currency":"EUR","bull":{"fairValue":12},"base":{"fairValue":10},"bear":{"fairValue":8}}\n```';
 
 // The saved base result the gates run on (the result column, read before the fence).
 const BASE_RESULT_JSON = JSON.stringify({ method: "EV/EBITDA", sector: "S", currency: "EUR", bull: { fairValue: 12 }, base: { fairValue: 10 }, bear: { fairValue: 8 } });
@@ -87,10 +89,16 @@ const EXTRACT = makeExtract({
   meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }),
   financials: [makeFinancialsRow({ fiscalYear: 2025, ebitda: 1000, netDebt: 500, sharesDiluted: 100 })],
 });
-const BLIND_OBJECT = { method: "DCF", sector: "S", currency: "EUR", bull: { fairValue: 11 }, base: { fairValue: 9 }, bear: { fairValue: 7 } };
+const BLIND_OBJECT = { method: "DCF", sector: "S", currency: "EUR", bull: { intrinsicValue: 130 }, base: { intrinsicValue: 110 }, bear: { intrinsicValue: 80 } };
 const BLIND = "```json\n" + JSON.stringify(BLIND_OBJECT) + "\n```";
-// The commitment as the blind phase persists it.
-const BLIND_COLUMN = JSON.stringify({ ...BLIND_OBJECT, rationale: "Net debt dominates." });
+// The commitment as the blind phase persists it, at the analysis's 20% margin.
+const BLIND_COLUMN = JSON.stringify({
+  ...BLIND_OBJECT,
+  bull: { fairValue: 104, intrinsic: 130 },
+  base: { fairValue: 88, intrinsic: 110 },
+  bear: { fairValue: 64, intrinsic: 80 },
+  rationale: "Net debt dominates.",
+});
 const WARNING = { code: "value_conflict", severity: "warn", fiscalYear: 2025, detail: "ebitda: 1000 (income_statement #1) vs 1100 (other #2)" };
 
 const DATASET_ROW = {
@@ -223,10 +231,10 @@ describe("POST /api/ai/deep-value/verify — phase blind", () => {
     expect(runStreamMock).toHaveBeenCalledTimes(1);
     expect(evs[0]).toEqual({ type: "stage", stage: "blind" });
     expect(textOf(evs)).toBe("");
-    expect(saveLensBlind).toHaveBeenCalledWith("an1", "u1", "skeptic", expect.objectContaining({ rationale: "Net debt dominates.", base: expect.objectContaining({ fairValue: 9 }) }));
+    expect(saveLensBlind).toHaveBeenCalledWith("an1", "u1", "skeptic", expect.objectContaining({ rationale: "Net debt dominates.", base: { fairValue: 88, intrinsic: 110 } }));
     const done = evs.at(-1);
     expect(done).toMatchObject({ type: "done", degraded: false });
-    expect(done?.type === "done" && done.blind?.base.fairValue).toBe(9);
+    expect(done?.type === "done" && done.blind?.base).toEqual({ fairValue: 88, intrinsic: 110 });
   });
 
   it("a new Phase 1 on a lens that already has a critique writes through saveLensBlind, with the block sanitized", async () => {
@@ -236,7 +244,7 @@ describe("POST /api/ai/deep-value/verify — phase blind", () => {
     await events(await POST(blindPhase()));
     expect(saveLensBlind).toHaveBeenCalledTimes(1);
     const written = saveLensBlind.mock.calls[0][3];
-    expect(written.base.fairValue).toBe(9);
+    expect(written.base).toEqual({ fairValue: 88, intrinsic: 110 });
     // A kill price the model wrote as a string is not a number the panel may plot.
     expect(written.killPrice).toBeNull();
   });
@@ -277,7 +285,10 @@ describe("POST /api/ai/deep-value/verify — phase reconcile", () => {
     expect(system).toBe(paramsOf(0).system);
     expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
     expect(messages[0].content).toBe(paramsOf(0).messages[0].content);
-    expect(messages[1].content).toContain('"fairValue": 9');
+    // Back in the model's own shape: its intrinsic value, not the buy price the route wrote.
+    expect(messages[1].content).toContain('"intrinsicValue": 110');
+    expect(messages[1].content).not.toContain("fairValue");
+    expect(messages[2].content).toContain("intrinsic values were bull 130.00 / base 110.00 / bear 80.00");
     expect(messages[1].content).toContain("Net debt dominates.");
     expect(messages[1].content).not.toContain('"rationale"');
     expect(messages[2].content).toContain("--- REPORT UNDER REVIEW ---");
@@ -430,7 +441,7 @@ describe("POST /api/ai/deep-value/verify — phase final", () => {
     expect(params.messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
     expect(params.messages[3].content).toBe(`<!--critique-->\n${CRITIQUE_COLUMN}`);
     expect(params.messages[4].content).toContain("PHASE 3 — emit the FINAL JSON now");
-    expect(params.messages[4].content).toContain("margin of safety of 20%");
+    expect(JSON.stringify(params.messages)).not.toContain("margin of safety");
     expect(params).not.toHaveProperty("tools");
     expect(params).not.toHaveProperty("cache_control");
     expect(runStreamMock.mock.calls[0][3]).toBe(1);
@@ -445,8 +456,42 @@ describe("POST /api/ai/deep-value/verify — phase final", () => {
     await events(await POST(finalPhase()));
     const [id, userId, angle, critique, result] = saveLensResult.mock.calls[0];
     expect([id, userId, angle, critique]).toEqual(["an1", "u1", "skeptic", CRITIQUE_COLUMN]);
-    expect(result.base.fairValue).toBe(10);
+    expect(result.base.intrinsic).toBe(120);
     expect(saveLensCritique).not.toHaveBeenCalled();
+  });
+
+  it("writes the buy prices with the margin of the analysis under review", async () => {
+    // An analysis at 30%: a lens worth 120 buys at 84, in Phase 3 as in Phase 1.
+    analysisFindFirst.mockResolvedValue(analysisRow({ reviewMd: CRITIQUE_COLUMN, mosPercent: 30 }));
+    finalTurn(FINAL);
+    await events(await POST(finalPhase()));
+    const final = saveLensResult.mock.calls[0][4];
+    expect(final.base.intrinsic).toBe(120);
+    expect(final.base.fairValue).toBeCloseTo(84, 10);
+
+    blindTurn(FINAL);
+    await events(await POST(blindPhase()));
+    const blind = saveLensBlind.mock.calls[0][3];
+    expect(blind.base.intrinsic).toBe(120);
+    expect(blind.base.fairValue).toBeCloseTo(84, 10);
+  });
+
+  it("a block with buy prices alone is an error to retry, and no commitment in Phase 1", async () => {
+    finalTurn(OLD_FINAL);
+    expect((await events(await POST(finalPhase()))).at(-1)).toEqual({ type: "error", error: "The final numbers did not arrive: retry.", retryable: true });
+    expect(saveLensResult).not.toHaveBeenCalled();
+
+    blindTurn(OLD_FINAL);
+    expect((await events(await POST(blindPhase()))).at(-1)).toEqual({ type: "done", blind: null, degraded: true });
+  });
+
+  it("answers a commitment saved before intrinsic values were declared, grossed up", async () => {
+    const old = JSON.stringify({ method: "DCF", sector: "S", currency: "EUR", bull: { fairValue: 104 }, base: { fairValue: 88 }, bear: { fairValue: 64 }, rationale: "R." });
+    analysisFindFirst.mockResolvedValue(analysisRow({ reviewMd: CRITIQUE_COLUMN, reviewBlindJson: old }));
+    finalTurn(FINAL);
+    await events(await POST(finalPhase()));
+    expect(paramsOf(0).messages[1].content).toContain('"intrinsicValue": 110');
+    expect(paramsOf(0).messages[2].content).toContain("base 110.00");
   });
 
   it("after a degraded Phase 1 sends three messages: the single-phase review, the critique, the final prompt", async () => {
@@ -468,7 +513,7 @@ describe("POST /api/ai/deep-value/verify — phase final", () => {
   });
 
   it("a JSON without bear is an error to retry, and writes nothing", async () => {
-    finalTurn('```json\n{"method":"DCF","sector":"S","currency":"EUR","bull":{"fairValue":12},"base":{"fairValue":10}}\n```');
+    finalTurn('```json\n{"method":"DCF","sector":"S","currency":"EUR","bull":{"intrinsicValue":12},"base":{"intrinsicValue":10}}\n```');
     expect((await events(await POST(finalPhase()))).at(-1)).toEqual({ type: "error", error: "The final numbers did not arrive: retry.", retryable: true });
     expect(saveLensResult).not.toHaveBeenCalled();
   });

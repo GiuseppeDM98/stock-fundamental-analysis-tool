@@ -33,7 +33,6 @@ export type NewRunInput = {
   ticker: string;
   companyName: string;
   datasetId: string;
-  mosPercent: number;
   reportLanguage: string;
   aiModel: string;
   aiEffort: string;
@@ -47,7 +46,6 @@ export type ResumeInputs = {
   ticker: string;
   companyName: string;
   datasetId: string;
-  mosPercent: number;
   reportLanguage: string | null;
   aiModel: string | null;
   aiEffort: string | null;
@@ -85,7 +83,9 @@ export async function startAnalysisRun(userId: string, input: NewRunInput): Prom
       ticker: input.ticker,
       companyName: input.companyName,
       reportMd: "",
-      mosPercent: input.mosPercent,
+      // The valuation computes the margin and writes it with the numbers. Until then the row is
+      // not an analysis (isDone), so no reader weighs this zero.
+      mosPercent: 0,
       datasetId: input.datasetId,
       reportLanguage: input.reportLanguage,
       aiModel: input.aiModel,
@@ -112,6 +112,9 @@ export type ClaimedPhase = RunHandle &
     priceAtAnalysis: number | null;
     priceCurrency: string | null;
     updateNotesMd: string | null;
+    // The margin on the row: the computed one once the valuation is written, else a leftover
+    // no phase reads.
+    mosPercent: number;
     resultJson: string | null;
     valuationMemo: string | null;
     reportMd: string;
@@ -226,17 +229,19 @@ export async function finishUpdatePhase(handle: RunHandle, updateNotesMd: string
 export const VALUATION_MEMO_MAX_CHARS = 4000;
 
 /**
- * The fixed valuation: the numbers every reader uses once the run is done, and its memo. The
+ * The fixed valuation: the numbers every reader uses once the run is done, the margin of
+ * safety its buy prices were written with (percent), and its memo. The
  * method and sector are trimmed to their columns, the currency kept only as a bare ISO 4217
  * code ("EUR (euro)" would mislabel every figure it travels with). The row stays running:
  * every reader skips it until the report is written.
  * @returns rows touched: 0 when the row was deleted or a newer request owns it.
  */
-export async function finishValuationPhase(handle: RunHandle, { result, memo }: { result: AnalystResult; memo: string }): Promise<number> {
+export async function finishValuationPhase(handle: RunHandle, { result, memo, mosPercent }: { result: AnalystResult; memo: string; mosPercent: number }): Promise<number> {
   const { count } = await db.analysis.updateMany({
     where: attemptWhere(handle),
     data: {
       resultJson: JSON.stringify(result),
+      mosPercent,
       fairValueBull: result.bull.fairValue,
       fairValueBase: result.base.fairValue,
       fairValueBear: result.bear.fairValue,

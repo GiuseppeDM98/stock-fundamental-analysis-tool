@@ -1,5 +1,5 @@
 // DELETE /api/watchlist/[id] — remove a watchlist item (ownership verified)
-// PATCH  /api/watchlist/[id] — update mosPercent or notes
+// PATCH  /api/watchlist/[id] — update notes
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
@@ -8,7 +8,6 @@ import { db } from "@/lib/db";
 type RouteContext = { params: Promise<{ id: string }> };
 
 const patchSchema = z.object({
-  mosPercent: z.number().min(0).max(0.8).optional(),
   notes: z.string().max(500).nullable().optional(),
 });
 
@@ -51,7 +50,6 @@ export async function PATCH(request: Request, context: RouteContext) {
   const updated = await db.watchlistItem.update({
     where: { id },
     data: {
-      ...(body.mosPercent !== undefined && { mosPercent: body.mosPercent }),
       ...(body.notes !== undefined && { notes: body.notes }),
     },
   });

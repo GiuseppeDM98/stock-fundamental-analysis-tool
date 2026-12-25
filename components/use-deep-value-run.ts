@@ -36,7 +36,6 @@ export const DEEP_VALUE_PHASE_TYPICAL_SECONDS: Record<DeepValuePhase, number> = 
 export type NewDeepValueBody = {
   ticker: string;
   language: string;
-  mosPercent: number;
   datasetId: string;
   model: AiModelId;
   effort: AiEffort;

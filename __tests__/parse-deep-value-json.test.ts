@@ -6,7 +6,9 @@ import {
   stripJsonBlock,
   stripTrailingOpenJsonFence,
   parseBlindJson,
+  hasDeclaredIntrinsic,
   hasFullTriple,
+  sanitizeDeepValueResult,
   sanitizeSensitivity,
   sanitizeDividends,
   sanitizeUnits,
@@ -20,6 +22,7 @@ import {
   sanitizeLeverBasis,
   NOTES_START_MARKER,
 } from "@/lib/report/parse-deep-value-json";
+import type { AnalystResult } from "@/components/report/types";
 
 const BLIND_COLUMN = JSON.stringify({ method: "DCF", sector: "Utilities", currency: "EUR", bull: { fairValue: 10 }, base: { fairValue: 8 }, bear: { fairValue: 5 }, rationale: "  Net debt dominates.  " });
 const FINAL_BLOCK = '```json\n{"method":"DCF","sector":"Utilities","currency":"EUR","bull":{"fairValue":11},"base":{"fairValue":9},"bear":{"fairValue":6}}\n```';
@@ -416,5 +419,60 @@ describe("withResultFence — the valuation's JSON closes the saved report", () 
 describe("stripJsonBlock — the web notes marker", () => {
   it("strips the notes start marker", () => {
     expect(stripJsonBlock(`${NOTES_START_MARKER}\n## Results\nFact.`)).not.toContain(NOTES_START_MARKER);
+  });
+});
+
+describe("intrinsic values, buy prices and the computed margin", () => {
+  const block = (scenario: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    sanitizeDeepValueResult({ method: "DCF", currency: "EUR", bull: scenario, base: scenario, bear: scenario, ...extra })!;
+
+  it("reads the model's intrinsicValue, ignoring a fairValue beside it", () => {
+    expect(block({ intrinsicValue: 100, fairValue: 70 }).base).toEqual({ intrinsic: 100, fairValue: 100 });
+  });
+
+  it("keeps both figures of a saved row, and the lone buy price of an older one", () => {
+    expect(block({ fairValue: 70, intrinsic: 100 }).base).toEqual({ fairValue: 70, intrinsic: 100 });
+    expect(block({ fairValue: 70 }).base).toEqual({ fairValue: 70 });
+    expect(block({ intrinsicValue: "100" }).base).toBeUndefined();
+  });
+
+  it("says whether every scenario declares its intrinsic value", () => {
+    const declared = block({ intrinsicValue: 100 }) as AnalystResult;
+    expect(hasDeclaredIntrinsic(declared)).toBe(true);
+    expect(hasDeclaredIntrinsic({ ...declared, bear: { fairValue: 70 } })).toBe(false);
+  });
+
+  it("keeps both judgments or none, the note capped at 400 characters", () => {
+    const judgments = { cyclicality: "high", predictability: "low", note: "n".repeat(500) };
+    expect(block({ intrinsicValue: 1 }, { judgments }).judgments).toEqual({ ...judgments, note: "n".repeat(400) });
+    expect(block({ intrinsicValue: 1 }, { judgments: { ...judgments, note: 3 } }).judgments).toMatchObject({ note: "" });
+    expect(block({ intrinsicValue: 1 }, { judgments: { ...judgments, predictability: " Low" } }).judgments).toMatchObject({ predictability: "low" });
+    for (const bad of [{ ...judgments, cyclicality: "extreme" }, { cyclicality: "high", note: "" }, "high"]) {
+      expect(block({ intrinsicValue: 1 }, { judgments: bad })).not.toHaveProperty("judgments");
+    }
+  });
+
+  const margin = { percent: 25, factors: [{ code: "base", points: 15, value: null }, { code: "scenario_width", points: 5, value: 0.6 }, { code: "cyclical", points: 5, value: "high" }] };
+  const saved = (marginOfSafety: unknown) => readSavedResult(JSON.stringify({ method: "DCF", currency: "EUR", base: { fairValue: 75, intrinsic: 100 }, marginOfSafety }))!;
+
+  it("never keeps a margin the model wrote, and reads the server's back from the column", () => {
+    expect(block({ intrinsicValue: 100 }, { marginOfSafety: margin })).not.toHaveProperty("marginOfSafety");
+    expect(saved(margin).marginOfSafety).toEqual(margin);
+    expect(saved(margin).base).toEqual({ fairValue: 75, intrinsic: 100 });
+  });
+
+  it("drops a malformed margin whole", () => {
+    const withFactor = (factor: unknown) => ({ ...margin, factors: [...margin.factors, factor] });
+    for (const bad of [
+      { ...margin, percent: 55 },
+      { ...margin, percent: "25" },
+      { percent: 25 },
+      withFactor({ code: "lucky", points: 5, value: null }),
+      withFactor({ code: "small_cap", points: "5", value: null }),
+      withFactor({ code: "small_cap", points: 5 }),
+      withFactor({ code: "cyclical", points: 5, value: "extreme" }),
+    ]) {
+      expect(saved(bad)).not.toHaveProperty("marginOfSafety");
+    }
   });
 });

@@ -107,7 +107,8 @@ describe("verdictBasis", () => {
 });
 
 describe("watchlistBuyTarget", () => {
-  it("should re-discount the verdict basis's intrinsic with the item's MoS", () => {
+  it("should be the verdict basis's own buy target, the consensus once a lens ran", () => {
+    // Consensus base (80 + 60) / 2 = 70, already after the analysis's 30%.
     const a = makeAnalysis({
       ...VALUED,
       mosPercent: 30,
@@ -115,26 +116,12 @@ describe("watchlistBuyTarget", () => {
       reviewFairValueBase: 60,
       reviewFairValueBull: 80,
     });
-    const intrinsicBase = verdictBasis(a)!.intrinsicBase;
-    expect(watchlistBuyTarget(a, 0.3)).toBeCloseTo(intrinsicBase * 0.7, 10);
-    expect(watchlistBuyTarget(a, 0.3)).toBeCloseTo(70, 10);
-  });
-
-  it("should use the item's MoS, not the analysis's, when the two differ", () => {
-    // Analysis MoS 30%, consensus base (80+60)/2 = 70 → intrinsic 100; an item at 20% buys at 80.
-    // Returning the analysis's own buy target (70) or discounting it twice (56) both miss it.
-    const a = makeAnalysis({
-      ...VALUED,
-      mosPercent: 30,
-      reviewFairValueBear: 40,
-      reviewFairValueBase: 60,
-      reviewFairValueBull: 80,
-    });
-    expect(watchlistBuyTarget(a, 0.2)).toBeCloseTo(80, 10);
+    expect(watchlistBuyTarget(a)).toBe(70);
+    expect(watchlistBuyTarget(a)).toBe(verdictBasis(a)!.buyTargetBase);
   });
 
   it("should be null without a base fair value", () => {
-    expect(watchlistBuyTarget(makeAnalysis({}), 0.2)).toBeNull();
+    expect(watchlistBuyTarget(makeAnalysis({}))).toBeNull();
   });
 });
 
@@ -174,15 +161,14 @@ describe("getExitSignal", () => {
 });
 
 describe("digestPriceRead", () => {
-  // MoS 0 and an item MoS of 0.25: buy target 80 × 0.75 = 60.
-  it("reads under or over the item's buy target on a comparable quote", () => {
-    const a = makeAnalysis({ ...VALUED, currency: "EUR" });
-    const under = digestPriceRead(50, "EUR", a, 0.25);
+  it("reads under or over the analysis's buy target on a comparable quote", () => {
+    const a = makeAnalysis({ ...VALUED, fairValueBase: 60, fairValueBear: 40, mosPercent: 25, currency: "EUR" });
+    const under = digestPriceRead(50, "EUR", a);
     expect(under).toMatchObject({ status: "under", currencyMismatch: false });
     // (50 − 60) / 60: negative under the buy target.
     expect(under.upside).toBeCloseTo(-0.1667, 4);
-    expect(digestPriceRead(75, "EUR", a, 0.25)).toMatchObject({ status: "over", currencyMismatch: false });
-    expect(digestPriceRead(60, "EUR", a, 0.25)).toMatchObject({ upside: 0, status: "under" });
+    expect(digestPriceRead(75, "EUR", a)).toMatchObject({ status: "over", currencyMismatch: false });
+    expect(digestPriceRead(60, "EUR", a)).toMatchObject({ upside: 0, status: "under" });
   });
 
   it("measures the distance on the buy target, positive above it", () => {
@@ -203,14 +189,14 @@ describe("digestPriceRead", () => {
       qualityFairValueBase: 105,
       qualityFairValueBull: 131.25,
     });
-    const read = digestPriceRead(95, "EUR", a, 0.25);
+    const read = digestPriceRead(95, "EUR", a);
     expect(read.status).toBe("over");
     // (95 − 82.50) / 82.50; on the price it would be 0.1316.
     expect(read.upside).toBeCloseTo(0.1515, 4);
   });
 
   it("reads unknown on a quote in another currency, and flags it", () => {
-    expect(digestPriceRead(5000, "GBp", makeAnalysis({ ...VALUED, currency: "GBP" }), 0.25)).toEqual({
+    expect(digestPriceRead(5000, "GBp", makeAnalysis({ ...VALUED, currency: "GBP" }))).toEqual({
       upside: null,
       status: "unknown",
       currencyMismatch: true,
@@ -224,8 +210,8 @@ describe("a row with a base and no bear", () => {
 
   it("has no verdict basis, no watchlist buy target and an unknown digest read", () => {
     expect(verdictBasis(lone)).toBeNull();
-    expect(watchlistBuyTarget(lone, 0.25)).toBeNull();
-    expect(digestPriceRead(50, "EUR", lone, 0.25)).toEqual({ upside: null, status: "unknown", currencyMismatch: false });
+    expect(watchlistBuyTarget(lone)).toBeNull();
+    expect(digestPriceRead(50, "EUR", lone)).toEqual({ upside: null, status: "unknown", currencyMismatch: false });
     expect(getExitSignal(500, "EUR", [lone])).toEqual({ triggered: false, fairValueBase: null, currencyMismatch: false });
   });
 });

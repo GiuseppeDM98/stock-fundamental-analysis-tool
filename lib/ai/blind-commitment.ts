@@ -16,28 +16,30 @@
 //
 // Pure (no I/O) so the selection rules are unit-testable without a stream.
 import type { DeepValueResult } from "@/components/report/types";
+import { savedIntrinsicTriple } from "@/lib/report/valuation";
 import { CRITIQUE_START_MARKER, RATIONALE_MAX_CHARS, type Phase1Quote } from "@/lib/report/parse-deep-value-json";
 
 const JSON_FENCE_RE = /```json\n([\s\S]*?)\n```/g;
 
 export type BlindCommitment = {
-  // The parsed commitment — guaranteed to carry numeric bull/base/bear fair values.
-  result: DeepValueResult;
+  // The parsed block as the model wrote it — guaranteed to carry numeric bull/base/bear
+  // intrinsic values. The caller sanitizes it.
+  result: unknown;
   // The model's text after the commitment's fence, trimmed, at most RATIONALE_MAX_CHARS.
   rationale: string;
 };
 
-function hasAllFairValues(value: unknown): value is DeepValueResult {
+function hasAllIntrinsicValues(value: unknown): boolean {
   if (value == null || typeof value !== "object") return false;
-  const v = value as Record<string, { fairValue?: unknown } | undefined>;
-  return (["bull", "base", "bear"] as const).every((s) => typeof v[s]?.fairValue === "number");
+  const v = value as Record<string, { intrinsicValue?: unknown } | null | undefined>;
+  return (["bull", "base", "bear"] as const).every((s) => typeof v[s]?.intrinsicValue === "number");
 }
 
 /**
  * Find the Phase-1 commitment in Phase-1 text.
  *
  * Scans every ```json fence in order and returns the FIRST one that parses and carries
- * all three scenario fair values — so a malformed or partial block (an aborted draft, an
+ * all three scenario intrinsic values — so a malformed or partial block (an aborted draft, an
  * illustrative snippet) cannot hide a valid commitment emitted after it. The prose after
  * that fence is its rationale; prose before it is ignored.
  *
@@ -52,7 +54,7 @@ export function pickBlindCommitment(turn1Text: string): BlindCommitment | null {
     } catch {
       continue;
     }
-    if (hasAllFairValues(parsed)) {
+    if (hasAllIntrinsicValues(parsed)) {
       const after = turn1Text.slice((match.index ?? 0) + match[0].length);
       return { result: parsed, rationale: after.trim().slice(0, RATIONALE_MAX_CHARS) };
     }
@@ -61,13 +63,23 @@ export function pickBlindCommitment(turn1Text: string): BlindCommitment | null {
 }
 
 /**
- * The assistant turn of Phase 2: the commitment as the JSON fence Phase 1 wrote (its
- * rationale and the route's quote left out of the JSON), then the rationale as prose — only
- * what the model produced itself, no thinking, no tool calls.
+ * The assistant turn of Phase 2: the commitment as the JSON fence Phase 1 wrote, then the
+ * rationale as prose — only what the model produced itself, no thinking, no tool calls. So
+ * each scenario goes back in the model's own shape (`intrinsicValue`), without the buy price
+ * the server added, and the rationale and the route's quote stay out of the JSON.
+ * @param mosFraction the analysis's margin: a commitment saved before 2026-12-25 holds buy
+ *   prices alone, and its Phase 2 may still be to run.
  */
-export function buildBlindAssistantTurn(blind: DeepValueResult & { rationale?: string; phase1Quote?: Phase1Quote }, rationale: string): string {
+export function buildBlindAssistantTurn(blind: DeepValueResult & { rationale?: string; phase1Quote?: Phase1Quote }, rationale: string, mosFraction: number): string {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { rationale: _omitted, phase1Quote: _quote, ...json } = blind;
+  const { rationale: _omitted, phase1Quote: _quote, ...rest } = blind;
+  const intrinsic = savedIntrinsicTriple(blind, mosFraction);
+  const asWritten = (name: "bull" | "base" | "bear") => {
+    const { probability, bridge } = blind[name];
+    return { intrinsicValue: intrinsic[name], probability, bridge };
+  };
+  // The keys keep the order of the template the model followed.
+  const json = { ...rest, bull: asWritten("bull"), base: asWritten("base"), bear: asWritten("bear") };
   return "```json\n" + JSON.stringify(json, null, 2) + "\n```\n\n" + rationale;
 }
 

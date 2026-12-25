@@ -116,7 +116,7 @@ describe("POST /api/ai/advisor — per-ticker summaries", () => {
   });
 
   it("should read finished analyses without the text blobs, and watchlist and earnings in one query each", async () => {
-    watchlistFindMany.mockResolvedValue([{ ticker: "SEEN", mosPercent: 0.25 }]);
+    watchlistFindMany.mockResolvedValue([{ ticker: "SEEN" }]);
     earningsFindMany.mockResolvedValue([
       { ticker: "SEEN", nextEarningsDate: new Date("2099-01-15T00:00:00.000Z"), confidence: "confirmed", fetchedAt: new Date("2026-03-02T00:00:00.000Z") },
     ]);
@@ -130,8 +130,9 @@ describe("POST /api/ai/advisor — per-ticker summaries", () => {
     expect(earningsFindMany).toHaveBeenCalledTimes(1);
     expect(earningsFindMany.mock.calls[0][0].where).toEqual({ userId: "u1" });
     const seen = lines.find((l) => l.startsWith("- SEEN ["))!;
-    // Fair value 100 discounted by the item's own 25%.
-    expect(seen).toContain("watchlist target 75.00");
+    expect(seen).toContain("on watchlist");
+    expect(lines.find((l) => l.startsWith("- HELD ["))).not.toContain("on watchlist");
+    expect(watchlistFindMany.mock.calls[0][0].select).toEqual({ ticker: true });
     expect(seen).toContain("next earnings 2099-01-15 (confirmed)");
   });
 

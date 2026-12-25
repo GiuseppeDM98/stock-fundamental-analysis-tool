@@ -98,8 +98,7 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
     // Stored fair values (analysis + analysts) are MoS-adjusted buy targets discounted by the
     // analysis's own MoS — gross them back up to the intrinsic fair value. This is the
     // REPORT's own triple (the email's "Analisi" row), not the base the verdict is measured
-    // on. The digest then re-applies the *watchlist item's* own MoS to that base to get the
-    // buy target (watchlistBuyTarget below).
+    // on; the buy target below is that base discounted by the same margin.
     const aMos = (analysis.mosPercent ?? 0) / 100;
     // latestAnalysisWithValues picked a row with the full bear/base/bull triple.
     const intrinsic: Triple = grossUpTriple(
@@ -122,11 +121,10 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
     const { price: currentPrice, currency } = await fetchQuote(item.ticker);
     // Buy target/status prefer the consensus (analysis + every analyst that ran) over the
     // base analysis alone — more independent opinions is a more robust signal than one.
-    // watchlistBuyTarget re-discounts the verdict basis (the consensus base, else the
-    // report's) with the item's MoS: the same rule the watchlist page uses.
-    const adjustedBase = watchlistBuyTarget(valued, item.mosPercent)!;
+    // The same buy target the watchlist page and /analyses show.
+    const adjustedBase = watchlistBuyTarget(valued)!;
     // Only a quote in the analysis's own currency is weighed against the buy target.
-    const { upside, status, currencyMismatch } = digestPriceRead(currentPrice, currency, valued, item.mosPercent);
+    const { upside, status, currencyMismatch } = digestPriceRead(currentPrice, currency, valued);
 
     const lots = lotsByTicker.get(item.ticker) ?? [];
     const holding = aggregateOpenLots(lots);
@@ -149,7 +147,7 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
       consensusBase: consensus?.base ?? null,
       consensusBull: consensus?.bull ?? null,
       currentPrice,
-      mosPercent: item.mosPercent,
+      mosPercent: aMos,
       adjustedBase,
       upside,
       status,

@@ -95,7 +95,7 @@ export async function POST(request: Request) {
           select: ANALYSIS_SUMMARY_SELECT,
         }),
         // One query each for the whole user, not one per ticker.
-        db.watchlistItem.findMany({ where: { userId }, select: { ticker: true, mosPercent: true } }),
+        db.watchlistItem.findMany({ where: { userId }, select: { ticker: true } }),
         db.earningsEstimate.findMany({
           where: { userId },
           select: { ticker: true, nextEarningsDate: true, confidence: true, fetchedAt: true },
@@ -115,7 +115,7 @@ export async function POST(request: Request) {
       }
       const lotsByTicker = new Map<string, typeof positions>();
       for (const p of positions) lotsByTicker.set(p.ticker, [...(lotsByTicker.get(p.ticker) ?? []), p]);
-      const watchlistByTicker = new Map(watchlistItems.map((w) => [w.ticker, w]));
+      const watchedTickers = new Set(watchlistItems.map((w) => w.ticker));
       const earningsByTicker = new Map(earningsEstimates.map((e) => [e.ticker, e]));
 
       // Fetch authoritative live prices and inject them as ground truth. Without this the
@@ -157,7 +157,7 @@ export async function POST(request: Request) {
           positions: lots,
           // One currency for the holding, or none when the lots mix currencies (no P&L then).
           positionCurrency: lots.length > 0 && lots.every((l) => l.currency === lots[0].currency) ? lots[0].currency : null,
-          watchlistItem: watchlistByTicker.get(ticker) ?? null,
+          onWatchlist: watchedTickers.has(ticker),
           earnings: earnings
             ? {
                 nextEarningsDate: earnings.nextEarningsDate ? earnings.nextEarningsDate.toISOString() : null,

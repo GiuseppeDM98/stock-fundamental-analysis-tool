@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  buildAnalystBlindUserPrompt,
   buildAnalystFinalUserPrompt,
   buildAnalystReconcileUserPrompt,
   buildAnalystSystemPrompt,
@@ -55,7 +56,7 @@ const REPORT_HEADINGS = [
 ];
 
 describe("Deep Value valuation prompt — no tools, a rationale, the JSON last", () => {
-  const valuation = buildValuationSystemPrompt({ language: "English", currentDate: "October 11, 2026", mosPercent: 20, grounding: GROUNDING });
+  const valuation = buildValuationSystemPrompt({ language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
 
   it("has no tools and sends every search rule to WEB UPDATE", () => {
     expect(valuation).toContain("## No tools in this step");
@@ -147,7 +148,6 @@ describe("Deep Value valuation prompt — no tools, a rationale, the JSON last",
       currentPrice: 10,
       currency: "EUR",
       currentDate: "October 11, 2026",
-      mosPercent: 20,
       grounding: GROUNDING,
       updateNotes: notes,
       facts: parseUpdateFacts(notes),
@@ -186,8 +186,8 @@ describe("Deep Value report prompt — the fixed numbers explained, in two answe
 
   it("says fairValue is already the buy target, so the margin of safety is not applied twice", () => {
     // A real run (2026-11-22) titled the buy target "Intrinsic Value" and took 20% off it again.
-    expect(report).toContain(`Each scenario's "fairValue" is already the buy target, after the 20% margin of safety`);
-    expect(report).toContain(`Intrinsic Value is "intrinsicPerShare" and Buy Target is "fairValue"`);
+    expect(report).toContain(`Each scenario's "fairValue" is the buy target, after the 20% margin of safety the tool computed`);
+    expect(report).toContain(`Intrinsic Value is "intrinsic" and Buy Target is "fairValue": never apply the margin of safety again.`);
   });
 
   it("carries the ten section headings and no JSON template", () => {
@@ -270,13 +270,13 @@ describe("Deep Value web update prompt — facts with sources, never a valuation
 });
 
 describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON, no sensitivity", () => {
-  const lens = buildAnalystSystemPrompt({ angle: "skeptic", language: "English", currentDate: "October 11, 2026", mosPercent: 20, grounding: GROUNDING });
+  const lens = buildAnalystSystemPrompt({ angle: "skeptic", language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
 
   it("asks Phase 2 for the critique alone, under the word cap, and Phase 3 for the JSON alone", () => {
     expect(lens).toContain(`open with the exact line \`${CRITIQUE_START_MARKER}\`, keep it under 700 words`);
     expect(lens).toContain("Emit NO JSON in this phase.");
     expect(lens).toContain("**PHASE 3 — a last message asks for your numbers.** Emit the FINAL JSON and nothing else");
-    expect(lens).toContain('"to": <your Phase-3 fairValue>');
+    expect(lens).toContain('"from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>');
     expect(lens).toContain(
       `- Phase 2: close the critique with this disclaimer, written in English: "⚠️ This review is for informational purposes only and does not constitute financial advice.". Do not write anything before the \`${CRITIQUE_START_MARKER}\` line, and no JSON block.`
     );
@@ -305,7 +305,7 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
   });
 
   it("keeps Phase 1 JSON-first and Phase 2 a critique with no JSON", () => {
-    const blind = buildAnalystSystemPrompt({ angle: "optimist", mosPercent: 20, currentDate: "October 11, 2026", grounding: GROUNDING });
+    const blind = buildAnalystSystemPrompt({ angle: "optimist", currentDate: "October 11, 2026", grounding: GROUNDING });
     expect(blind).toContain("Commit to it from the data and anchors given below plus web search alone, in the JSON block below, followed by a rationale");
     expect(blind).toContain("Emit NO JSON in this phase.");
     expect(blind.split(`"method": "<${METHODS}>"`)).toHaveLength(3);
@@ -313,7 +313,7 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
   });
 
   it("scopes the closing rules per phase, with the disclaimer in the critique's language", () => {
-    const blind = buildAnalystSystemPrompt({ angle: "optimist", mosPercent: 20, currentDate: "October 11, 2026", language: "Italiano", grounding: GROUNDING });
+    const blind = buildAnalystSystemPrompt({ angle: "optimist", currentDate: "October 11, 2026", language: "Italiano", grounding: GROUNDING });
     expect(blind).toContain("- Phase 1: the JSON block opens your answer and the rationale follows it; no critique marker, no disclaimer.");
     expect(blind).toContain(
       `- Phase 2: close the critique with this disclaimer, written in Italiano: "⚠️ This review is for informational purposes only and does not constitute financial advice.". Do not write anything before the \`${CRITIQUE_START_MARKER}\` line, and no JSON block.`
@@ -336,18 +336,66 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
     expect(review).not.toContain("JSON block");
   });
 
-  it("asks Phase 3 for the JSON alone, with the margin of safety and no tool", () => {
-    const final = buildAnalystFinalUserPrompt({ language: "English", mosPercent: 20 });
+  it("asks Phase 3 for the JSON alone, with no margin of safety and no tool", () => {
+    const final = buildAnalystFinalUserPrompt({ language: "English" });
     expect(final).toContain("PHASE 3 — emit the FINAL JSON now, and nothing else");
-    expect(final).toContain("margin of safety of 20% (intrinsic value × 0.80)");
     expect(final).toContain("No tool is available in this step.");
-    expect(buildAnalystFinalUserPrompt({ language: "English" })).not.toContain("margin of safety");
+    expect(final).not.toContain("margin of safety");
   });
 
   it("derives the current year from the date in the lens prompt too", () => {
     expect(lens).toContain("may be 2025 or 2024");
     expect(lens).toContain("Never assume a different current year than 2026.");
     expect(lens).not.toContain("current year is 2025");
+  });
+});
+
+// Since 2026-12-25 the code computes the margin and writes the buy prices: the model that
+// values, and the lenses that review, declare intrinsic values and are given no margin.
+describe("the margin of safety is the tool's, not the model's", () => {
+  // Nothing but the builders' own words: no report, no figure, no notes.
+  const EMPTY = buildGroundingPromptContext([], makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }) }), null, "EUR", [], null);
+  const lensMessages = [
+    buildAnalystBlindUserPrompt({ ticker: "T", language: "English", grounding: EMPTY }),
+    buildAnalystUserPrompt({ angle: "skeptic", ticker: "T", reportMd: "", language: "English", grounding: EMPTY }),
+    buildAnalystReconcileUserPrompt({ ticker: "T", reportMd: "", language: "English", blind: { bull: 12, base: 10, bear: 8 } }),
+    buildAnalystFinalUserPrompt({ language: "English" }),
+  ];
+  const valuationMessages = [
+    buildValuationSystemPrompt({ language: "English", grounding: EMPTY }),
+    buildValuationUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", grounding: EMPTY, updateNotes: "", facts: null }),
+  ];
+  const lensSystems = (["skeptic", "optimist", "quality"] as const).map((angle) => buildAnalystSystemPrompt({ angle, grounding: EMPTY }));
+
+  it("names no margin and asks no buy target of the valuation or of a lens", () => {
+    for (const text of [...valuationMessages, ...lensSystems, ...lensMessages]) {
+      expect(text).not.toMatch(/margin of safety of/i);
+      expect(text).not.toMatch(/buy target/i);
+      expect(text).not.toContain("fairValue");
+    }
+  });
+
+  it("asks every scenario for its intrinsic value, and the valuation alone for the two judgments", () => {
+    expect(valuationMessages[0].split('"intrinsicValue": <')).toHaveLength(4);
+    expect(valuationMessages[0]).toContain('"judgments": { "cyclicality": "low" | "medium" | "high"');
+    expect(valuationMessages[0]).toContain("never about the price, the investor or the size of the upside");
+    for (const lens of lensSystems) {
+      expect(lens.split('"intrinsicValue": <')).toHaveLength(7); // three scenarios in each of two templates
+      expect(lens).not.toContain('"judgments"');
+    }
+  });
+
+  it("tells the report who computed the margin and where its factors are", () => {
+    const report = buildReportSystemPrompt({ mosPercent: 30 });
+    expect(report).toContain("it was computed by the tool");
+    expect(report).toContain('"marginOfSafety.factors"');
+    // The points of a real run added up to 45 under a margin of 40, and its report did not say why.
+    expect(report).toContain("The margin stops at 40%: when the points add up to more, say so.");
+    // A real Italian run (2026-12-25) printed «FIXED VALUATION, alla voce "marginOfSafety.factors"».
+    expect(report).toContain("Never write the name of a block of the user message or of a JSON field");
+    expect(report).not.toContain("the user's chosen input");
+    const message = buildReportUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", language: "English", mosPercent: 30, grounding: EMPTY, updateNotes: "", resultJson: "{}", memo: "" });
+    expect(message).toContain("The margin of safety is 30%, computed by the tool");
   });
 });
 

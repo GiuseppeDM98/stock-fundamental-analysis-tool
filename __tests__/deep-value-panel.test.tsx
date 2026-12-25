@@ -63,7 +63,7 @@ function mockWholeRun(fetchMock: ReturnType<typeof vi.fn>, finished = row({ runS
 }
 
 const panel = (props: Record<string, unknown> = {}) => (
-  <DeepValuePanel ticker="ORNT" companyName="Orient Co" mosPercent={25} currentPrice={150} currency="USD" dataset={DATASET} {...props} />
+  <DeepValuePanel ticker="ORNT" companyName="Orient Co" currentPrice={150} currency="USD" dataset={DATASET} {...props} />
 );
 
 const phaseItem = (phase: DeepValuePhase) => screen.getByTestId("deep-value-phases").querySelector(`[data-phase="${phase}"]`) as HTMLElement;

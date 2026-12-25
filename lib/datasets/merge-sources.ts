@@ -32,12 +32,12 @@ import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
 import { DATASET_WARNING_DETAIL_MAX } from "@/lib/datasets/parse";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { periodEndKey } from "@/lib/grounding/merge";
+import { UNIT_SCALE } from "@/lib/report/units";
 import { normalizeTicker } from "@/lib/ticker";
 
 const VALUE_CONFLICT_TOLERANCE = 0.01;
 
 type Units = NonNullable<GroundingMeta["units"]>;
-const UNIT_SCALE: Record<Units, number> = { units: 1, thousands: 1e3, millions: 1e6, billions: 1e9 };
 
 // The fields on the units scale. Everything else is per share (eps, dividendsPerShare), a
 // multiple or a percentage, and keeps its value across scales.

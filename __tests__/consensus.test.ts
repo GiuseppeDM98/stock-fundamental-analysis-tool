@@ -50,6 +50,12 @@ describe("meanTriple", () => {
       ]),
     ).toEqual({ bear: 15, base: 30, bull: 45 });
   });
+
+  it("leaves no binary noise: a price equal to three equal buy prices is not above their mean", () => {
+    // (0.7 + 0.7 + 0.7) / 3 is 0.6999999999999998.
+    const same = { bear: 0.7, base: 0.7, bull: 0.7 };
+    expect(meanTriple([same, same, same])).toEqual(same);
+  });
 });
 
 describe("baseTriple", () => {

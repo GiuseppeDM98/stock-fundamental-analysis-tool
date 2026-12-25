@@ -28,7 +28,6 @@ import {
   readSavedResult,
   type ParsedAnalystResult,
 } from "@/lib/report/parse-deep-value-json";
-import { toWatchlistMosFraction } from "@/lib/watchlist-mos";
 import { AiSettingsControl } from "@/components/ai-settings-control";
 import { fetchAiSettings } from "@/lib/ai-settings-client";
 import { DEFAULT_AI_SETTINGS, type AiSettings } from "@/types/ai-settings";
@@ -44,7 +43,6 @@ import { DEEP_VALUE_PHASE_LABEL, retryPlanText } from "@/components/analysis-run
 type Props = {
   ticker: string | null;
   companyName?: string;
-  mosPercent?: number;
   currentPrice?: number;
   // Quote currency — needed by <ValuationChecksCard>'s currency guards (the market-
   // implied read must never divide a price in one currency by an EBITDA in another).
@@ -90,7 +88,7 @@ const LANGUAGES = [
   { value: "日本語", label: "🇯🇵 日本語" },
 ];
 
-export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, currentPrice, currency, dataset = null, resumeId = null }: Props) {
+export default function DeepValuePanel({ ticker, companyName, currentPrice, currency, dataset = null, resumeId = null }: Props) {
   const { data: session } = useSession();
   const router = useRouter();
   const { language: globalLanguage, t } = useLanguage();
@@ -122,8 +120,8 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
   // The app's default until fetchAiSettings answers (and if it fails); no floor of its own
   // since 2026-11-20: a valuation runs at the user's default, which the catalog caps at `high`.
   const [aiSettings, setAiSettings] = useState<AiSettings>(DEFAULT_AI_SETTINGS);
-  // Inputs frozen when Generate is pressed — what the checks card and the watchlist describe,
-  // so editing the paste, the MoS slider or the quote after a run can't mislabel it.
+  // Inputs frozen when Generate is pressed — what the checks card describes, so editing the
+  // paste or the quote after a run can't mislabel it.
   const [runInputs, setRunInputs] = useState<DeepValueRunInputs | null>(null);
 
   // Load the user's global AI default once on mount; the panel's own selector then
@@ -153,7 +151,6 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
         setRunInputs({
           ticker: row.ticker,
           companyName: row.companyName,
-          mosPercent: row.mosPercent,
           currentPrice: currentPrice ?? null,
           currency: currency ?? null,
           // The retry runs on the dataset the row names, which the server reads itself.
@@ -203,12 +200,11 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
       router.push("/login");
       return;
     }
-    setRunInputs({ ticker, companyName: companyName ?? ticker, mosPercent, currentPrice: currentPrice ?? null, currency: currency ?? null, dataset, language });
+    setRunInputs({ ticker, companyName: companyName ?? ticker, currentPrice: currentPrice ?? null, currency: currency ?? null, dataset, language });
     setWatchlistStatus("idle");
     run.start({
       ticker,
       language,
-      mosPercent,
       datasetId: dataset.id,
       model: aiSettings.model,
       effort: aiSettings.effort,
@@ -234,19 +230,13 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
   }
 
   async function handleAddToWatchlist() {
-    if (!ticker || !runInputs) return;
+    if (!ticker) return;
     setWatchlistStatus("loading");
     try {
       const res = await fetch("/api/watchlist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ticker,
-          companyName: companyName ?? ticker,
-          // The watchlist stores a FRACTION; the panel's MoS is a percent. The MoS frozen at
-          // Generate, not the slider's current value: the item gets the analysis's MoS.
-          mosPercent: toWatchlistMosFraction(runInputs.mosPercent),
-        }),
+        body: JSON.stringify({ ticker, companyName: companyName ?? ticker }),
       });
       if (res.status === 409) {
         // Already in watchlist (unique constraint)
@@ -256,7 +246,7 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
       if (!res.ok) throw new Error();
       setWatchlistStatus("saved");
     } catch {
-      // Shown, not swallowed: sending the raw percent made this fail silently (2026-10-11).
+      // Shown, not swallowed: a refused body once made this fail silently (2026-10-11).
       setWatchlistStatus("error");
     }
   }
@@ -417,8 +407,8 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
           result={result}
           currentPrice={runPrice ?? undefined}
           priceCurrency={runCurrency ?? undefined}
-          // The MoS the fair values were computed at, not the slider's current value.
-          mosPercent={row?.mosPercent ?? runInputs?.mosPercent ?? mosPercent}
+          // The margin the server computed with the numbers, on the row it wrote.
+          mosPercent={row?.mosPercent ?? 0}
           labels={{
             recapTableTitle: t("recapTableTitle"),
             recapCurrentPrice: t("recapPriceAtAnalysis"),
@@ -443,7 +433,7 @@ export default function DeepValuePanel({ ticker, companyName, mosPercent = 0, cu
         <ValuationChecksCard
           result={result}
           extract={runInputs.dataset.extract}
-          mosPercent={row?.mosPercent ?? runInputs.mosPercent}
+          mosPercent={row?.mosPercent ?? 0}
           currentPrice={runPrice}
           // An unknown quote currency stays unknown: assuming the report's would compare
           // a price in pence with values in pounds.

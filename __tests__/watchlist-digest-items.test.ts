@@ -14,7 +14,7 @@ vi.mock("@/lib/db", () => ({
   db: {
     user: { findUnique: vi.fn(async () => ({ id: "u1", email: "u1@example.test", watchlistEmail: null, watchlistEnabled: true })) },
     watchlistItem: {
-      findMany: vi.fn(async () => [{ ticker: "PNGL", companyName: "Pangolino Test Co", mosPercent: 0.25, addedAt: new Date("2026-10-01") }]),
+      findMany: vi.fn(async () => [{ ticker: "PNGL", companyName: "Pangolino Test Co", mosPercent: 0.1, addedAt: new Date("2026-10-01") }]),
     },
     position: { findMany: vi.fn(async () => []) },
     earningsEstimate: { findMany: vi.fn(async () => []) },
@@ -71,7 +71,9 @@ describe("the watchlist digest's rows", () => {
     expect(item.fairValueBase).toBeCloseTo(100, 10);
     expect(item.fairValueBull).toBeCloseTo(125, 10);
     expect(item.consensusBase).toBeCloseTo(110, 10);
-    expect(item.adjustedBase).toBeCloseTo(82.5, 10);
+    // The analysis's 25%, not the 10% an old watchlist row still holds (that would be 99).
+    expect(item.adjustedBase).toBe(82.5);
+    expect(item.mosPercent).toBe(0.25);
     // (95 − 82.5) / 82.5, positive above the buy target.
     expect(item.upside).toBeCloseTo(0.151515, 6);
     expect(item.status).toBe("over");

@@ -2,7 +2,6 @@ export interface WatchlistItem {
   id: string;
   ticker: string;
   companyName: string;
-  mosPercent: number;
   notes: string | null;
   addedAt: string;
 }
@@ -20,12 +19,10 @@ export interface WatchlistResponse {
 export interface AddWatchlistItemRequest {
   ticker: string;
   companyName: string;
-  mosPercent?: number;
   notes?: string;
 }
 
 export interface PatchWatchlistItemRequest {
-  mosPercent?: number;
   notes?: string | null;
 }
 

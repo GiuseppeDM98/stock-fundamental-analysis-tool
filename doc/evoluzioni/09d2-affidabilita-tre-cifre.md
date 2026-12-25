@@ -1,7 +1,7 @@
 # 09d2 — L'affidabilità accanto al verdetto, la card del margine, tre cifre significative
 
 > **Stato**: scritta il 2026-11-29 dalla revisione del modello ([09-revisione-del-modello.md](09-revisione-del-modello.md) § 2.9, proposta 4) come seconda metà della 09d, divisa in 09d1 e 09d2 alla lettura adversariale (D-189); riletta in modo adversariale il 2026-11-29: 31 rilievi sulla 09d intera, 13 decisioni (D-189, D-190, D-191, D-192, D-195, D-196, D-204, T-118, T-129…T-133).
-> **Branch**: `feature/verdict-reliability` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, i sei motivi di `ReliabilityReason`, il badge del verdetto sulla pagina), 09b unita il 2026-12-24 (i gate di conto, `SEVERE_FAIL_GATES`), 09c unita il 2026-12-25 (`run.samples`, `run.failedGates`, `samplesSpread`, la riga `runSamplesLine`), 09d1 (`marginOfSafety`, `mosSource`, `intrinsic` nel JSON salvato). **La leggono**: 09e (le lenti nell'affidabilità, il digest), 09f e 09g (un gate in più in `ARITHMETIC_GATES` ciascuna), 07b (l'affidabilità sulla pagina del titolo). **Dalla 09a (D-214, 2026-12-24)**: accanto al badge della pagina dell'analisi va scritto il prezzo d'acquisto su cui la distanza è misurata (quello del consenso quando una lente ha girato): oggi si legge «15.2% above buy target (consensus)» accanto a una base del report che non è quella.
+> **Branch**: `feature/verdict-reliability` da `develop`. **Dipende da**: 09a unita il 2026-12-24 (C-28 `readValuation`, i sei motivi di `ReliabilityReason`, il badge del verdetto sulla pagina), 09b unita il 2026-12-24 (i gate di conto, `SEVERE_FAIL_GATES`), 09c unita il 2026-12-25 (`run.samples`, `run.failedGates`, `samplesSpread`, la riga `runSamplesLine`), 09d1 unita il 2026-12-25 (`marginOfSafety`, `mosSource`, `intrinsic` nel JSON salvato; T-171). **La leggono**: 09e (le lenti nell'affidabilità, il digest), 09f e 09g (un gate in più in `ARITHMETIC_GATES` ciascuna), 07b (l'affidabilità sulla pagina del titolo). **Dalla 09a (D-214, 2026-12-24)**: accanto al badge della pagina dell'analisi va scritto il prezzo d'acquisto su cui la distanza è misurata (quello del consenso quando una lente ha girato): oggi si legge «15.2% above buy target (consensus)» accanto a una base del report che non è quella.
 > **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-186, D-187, D-189, D-190, D-191, D-192, D-195, D-196, D-204; scelte T-92, T-101, T-118, T-129…T-133; contratto C-31 (e C-12, C-28, che qui cambiano); regole § 7: 1, 9, 13, 17.
 
 ## 1. Il problema oggi (prove, commit `0590986`; cifre da `revisione3.json`)
@@ -46,7 +46,7 @@ Già prese: D-186 (l'affidabilità non cambia il verdetto), D-187 (tre cifre), T
 - **D-196**: l'Advisor cita l'affidabilità e non consiglia un acquisto o un incremento poggiando su un verdetto ad affidabilità bassa senza dirlo.
 - **D-204**: il segnale debole entra nell'affidabilità come sesto motivo (`weak_signal`) e la pillola sparisce. La regola a conteggio non cambia.
 - **T-129**: l'affidabilità si calcola ogni volta che la riga ha `run`, qualunque sia `mosSource`; senza `run` è `null` e nessun livello si mostra. `weak_signal` si conta solo con un prezzo confrontabile. Nelle liste il badge sta accanto al badge del verdetto e compare solo con lui; la card della pagina mostra il livello anche senza prezzo.
-- **T-130**: il segnale `cross_check_far` si misura sulla base **dell'analisi** (`result.base.intrinsic`, o la colonna risalita), mai su quella del consenso: è la stessa misura del fattore del margine.
+- **T-130**: il segnale `cross_check_far` si misura sulla base **dell'analisi** (`result.base.intrinsic`, o la colonna risalita), mai su quella del consenso: è la stessa misura del fattore del margine. Come lui, questo rapporto e la dispersione passano da `withoutFloatNoise` prima della soglia (T-173 dell'indice): al 25 % esatto il motivo non scatta. Lo stesso per il rapporto finale di `getSignalStrength` (`signal / dispersion`, `lib/report/signal.ts`), oggi non pulito: la sua soglia di 0,15 decide `weak_signal`.
 - **T-131**: l'intervallo dei campioni è sulla scala intrinseca e si mostra solo accanto a una base intrinseca: sulla card dello scenario base, nella riga base della tabella di riepilogo, nella card del margine. In italiano una stima («18,8») e un prezzo («20.00») hanno separatori diversi sulla stessa card: è dichiarato, i prezzi non cambiano formato in questa spec (D-195).
 - **T-132**: il confronto di questa spec non fa richieste nuove: legge gli export delle run di confronto della 09c e della 09d1.
 - **T-133**: la card dei controlli tiene i suoi decimali. Le righe dei gate confrontano due numeri entro l'1 %: a tre cifre la differenza che mostrano sparirebbe.
@@ -93,10 +93,10 @@ export function computeReliability(input: ReliabilityInput): Reliability {
   const reasons: ReliabilityReason[] = [];
   if (samples.length >= 2) {
     const spread = samplesSpread(samples);
-    if (spread != null && spread > SPREAD_HIGH) reasons.push("samples_spread");
+    if (spread != null && withoutFloatNoise(spread) > SPREAD_HIGH) reasons.push("samples_spread");
     if (new Set(samples.map((s) => s.method).filter(Boolean)).size > 1) reasons.push("methods_differ");
   }
-  if (crossCheckIntrinsic != null && baseIntrinsic > 0 && Math.abs(crossCheckIntrinsic - baseIntrinsic) / baseIntrinsic > CROSS_CHECK_FAR) {
+  if (crossCheckIntrinsic != null && baseIntrinsic > 0 && withoutFloatNoise(Math.abs(crossCheckIntrinsic - baseIntrinsic) / baseIntrinsic) > CROSS_CHECK_FAR) {
     reasons.push("cross_check_far");
   }
   if (samples.length >= 2) {
@@ -114,7 +114,7 @@ L'ordine dei motivi è quello del codice: i test e le pagine lo leggono così.
 
 ### 4.2 `readValuation` (`lib/report/valuation-read.ts`, C-28)
 
-Sul risultato già letto dalla 09d1 (`const result = readSavedResult(a.resultJson)`):
+Sul risultato che `readValuation` legge già dalla 09d1 (`readSavedResult(a.resultJson)`, oggi per il solo `marginOfSafety`: qui diventa `const result`):
 
 - `const run = result?.run ?? null`.
 - Campo nuovo `samplesRange: { low: number; high: number; count: number } | null`: con `run.samples.length >= 2`, il minimo e il massimo delle basi e il numero dei campioni; altrimenti `null`. È sulla scala intrinseca.
@@ -147,7 +147,7 @@ Il raggruppamento delle migliaia è quello di default di `Intl` per la lingua: `
 
 **`components/report/margin-reliability-card.tsx`** (client): `MarginReliabilityCard({ read, result }: { read: ValuationRead; result: ParsedAnalystResult })`. Tre blocchi, ognuno assente quando il suo dato manca:
 
-1. **Il margine.** Con `read.mosSource === "analysis"`: il titolo `mosCardTitle` e l'elenco dei fattori di `read.marginOfSafety.factors` che hanno punti, ognuno con la sua etichetta e i punti: «partenza 15 · scenari larghi (98 % del base) +10 · capitalizzazione sotto 300 milioni +5». Sotto, quando `result.judgments` c'è, `judgmentsLine` e la nota. Con `"user"`: `mosCardTitle` seguito da « — » e `mosCardUserChosen`, senza fattori.
+1. **Il margine.** Con `read.mosSource === "analysis"`: il titolo `mosCardTitle` e l'elenco dei fattori di `read.marginOfSafety.factors` che hanno punti, ognuno con la sua etichetta e i punti: «partenza 15 · scenari larghi (98 % del base) +10 · capitalizzazione sotto 300 milioni +5»; quando la somma passa `MOS_CAP` la riga lo dice («si ferma a 40»: T-172). Sotto, quando `result.judgments` c'è, `judgmentsLine` e la nota, che può essere vuota (T-174): allora la sua riga non c'è. Con `"user"`: `mosCardTitle` seguito da « — » e `mosCardUserChosen`, senza fattori.
 2. **L'affidabilità.** Con `read.reliability`: `reliabilityLabel` e sotto i motivi, uno per riga; con zero motivi `reliabilityNoReasons`. Con `null` il blocco manca.
 3. **I campioni.** Con `result.run` di almeno due campioni: la riga `runSamplesLine` della 09c, che si sposta qui da `valuation-checks-card.tsx` (funzione e test compresi) e scrive `low` e `high` con `formatEstimate`, seguiti dalla valuta della valutazione (`result.currency`). Il testo è già quello giusto dal 2026-12-25 (D-218: «tutte con EV/EBITDA», mai «×5», la valuta, la mediana detta, la riga prima del prezzo di mercato); restano due punti da correggere qui: l'intervallo è sull'intrinseco mentre si decide sul prezzo d'acquisto, e «qui sopra». «Qui sopra» vale finché la card sta sotto la tabella dei valori e nessun'altra cifra sta fra le due: qui la riga avrà sopra il margine e l'affidabilità, quindi si propone «the median is the one in the table» / «in tabella c'è la mediana». È un testo dell'owner (D-218): glielo si conferma nella pagina del collaudo, e con lui cambiano i test della 09c e `e2e/pages.spec.ts`. Sulla card dei controlli la riga sparisce.
 
@@ -274,7 +274,7 @@ DB isolato, mai la produzione. Nessun passo dell'owner in questa sessione: la sp
 | Simulazione sulle 25 run del giro coi due soli segnali leggibili run per run (`cross_check_far`, `gate_failed`; dispersione e metodi chiedono campioni sulla stessa nota) | `revisione3.json.reliabilitySim`: CE.MI media in 3 run su 5, RACE.MI media in 5 su 5, le altre alta | è il punto di partenza, non si rifà |
 | CE.MI, due analisi della 09c | non esiste | alta o media. `cross_check_far` in almeno una (nel giro il controllo era lontano in 3 run su 5); bassa solo con un secondo motivo, che si annota |
 | RACE.MI, due analisi della 09c | non esiste | media o bassa: `cross_check_far` in tutte e due (5 su 5 nel giro); alta è un rilievo |
-| ZEST.MI, l'analisi della 09d1 | non esiste | alta o media: nel giro nessun gate fallito e dispersione 12,4 % su note diverse; bassa è un rilievo |
+| ZEST.MI, l'analisi della 09d1 | non esiste | media o bassa: sull'export vero la dispersione dei campioni è oltre la soglia (T-171), quindi un motivo è già acceso; alta è un rilievo |
 | Motivi | — | annotati per ognuna delle cinque analisi, col prezzo usato |
 
 Un livello fuori dall'atteso non blocca la spec: si scrive in `misure-09d2.md` e nella frase d'esito dell'indice, col motivo che l'ha dato.

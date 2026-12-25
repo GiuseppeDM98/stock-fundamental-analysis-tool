@@ -22,6 +22,7 @@ import { formatGroundingForPrompt } from "@/lib/grounding/prompt-format";
 import type { Triple } from "@/lib/report/valuation";
 import { REPORT_START_MARKER, CRITIQUE_START_MARKER, NOTES_START_MARKER } from "@/lib/report/parse-deep-value-json";
 import { formatUpdateFactsForPrompt, stripUpdateFacts, type UpdateFacts } from "@/lib/report/update-facts";
+import { MOS_BASE, MOS_CAP } from "@/lib/report/margin-of-safety";
 import { EQUITY_RISK_PREMIUM_PP } from "@/lib/ai/valuation-constants";
 
 // "Analytical rigor" checklist injected into the Deep Value system prompt
@@ -62,7 +63,10 @@ These are non-negotiable. A valuation that fails them is not defensible.
    - THEN compute the market-implied read as a separate CONTROL: back out what the price already prices in (the implied multiple on your normalized EBITDA/earnings; and for a commodity/cyclical name, the commodity price implied — which requires FIXING the multiple and holding it constant, since you cannot derive an implied commodity price from a multiple alone). Do not stop at "the market implies 5.5x and I anchor at 7.1x, therefore upside". SOLVE FOR WHAT MUST BE TRUE: at your history-anchored multiple, what EBITDA (or growth, or margin) does the current price imply? Then JUDGE whether those implied conditions are plausible. The deterministic anchors give you this number — use it. This turns the report from advocacy into investigation. Report it in the "What must be true for the current price to be right" subsection (§4). If your anchored lever and the market-implied one coincide, state it as a finding ("the market already prices my anchored multiple"), not as your method.
    - Never normalize on a trailing figure that spans a different point in the cycle than the scenario you are pricing (see check 6).
 
-11. **Margin-of-safety adequacy.** Judge whether the applied margin of safety is adequate for the RANGE and cyclicality of the business, rather than applying it mechanically. A small MoS against a wide bull↔bear dispersion (several turns of the multiple, a commodity-driven earnings swing) offers little real protection and is cosmetic — say so plainly. Do NOT change the user's chosen MoS; only judge, in the summary, whether it is sufficient given the dispersion you computed.
+11. **Cyclicality and predictability — two judgments, closed levels.** Declare both in the JSON "judgments", each as "low", "medium" or "high", with one sentence each in "note". They are judgments about the BUSINESS, from the dataset's history and WEB UPDATE — never about the price, the investor or the size of the upside.
+- cyclicality — "high": revenue or operating profit fell by more than a fifth from a peak to the next trough in the dataset's history, or the company sells a commodity, a capital good or a discretionary durable whose volumes follow the cycle. "low": demand is regulated, contracted or a staple, and the history shows no such fall. "medium": everything else.
+- predictability — "high": most of the next three years' revenue is regulated, contracted or recurring, and the company has met its own guidance. "low": revenue rests on a few contracts, products or customers, or the company is early-stage, in a turnaround, or has missed its guidance by a wide margin. "medium": everything else.
+When the evidence is split between two levels, choose the more prudent one (higher cyclicality, lower predictability).
 
 12. **Internal consistency & reconciliation (final check — treat as a linter).** Before emitting the JSON, run these checks and FIX any failure rather than shipping it:
    - Every number used in your scenario calculations matches the figure cited in the corresponding narrative — no bull case that narrates one target but computes with another.
@@ -81,7 +85,7 @@ These are non-negotiable. A valuation that fails them is not defensible.
 
 17. **Second method (mandatory).** Every valuation must be cross-checked with a SECOND, structurally different method, and the delta reconciled explicitly. Pick the method the asset's own economics suggest: a regulated utility has a natural anchor in RAB (EV/RAB, or a regulated/unregulated SOTP) and — where the dividend policy is explicit and the payout is central to the thesis — a DDM. A section explaining WHY you chose your primary method is not a cross-check: a cross-check produces a second number and reconciles it to the first.
 
-18. **Scenario probabilities.** Assign an explicit probability to bull, base and bear (summing to 1). Three scenarios without weights do not produce an expected value, so a statement like "the price is below the buy target in all scenarios" carries far less information than it appears to.
+18. **Scenario probabilities.** Assign an explicit probability to bull, base and bear (summing to 1). Three scenarios without weights do not produce an expected value, so a statement like "the price is below the intrinsic value in all scenarios" carries far less information than it appears to.
 
 19. **Sensitivity honesty.** The 3×3 grid must be recomputed, not interpolated: the corner cells must come from the same model with both levers moved; a grid whose centre differs from your base intrinsic value is a contradiction, not a rounding.
 `;
@@ -132,11 +136,13 @@ Never subtract net debt from a value that is already equity.`;
 
 // One scenario's JSON template line — the SAME contract shape for the base Deep Value
 // report and every analyst lens, so lib/grounding/postcheck.ts can verify a lens's own
-// numbers, not just the base report's. `probability` is unconditional (rigor check 18).
-function scenarioJsonLine(name: "bull" | "base" | "bear", mosPercent: number): string {
+// numbers, not just the base report's. `probability` is unconditional (rigor check 18). The
+// model declares the intrinsic value alone since 2026-12-25: the margin of safety and the buy
+// price are computed by the code (lib/report/margin-of-safety.ts).
+function scenarioJsonLine(name: "bull" | "base" | "bear"): string {
   const unit = BRIDGE_UNIT;
   return `  "${name}": {
-    "fairValue": <buy target after ${mosPercent}% MoS>,
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
     "probability": <0..1 — bull+base+bear should sum to ≈1>,
     "bridge": {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
@@ -146,7 +152,7 @@ function scenarioJsonLine(name: "bull" | "base" | "bear", mosPercent: number): s
       "netDebt": <THIS scenario's net debt, ${unit.money}>,
       "minorities": <THIS scenario's minority interests, ${unit.money}>,
       "shares": <${unit.shares}>,
-      "intrinsicPerShare": <the fair value BEFORE the ${mosPercent}% MoS — NOT the same number as "fairValue" above unless MoS is 0>
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   }`;
 }
@@ -290,7 +296,7 @@ First, upcoming events or triggers (earnings releases, regulatory decisions, pro
 Then a distinct **"Falsification conditions"** paragraph: the specific, observable, near-term evidence that would prove THIS base-case thesis WRONG (e.g. "if the next quarter shows CFFO below €X, or the commodity settles under \$Y, or the segment margin does not recover, the base case is broken"). A catalyst is what makes you right; a falsification condition is what would make you admit you are wrong — state the latter as concrete thresholds against the next reported period, not vague risks.
 
 ## 10. Investment Summary
-A concise synthesis: is this stock attractively valued at the current price? Summarize the moat rating, the base case intrinsic value, and the buy target after applying the ${mosPercent}% margin of safety. State clearly whether the current price is above or below the buy target. Then judge whether the ${mosPercent}% margin of safety is *adequate* given (a) the bull↔bear dispersion you computed and (b) the cyclicality/volatility of the business: explicitly flag when a small MoS is cosmetic relative to a wide valuation range (e.g. a 10% MoS against a bull/bear spread of several turns of the multiple offers little real protection). Do NOT change the ${mosPercent}% figure — it is the user's chosen input — only judge its adequacy.`;
+A concise synthesis: is this stock attractively valued at the current price? Summarize the moat rating, the base case intrinsic value, and the buy target after the ${mosPercent}% margin of safety. State clearly whether the current price is above or below the buy target. Then explain the margin of safety in one short paragraph: it was computed by the tool, and FIXED VALUATION's "marginOfSafety.factors" lists what it is made of (the starting ${MOS_BASE} points and each addition with its measure). Name the factors that added points and what each one means for this company. The margin stops at ${MOS_CAP}%: when the points add up to more, say so. Do NOT judge whether the margin is adequate and do NOT propose another figure: it is not an input of yours.`;
 }
 
 /**
@@ -382,11 +388,9 @@ export function buildUpdateUserPrompt({
 export function buildValuationSystemPrompt({
   language = "English",
   currentDate = "",
-  mosPercent = 0,
 }: {
   language?: string;
   currentDate?: string;
-  mosPercent?: number;
   // Required, unread here: a system prompt is never built without the dataset its rules
   // refer to.
   grounding: GroundingPromptContext;
@@ -434,8 +438,8 @@ ${COST_OF_CAPITAL_BLOCK}
 ## Step 3 — Compute 3 scenarios (Bull / Base / Bear)
 Apply the chosen method with three scenario sets. For each scenario compute:
 - Intrinsic fair value per share
-- Apply a **margin of safety of ${mosPercent}%**: buy target = intrinsic value × (1 − ${mosPercent}/100)
-- Upside/downside of the **buy target** vs current price (%)
+- Upside/downside of the intrinsic value vs current price (%)
+You do not apply a margin of safety and you do not compute a buy price. The tool computes the margin itself — from the width of your scenarios, the distance of your cross-check, the spread of independent valuations of this company when the run makes several, its size, and the two judgments below — and writes the buy price from your intrinsic values.
 
 **DDM**: 2-stage — 10 explicit dividend years + Gordon Growth terminal. Cost of equity via CAPM.
 **EV/EBITDA**: EV = EBITDA × multiple → subtract net debt → subtract minority interests, preferred equity and unfunded pension/decommissioning liabilities → add associates/JVs carried at equity → divide by shares. When consolidated EBITDA includes subsidiaries that are not wholly owned (third-party or JV stakes), the minority share of that value is not shareholders' — never treat EV − net debt as equity.
@@ -447,7 +451,7 @@ ${LEVER_AND_DCF_BLOCK}
 
 **Dividend path (mandatory when the company pays a dividend).** State the latest complete fiscal year's total ordinary DPS (interim + final, specials excluded) and the company's stated payout policy, then project the annual ORDINARY DPS for the next three fiscal years under each scenario, on the same basis as that latest DPS (interim + final, specials excluded), consistent with that scenario's cash generation (rigor check 15: a dividend that FCF cannot cover is a risk, not a support). Report it in the JSON "dividends" field; emit "dividends": null for a non-payer.
 
-**Units.** Every monetary figure inside the bridges (driverValue, netDebt, minorities) is on ONE scale, declared once in "units"; shares are on the same scale (millions of currency ⇔ millions of shares). Per-share values (fairValue, intrinsicPerShare, DPS) are plain currency units.
+**Units.** Every monetary figure inside the bridges (driverValue, netDebt, minorities) is on ONE scale, declared once in "units"; shares are on the same scale (millions of currency ⇔ millions of shares). Per-share values (intrinsicValue, intrinsicPerShare, DPS) are plain currency units.
 
 ${ANALYTICAL_RIGOR_BLOCK}
 ## Step 4 — Output format (MANDATORY — follow exactly)
@@ -460,11 +464,12 @@ First write a rationale of AT MOST 400 words in ${language}: why this method, wh
   "sector": "<sector name, max 80 characters>",
   "currency": "<ISO 4217 code, 3 letters>",
 ${UNITS_JSON_LINE}
-${scenarioJsonLine("bull", mosPercent)},
-${scenarioJsonLine("base", mosPercent)},
-${scenarioJsonLine("bear", mosPercent)},
+${scenarioJsonLine("bull")},
+${scenarioJsonLine("base")},
+${scenarioJsonLine("bear")},
 ${assumptionsCrossCheckJson()},
 ${declaredLeversJson()}
+  "judgments": { "cyclicality": "low" | "medium" | "high", "predictability": "low" | "medium" | "high", "note": "<one sentence for each judgment>" },
   "sensitivity": {
     "leverA": { "name": "<the primary lever, e.g. \\"EV/EBITDA exit multiple\\" or \\"WACC\\">", "values": [<low>, <base>, <high>] },
     "leverB": { "name": "<the operating driver, e.g. \\"EBITDA 2026e\\" or \\"terminal growth\\">", "values": [<low>, <base>, <high>] },
@@ -479,13 +484,9 @@ ${BRIDGE_RULE}
 Write the rationale and every free-text JSON field in ${language}, using ONLY that language's writing system.`;
 }
 
-// The price and MoS clauses of the valuation and report messages: one wording for both.
-function priceClauses(currentDate: string, mosPercent: number): { dateClause: string; mosClause: string } {
-  return {
-    dateClause: currentDate ? ` Today's date: ${currentDate}.` : "",
-    mosClause:
-      mosPercent > 0 ? ` Apply a margin of safety of ${mosPercent}% to all fair values (buy target = intrinsic value × ${(1 - mosPercent / 100).toFixed(2)}).` : "",
-  };
+// What follows the price in the valuation and report messages: one wording for both.
+function priceClauses(currentDate: string): { dateClause: string } {
+  return { dateClause: currentDate ? ` Today's date: ${currentDate}.` : "" };
 }
 
 /**
@@ -498,7 +499,6 @@ export function buildValuationUserPrompt({
   currentPrice,
   currency,
   currentDate = "",
-  mosPercent = 0,
   grounding,
   updateNotes,
   facts,
@@ -507,15 +507,14 @@ export function buildValuationUserPrompt({
   currentPrice: number;
   currency: string;
   currentDate?: string;
-  mosPercent?: number;
   grounding: GroundingPromptContext;
   updateNotes: string;
   // The notes' facts block, parsed; null when they carry none (then every line but the
   // premium says "not found").
   facts: UpdateFacts | null;
 }): string {
-  const { dateClause, mosClause } = priceClauses(currentDate, mosPercent);
-  return `Value ${ticker}. Current price: ${currentPrice.toFixed(2)} ${currency} — this is the authoritative market price of this run. Use it for all upside/downside math.${dateClause}${mosClause}
+  const { dateClause } = priceClauses(currentDate);
+  return `Value ${ticker}. Current price: ${currentPrice.toFixed(2)} ${currency} — this is the authoritative market price of this run. Use it for all upside/downside math.${dateClause}
 
 Take the historical financial data from the authoritative data below and the recent facts from WEB UPDATE. Then choose the appropriate valuation method and compute the fair values for the bull/base/bear scenarios, following the required format.
 
@@ -532,17 +531,19 @@ ${formatGroundingForPrompt(grounding)}`;
  * System prompt of the report, the same in both halves (one prefix for the prompt cache): the
  * numbers are fixed, the report explains them in the ten sections, sections 1-4 in the first
  * answer and 5-10 in the second.
- * Two lines come from the first real runs (2026-11-22): the one saying `fairValue` is already
+ * Two lines come from the first real runs (2026-11-22): the one saying `fairValue` is
  * the buy target (a report titled it "Intrinsic Value" and took the margin of safety off it a
  * second time), and the one translating the English heading template (an Italian report
- * copied the English headings).
+ * copied the English headings). The one against the names of this message's blocks comes from
+ * real Italian reports of December 2026, which cited «RATIONALE» and «FIXED VALUATION» to a
+ * reader who sees neither.
  */
 export function buildReportSystemPrompt({ language = "English", mosPercent = 0 }: { language?: string; mosPercent?: number }): string {
   return `You are a professional financial analyst writing the report of a valuation that is already made.
 
 ## The numbers are fixed
 The user message carries FIXED VALUATION (the JSON) and RATIONALE (why those numbers). They are final: explain them, never change, recompute or contradict them. Every figure you write for a scenario, a bridge, an assumption, the cross-check, the sensitivity grid or the dividend path is the JSON's figure. If something in the valuation looks wrong to you, say so in section 8 as a risk to the estimate; do not correct it.
-Each scenario's "fairValue" is already the buy target, after the ${mosPercent}% margin of safety; its intrinsic value is that scenario's "bridge.intrinsicPerShare". In a scenario heading, Intrinsic Value is "intrinsicPerShare" and Buy Target is "fairValue": never apply the margin of safety to "fairValue" again.
+Each scenario's "fairValue" is the buy target, after the ${mosPercent}% margin of safety the tool computed; its intrinsic value is that scenario's "intrinsic". In a scenario heading, Intrinsic Value is "intrinsic" and Buy Target is "fairValue": never apply the margin of safety again.
 You have no tools. Facts come from the dataset, from WEB UPDATE (cite its sources) and from RATIONALE; add no fact that is in none of them. Write the "Data conflicts" note the rationale lists in section 4.
 Where a section below asks you to compute or value something (the cross-check, what must be true for the current price, the sensitivity, the dividend path), take the figure from FIXED VALUATION and the reasoning from RATIONALE; a reference to a step or a rigor check names a rule the valuation already applied.
 
@@ -557,6 +558,7 @@ Rules:
 - The headings above are a template written in English: translate every heading and subheading into ${language} (keep each section's "## N." number, its order and its figures), never copy their English words.
 - Write the entire report in ${language} — every word, header, and disclaimer. Use ONLY the writing system of ${language}: never emit stray characters from another script (e.g. no CJK/Chinese/Japanese/Korean characters when the language is not one of those). If a foreign-script word slips in, replace it with its ${language} equivalent.
 - Cite your sources (e.g. "According to [source]...")
+- The reader sees the report alone. Never write the name of a block of the user message or of a JSON field (FIXED VALUATION, RATIONALE, WEB UPDATE, "marginOfSafety.factors"): say what it holds, in plain words, and cite the source a fact came from.
 - Close section 10 with this disclaimer, written in ${language}: "⚠️ This report is for informational purposes only and does not constitute financial advice."`;
 }
 
@@ -587,7 +589,8 @@ export function buildReportUserPrompt({
   resultJson: string;
   memo: string;
 }): string {
-  const { dateClause, mosClause } = priceClauses(currentDate, mosPercent);
+  const { dateClause } = priceClauses(currentDate);
+  const mosClause = ` The margin of safety is ${mosPercent}%, computed by the tool (FIXED VALUATION, "marginOfSafety" lists its factors): each scenario's "fairValue" is the buy price after it.`;
   return `Write the report on ${ticker}. Current price: ${currentPrice.toFixed(2)} ${currency} — the authoritative market price of this run.${dateClause}${mosClause}
 
 --- FIXED VALUATION ---
@@ -612,14 +615,14 @@ export function buildReportContinuationPrompt({ language }: { language: string }
 // After a Deep Value report is SAVED, the user can run a panel of up to three
 // independent Opus passes, each reading the same finished report through a distinct
 // LENS and committing to its OWN bull/base/bear valuation (a JSON block after the
-// critique, same MoS-adjusted unit as the report). The app averages the base analysis with every
+// critique; the server writes its buy prices with the analysis's own margin). The app averages the base analysis with every
 // analyst run into a "consensus" and surfaces the disagreement spatially. None of
 // these passes rewrites the report — they stress-test it and give a second opinion
 // before the user acts on a money decision. The JSON is stripped before the critique
 // is rendered via <ReportBody>.
 //
 // The three angles share ALL machinery — the mandatory JSON block, the authoritative-
-// price guard, the MoS convention, the output rules — and differ ONLY in persona and
+// price guard, the output rules — and differ ONLY in persona and
 // focus areas. Rule of Three: one parameterized builder + an angle registry, rather
 // than three near-duplicate prompts to keep in sync.
 //   - skeptic: the original red-team pass — stress-tests the numbers for downside.
@@ -696,7 +699,7 @@ These are the defects prior reviews have repeatedly missed. Check each explicitl
 2. **Method ↔ narrative coherence.** If the thesis leans on segment-specific value (a demerger, stake sales at segment multiples, "unlocking" a division), the math must be a genuine sum-of-the-parts with per-segment multiples — not a single blended multiple on consolidated EBITDA with the SOTP value narrated on top. Flag double-counting.
 3. **Same-basis comparables.** Any peer-multiple discount/premium must compare net debt and EBITDA on the SAME basis (pre- vs post-IFRS 16, same reported/adjusted EBITDA definition) for both the subject and the peers. Flag a "discount vs peers" that may be a perimeter/definition artifact.
 4. **Scenario figures vs the report's own sensitivity.** Check each scenario's operating figure against the sensitivity the report itself states (e.g. "$10/bbl of Brent ≈ €2–3bn of EBITDA"): a bear EBITDA that contradicts the bear's own commodity assumption is an internal contradiction — call it out.
-5. **Anchoring & margin of safety.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked? Is the applied margin of safety adequate for the dispersion and cyclicality, or cosmetic given a wide bull↔bear range?
+5. **Anchoring.** Is the target multiple anchored (the company's own 3–5y distribution + closest peers with a justified discount) or hand-picked?
 6. **Deterministic gates (when provided).** If the user message includes a "DETERMINISTIC GATES" section, it was computed in code from the report's own declared numbers, not your judgment. You must address every gate marked FAIL explicitly in your critique — you may not ignore it.
 `;
 
@@ -711,8 +714,6 @@ const ANALYST_BASIS_CHECK = `7. **Basis reconciliation.** Before judging any mul
  * @param angle - Which lens (skeptic/optimist/quality) — selects persona + focus.
  * @param language - Critique language (e.g. "English", "Italiano")
  * @param currentDate - Today's date string injected from the server
- * @param mosPercent - Margin of safety to apply to the analyst's own fair values,
- *   so its JSON buy targets are directly comparable to the base analysis's.
  *
  * Always the three-phase contract (commit blind, critique against the report, then the
  * final numbers; one request each since 2026-11-20, so each fits Vercel Hobby's 300 s): the
@@ -727,12 +728,10 @@ export function buildAnalystSystemPrompt({
   angle = "skeptic",
   language = "English",
   currentDate = "",
-  mosPercent = 0,
 }: {
   angle?: AnalystAngle;
   language?: string;
   currentDate?: string;
-  mosPercent?: number;
   // Required, unread here, as in buildValuationSystemPrompt: the lens reads the data
   // (extract + anchors + warnings + research notes) from the user prompt, re-read server-side through
   // readAnalysisGrounding (the analysis's dataset, or its legacy groundingJson).
@@ -772,9 +771,9 @@ This review runs across three user messages — you will not always have the rep
   "sector": "<sector name>",
   "currency": "<ISO currency code, e.g. USD, EUR>",
 ${UNITS_JSON_LINE}
-${scenarioJsonLine("bull", mosPercent)},
-${scenarioJsonLine("base", mosPercent)},
-${scenarioJsonLine("bear", mosPercent)},
+${scenarioJsonLine("bull")},
+${scenarioJsonLine("base")},
+${scenarioJsonLine("bear")},
 ${assumptionsCrossCheckJson()}${killPriceLine}
 }
 \`\`\`
@@ -789,17 +788,17 @@ ${assumptionsCrossCheckJson()}${killPriceLine}
   "sector": "<sector name>",
   "currency": "<ISO currency code, e.g. USD, EUR>",
 ${UNITS_JSON_LINE}
-${scenarioJsonLine("bull", mosPercent)},
-${scenarioJsonLine("base", mosPercent)},
-${scenarioJsonLine("bear", mosPercent)},
+${scenarioJsonLine("bull")},
+${scenarioJsonLine("base")},
+${scenarioJsonLine("bear")},
 ${assumptionsCrossCheckJson()}${killPriceLine},
-  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 fairValue for this scenario>, "to": <your Phase-3 fairValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
+  "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact or arithmetic error that justifies the change — required for every entry>" }]
 }
 \`\`\`
 
 ${BRIDGE_RULE}
 
-Each \`fairValue\` is your intrinsic estimate AFTER applying a margin of safety of ${mosPercent}% (buy target = intrinsic × (1 − ${mosPercent}/100)) — same convention as the report under review, so the two are directly comparable.`;
+Each \`intrinsicValue\` is your intrinsic estimate, before any margin of safety. The tool applies the analysis's own margin to every opinion, so they stay directly comparable.`;
 
   return `You are ${cfg.persona}
 ${dateClause}
@@ -874,8 +873,6 @@ export function buildAnalystUserPrompt({
   const groundingSection = `\n\n${formatGroundingForPrompt(grounding)}`;
   const gatesSection = gatesText ? `\n\n${gatesText}` : "";
   const spotCheckUserClause = "spot-check key figures against the dataset, using web search only for newer or qualitative facts";
-  // No margin-of-safety clause since 2026-11-20: this request writes no JSON, and
-  // buildAnalystFinalUserPrompt states the margin when the numbers are asked.
   return `Independently review the following Deep Value report on ${ticker}.${dateClause}${priceClause} Scrutinize its numbers and assumptions through your lens, ${spotCheckUserClause}. Write your critique, opening with the line \`${CRITIQUE_START_MARKER}\`, in ${language}, under ${LENS_CRITIQUE_MAX_WORDS} words; emit no JSON: the final numbers are asked in the next message.
 
 --- REPORT UNDER REVIEW ---
@@ -896,7 +893,6 @@ export function buildAnalystBlindUserPrompt({
   currentDate = "",
   currentPrice,
   currency = "",
-  mosPercent = 0,
   grounding,
 }: {
   ticker: string;
@@ -904,7 +900,6 @@ export function buildAnalystBlindUserPrompt({
   currentDate?: string;
   currentPrice?: number;
   currency?: string;
-  mosPercent?: number;
   grounding: GroundingPromptContext;
 }): string {
   const dateClause = currentDate ? ` Today's date: ${currentDate}.` : "";
@@ -912,10 +907,7 @@ export function buildAnalystBlindUserPrompt({
     currentPrice != null
       ? ` Authoritative current price (live market feed${currentDate ? `, as of ${currentDate}` : ""}): ${currentPrice.toFixed(2)} ${currency}. Treat this as the true current price; do not override it with web-searched quotes.`
       : "";
-  const mosClause = mosPercent > 0
-    ? ` Apply a margin of safety of ${mosPercent}% to your fair values in the JSON block (buy target = intrinsic value × ${(1 - mosPercent / 100).toFixed(2)}).`
-    : "";
-  return `Independently value ${ticker} — this is PHASE 1 of your review. You do NOT have the report yet; it arrives in a later message.${dateClause}${priceClause}${mosClause} Use the authoritative data below plus web search (per the rules above) to commit to your own bull/base/bear valuation in the JSON block, followed by your ≤200-word rationale, in ${language}.
+  return `Independently value ${ticker} — this is PHASE 1 of your review. You do NOT have the report yet; it arrives in a later message.${dateClause}${priceClause} Use the authoritative data below plus web search (per the rules above) to commit to your own bull/base/bear valuation in the JSON block, followed by your ≤200-word rationale, in ${language}.
 
 ${formatGroundingForPrompt(grounding)}`;
 }
@@ -941,8 +933,8 @@ export function buildAnalystReconcileUserPrompt({
   reportMd: string;
   language: string;
   currentDate?: string;
-  // The lens's own Phase-1 commitment (buy-target scale, same unit as the JSON `fairValue`
-  // fields) — echoed back so it cannot silently drift from it.
+  // The lens's own Phase-1 commitment (intrinsic scale, same unit as the JSON
+  // `intrinsicValue` fields) — echoed back so it cannot silently drift from it.
   blind: Triple;
   // Deterministic gates run against the BASE report's own declared bridge, formatted as
   // plain text — present whenever the base JSON has a full triple and a price resolved
@@ -953,7 +945,7 @@ export function buildAnalystReconcileUserPrompt({
 }): string {
   const dateClause = currentDate ? ` Today's date: ${currentDate}.` : "";
   const gatesSection = gatesText ? `\n\n${gatesText}` : "";
-  return `PHASE 2 — here is the finished Deep Value report on ${ticker}.${dateClause} Reconcile your Phase-1 commitment against it: your own bull/base/bear buy targets were bull ${blind.bull.toFixed(2)} / base ${blind.base.toFixed(2)} / bear ${blind.bear.toFixed(2)}. You may revise a scenario ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own; if you have no such fact, restate your Phase-1 number unchanged. Write your critique, opening with the line \`${CRITIQUE_START_MARKER}\`, in ${language}, under ${LENS_CRITIQUE_MAX_WORDS} words; emit no JSON: the final numbers are asked in the next message.${gatesSection}
+  return `PHASE 2 — here is the finished Deep Value report on ${ticker}.${dateClause} Reconcile your Phase-1 commitment against it: your own bull/base/bear intrinsic values were bull ${blind.bull.toFixed(2)} / base ${blind.base.toFixed(2)} / bear ${blind.bear.toFixed(2)}. You may revise a scenario ONLY by citing a specific fact or arithmetic error you did NOT have in Phase 1 — "the report argues X" is NOT a reason on its own; if you have no such fact, restate your Phase-1 number unchanged. Write your critique, opening with the line \`${CRITIQUE_START_MARKER}\`, in ${language}, under ${LENS_CRITIQUE_MAX_WORDS} words; emit no JSON: the final numbers are asked in the next message.${gatesSection}
 
 --- REPORT UNDER REVIEW ---
 ${reportMd}
@@ -961,9 +953,6 @@ ${reportMd}
 }
 
 /** Phase 3 of a lens: the final numbers, after the critique the row already holds. */
-export function buildAnalystFinalUserPrompt({ language, mosPercent = 0 }: { language: string; mosPercent?: number }): string {
-  const mosClause = mosPercent > 0
-    ? ` Fair values are buy targets after a margin of safety of ${mosPercent}% (intrinsic value × ${(1 - mosPercent / 100).toFixed(2)}).`
-    : "";
-  return `PHASE 3 — emit the FINAL JSON now, and nothing else: same shape as Phase 1, plus the mandatory "revisions" array.${mosClause} Every scenario your critique did not argue to move keeps its Phase-1 number unchanged; every revision cites the fact your critique gave for it; with no Phase-1 commitment, "revisions" is empty. Free-text fields in ${language}. No tool is available in this step.`;
+export function buildAnalystFinalUserPrompt({ language }: { language: string }): string {
+  return `PHASE 3 — emit the FINAL JSON now, and nothing else: same shape as Phase 1, plus the mandatory "revisions" array. Every scenario your critique did not argue to move keeps its Phase-1 number unchanged; every revision cites the fact your critique gave for it; with no Phase-1 commitment, "revisions" is empty. Free-text fields in ${language}. No tool is available in this step.`;
 }

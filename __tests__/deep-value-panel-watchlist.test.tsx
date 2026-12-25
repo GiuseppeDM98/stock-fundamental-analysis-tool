@@ -87,12 +87,12 @@ describe("DeepValuePanel — Add to Watchlist and incomplete valuation", () => {
   async function generate(resultJson: string | null, reportMd: string) {
     streamResponses(fetchMock, reportMd);
     vi.mocked(fetchAnalysis).mockResolvedValueOnce(finishedRow(resultJson, reportMd) as unknown as SavedAnalysis);
-    render(<DeepValuePanel ticker="ORNT" companyName="Orient Co" mosPercent={25} currentPrice={150} currency="USD" dataset={DATASET} />);
+    render(<DeepValuePanel ticker="ORNT" companyName="Orient Co" currentPrice={150} currency="USD" dataset={DATASET} />);
     fireEvent.click(screen.getByText(translations.en.deepAnalysisBtn));
   }
 
   it("keeps Generate disabled without a dataset, says why, and calls nothing", () => {
-    render(<DeepValuePanel ticker="ORNT" companyName="Orient Co" mosPercent={25} currentPrice={150} currency="USD" />);
+    render(<DeepValuePanel ticker="ORNT" companyName="Orient Co" currentPrice={150} currency="USD" />);
     const button = screen.getByText(translations.en.deepAnalysisBtn).closest("button")!;
     expect(button).toBeDisabled();
     expect(screen.getByText(translations.en.deepValueNeedsDataset)).toBeInTheDocument();
@@ -106,7 +106,7 @@ describe("DeepValuePanel — Add to Watchlist and incomplete valuation", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).datasetId).toBe("ds1");
   });
 
-  it("reads the numbers from the finished row, and sends the MoS to the watchlist as a fraction", async () => {
+  it("reads the numbers from the finished row, and adds the ticker to the watchlist with no margin", async () => {
     // The stream carries no valuation block at all: the Decision Panel shows on the row's numbers.
     await generate(JSON.stringify(FULL_JSON), "# Report");
     fetchMock.mockResolvedValueOnce(jsonResponse(201, {}));
@@ -117,7 +117,8 @@ describe("DeepValuePanel — Add to Watchlist and incomplete valuation", () => {
     expect(fetchAnalysis).toHaveBeenCalledWith("an1");
     const [url, init] = fetchMock.mock.calls[4];
     expect(url).toBe("/api/watchlist");
-    expect(JSON.parse(init.body).mosPercent).toBe(0.25);
+    expect(JSON.parse(init.body)).toEqual({ ticker: "ORNT", companyName: "Orient Co" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty("mosPercent");
   });
 
   it("says so when the watchlist rejects the add", async () => {

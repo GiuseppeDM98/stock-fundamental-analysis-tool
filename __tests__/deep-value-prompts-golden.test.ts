@@ -58,14 +58,23 @@ const FACTS: UpdateFacts = {
   netDebt: { value: 400, perimeter: "leases included", asOf: "2026-06-30", source: "https://example.com/h1" },
   sharesOutstanding: { value: 100, asOf: "2026-06-30", source: "https://example.com/h1" },
 };
-const RESULT_JSON = JSON.stringify({ method: "EV/EBITDA", currency: "EUR", bull: { fairValue: 12 }, base: { fairValue: 10 }, bear: { fairValue: 8 } });
+// As the server saves it: the declared intrinsic values, the margin it computed (15 of base, 5
+// for a width of 0.6) and the buy prices written with it.
+const RESULT_JSON = JSON.stringify({
+  method: "EV/EBITDA",
+  currency: "EUR",
+  bull: { fairValue: 12, intrinsic: 15 },
+  base: { fairValue: 10, intrinsic: 12.5 },
+  bear: { fairValue: 6, intrinsic: 7.5 },
+  marginOfSafety: { percent: 20, factors: [{ code: "base", points: 15, value: null }, { code: "scenario_width", points: 5, value: 0.6 }] },
+});
 const MEMO = "EV/EBITDA on the FY2025 EBITDA, anchored to the median of the dataset's multiples.";
 
 describe("Deep Value prompts on a dataset — golden", () => {
   it("(1) valuation: system and user prompt, no paste block", () => {
-    expect(buildValuationSystemPrompt({ language: "Italiano", currentDate: CURRENT_DATE, mosPercent: MOS, grounding: CONTEXT })).toMatchSnapshot();
+    expect(buildValuationSystemPrompt({ language: "Italiano", currentDate: CURRENT_DATE, grounding: CONTEXT })).toMatchSnapshot();
     expect(
-      buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: PRICE, currency: "EUR", currentDate: CURRENT_DATE, mosPercent: MOS, grounding: CONTEXT, updateNotes: UPDATE_NOTES, facts: FACTS })
+      buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: PRICE, currency: "EUR", currentDate: CURRENT_DATE, grounding: CONTEXT, updateNotes: UPDATE_NOTES, facts: FACTS })
     ).toMatchSnapshot();
   });
 
@@ -76,7 +85,6 @@ describe("Deep Value prompts on a dataset — golden", () => {
         currentPrice: PRICE,
         currency: "EUR",
         currentDate: CURRENT_DATE,
-        mosPercent: MOS,
         grounding: CONTEXT_WITH_PASTE,
         updateNotes: UPDATE_NOTES,
         facts: null,
@@ -121,12 +129,12 @@ describe("Deep Value prompts on a dataset — golden", () => {
 
 describe("Analyst lens prompts on a dataset — golden", () => {
   it.each(ANALYST_ANGLES)("(3) %s system prompt, blind-first", (angle) => {
-    expect(buildAnalystSystemPrompt({ angle, language: "Italiano", currentDate: CURRENT_DATE, mosPercent: MOS, grounding: CONTEXT })).toMatchSnapshot();
+    expect(buildAnalystSystemPrompt({ angle, language: "Italiano", currentDate: CURRENT_DATE, grounding: CONTEXT })).toMatchSnapshot();
   });
 
   it("(4) Phase 1 user prompt (no report)", () => {
     expect(
-      buildAnalystBlindUserPrompt({ ticker: "FNCT.MI", language: "Italiano", currentDate: CURRENT_DATE, currentPrice: PRICE, currency: "EUR", mosPercent: MOS, grounding: CONTEXT })
+      buildAnalystBlindUserPrompt({ ticker: "FNCT.MI", language: "Italiano", currentDate: CURRENT_DATE, currentPrice: PRICE, currency: "EUR", grounding: CONTEXT })
     ).toMatchSnapshot();
   });
 
@@ -144,6 +152,6 @@ describe("Analyst lens prompts on a dataset — golden", () => {
   });
 
   it("(6) Phase 3 user prompt, the final numbers", () => {
-    expect(buildAnalystFinalUserPrompt({ language: "Italiano", mosPercent: MOS })).toMatchSnapshot();
+    expect(buildAnalystFinalUserPrompt({ language: "Italiano" })).toMatchSnapshot();
   });
 });

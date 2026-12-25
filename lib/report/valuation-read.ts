@@ -1,11 +1,13 @@
 // One reading point for every surface that weighs a price against a saved valuation: which
 // base the verdict is measured on, the price to buy at, how far the price is from it, the
 // verdict, the signal. Pure: no I/O, no formatting. A page formats; it never recomputes.
-// getVerdict and getSignalStrength are called from here only.
+// getVerdict and getSignalStrength are called in the app from here only.
 import type { SavedAnalysis } from "@/types/analysis";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { consensusTriple, presentAnalysts } from "@/lib/report/consensus";
 import { isDone } from "@/lib/report/run-status";
+import type { MarginOfSafety } from "@/lib/report/margin-of-safety";
+import { readSavedResult } from "@/lib/report/parse-deep-value-json";
 import { getSignalStrength, type SignalStrength } from "@/lib/report/signal";
 import { grossUpToIntrinsic, type Triple } from "@/lib/report/valuation";
 import { getVerdict, type Verdict } from "@/lib/report/verdict";
@@ -33,8 +35,10 @@ export type ValuationRead = {
   buyTarget: Triple;
   /** The margin applied, in percent (0–80). */
   mosPercent: number;
-  /** Who chose the margin. Always the user today. */
+  /** Who chose the margin: the analysis, or the user on one saved before 2026-12-25. */
   mosSource: "user" | "analysis";
+  /** The computed margin with the points it is made of; null when the user chose it. */
+  marginOfSafety: MarginOfSafety | null;
   /** Where the base comes from: the consensus once a lens ran. */
   source: "analysis" | "consensus";
   /** The lenses' intrinsic bases, lowest and highest; null when no lens ran. */
@@ -54,11 +58,6 @@ export type ValuationRead = {
   reliability: Reliability | null;
 };
 
-export type ReadOptions = {
-  /** A margin other than the analysis's own, as a FRACTION (the watchlist item's). */
-  mosFractionOverride?: number;
-};
-
 function hasTriple(a: SavedAnalysis): boolean {
   return a.fairValueBear != null && a.fairValueBase != null && a.fairValueBull != null;
 }
@@ -68,7 +67,7 @@ function hasTriple(a: SavedAnalysis): boolean {
  * resets its numbers, and a failed run's figures were never reviewed as a report) and for
  * a row without the full bear/base/bull triple.
  */
-export function readValuation(a: SavedAnalysis, quote: QuoteInput, opts: ReadOptions = {}): ValuationRead | null {
+export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRead | null {
   if (!isDone(a) || !hasTriple(a)) return null;
 
   const ownMos = (a.mosPercent ?? 0) / 100;
@@ -82,11 +81,8 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput, opts: ReadOpt
     bull: grossUpToIntrinsic(a.fairValueBull!, ownMos),
   };
 
-  const override = opts.mosFractionOverride;
-  const buyTarget: Triple =
-    override == null
-      ? { bear: a.fairValueBear!, base: storedBuyBase, bull: a.fairValueBull! }
-      : { bear: intrinsic.bear * (1 - override), base: intrinsic.base * (1 - override), bull: intrinsic.bull * (1 - override) };
+  const buyTarget: Triple = { bear: a.fairValueBear!, base: storedBuyBase, bull: a.fairValueBull! };
+  const marginOfSafety = readSavedResult(a.resultJson)?.marginOfSafety ?? null;
 
   const lensBases = presentAnalysts(a).map(({ triple }) => grossUpToIntrinsic(triple.base, ownMos));
   const lensRange = lensBases.length
@@ -105,9 +101,9 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput, opts: ReadOpt
     analysis: a,
     intrinsic,
     buyTarget,
-    // The saved percent as it is: 7 / 100 * 100 is not 7.
-    mosPercent: override == null ? (a.mosPercent ?? 0) : override * 100,
-    mosSource: "user",
+    mosPercent: a.mosPercent ?? 0,
+    mosSource: marginOfSafety ? "analysis" : "user",
+    marginOfSafety,
     source: consensus ? "consensus" : "analysis",
     lensRange,
     price: given,
@@ -126,11 +122,10 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput, opts: ReadOpt
 /** The newest finished analysis with a full triple, read against the quote. */
 export function readLatestValuation(
   analysesNewestFirst: SavedAnalysis[],
-  quote: QuoteInput,
-  opts: ReadOptions = {}
+  quote: QuoteInput
 ): ValuationRead | null {
   for (const a of analysesNewestFirst) {
-    const read = readValuation(a, quote, opts);
+    const read = readValuation(a, quote);
     if (read) return read;
   }
   return null;

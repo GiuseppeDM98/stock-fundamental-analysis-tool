@@ -1,6 +1,6 @@
 // Where the live price sits relative to the (MoS-adjusted) buy target and the intrinsic
-// base fair value — the one thing a valuation card exists to answer. getVerdict is called by
-// the single reading point (valuation-read.ts) only; every surface shares the colour maps.
+// base fair value — the one thing a valuation card exists to answer. In the app
+// getVerdict is called by the single reading point (valuation-read.ts) only; every surface shares the colour maps.
 
 export type Verdict = "buy" | "watch" | "over";
 

@@ -164,7 +164,7 @@ function RecentActivity({ t }: { t: (key: keyof Translations) => string }) {
       currency: quotes[ticker]?.currency ?? null,
       positions: [],
       positionCurrency: null,
-      watchlistItem: null,
+      onWatchlist: false,
       earnings: null,
       dividendsReceivedEur: null,
     }).verdict,

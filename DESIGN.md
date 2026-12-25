@@ -225,7 +225,7 @@ Appears at the bottom of the Deep Value panel after streaming completes (`result
 - **Layout**: `flex gap-2 pt-4 border-t border-slate-800/60 mt-4` — a flush row of three equal-width ghost buttons with distinct semantic icons.
 - **Actions and semantic color**:
   - **"Add to Portfolio"** (`text-emerald-400 border-emerald-800/50 hover:border-emerald-600 hover:bg-emerald-900/20`): only shown when the analysis suggests the price is at or below buy target. Opens the AddPosition modal pre-filled with ticker + current price.
-  - **"Add to Watchlist"** (`text-amber-400 border-amber-800/50 hover:border-amber-600 hover:bg-amber-900/20`): pre-fills watchlist with buy target from analysis. Shows "In Watchlist" chip (disabled, muted) when already tracked.
+  - **"Add to Watchlist"** (`text-amber-400 border-amber-800/50 hover:border-amber-600 hover:bg-amber-900/20`): adds the ticker to the watchlist, whose buy target is read from the analysis. Shows "In Watchlist" chip (disabled, muted) when already tracked.
   - **"Add to Compare"** (`text-sky-400 border-sky-800/50 hover:border-sky-600 hover:bg-sky-900/20`): navigates to `/compare?tickers=X`, appending to any existing tickers.
 - **Button shape**: same ghost-button base (8px radius, `0.8125rem` text, `6px 12px` padding), with a colored icon (`1rem`) left of label.
 - **Rule**: Decision Panel buttons use semantic colors because the action itself carries that state meaning — portfolio = positive, watchlist = caution/holding pattern, compare = informational. This is the only permitted exception to the State-Only Rule for button backgrounds.

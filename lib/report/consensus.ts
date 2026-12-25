@@ -12,7 +12,7 @@
 
 import type { SavedAnalysis, AnalystAngle } from "@/types/analysis";
 import { ANALYST_ANGLES } from "@/types/analysis";
-import { grossUpToIntrinsic, type Triple } from "@/lib/report/valuation";
+import { grossUpToIntrinsic, withoutFloatNoise, type Triple } from "@/lib/report/valuation";
 
 /** The SavedAnalysis / DB column names holding one analyst's opinion. */
 export type AnalystColumns = {
@@ -86,14 +86,16 @@ export function presentAnalysts(a: SavedAnalysis): { angle: AnalystAngle; triple
   return out;
 }
 
-/** Per-scenario arithmetic mean of the given triples. Assumes a non-empty list. */
+/** Per-scenario arithmetic mean of the given triples, without binary noise: three buy prices
+ *  of 0.70 average 0.6999999999999998, and a price of 0.70 would read above them. Assumes a
+ *  non-empty list. */
 export function meanTriple(triples: Triple[]): Triple {
   const n = triples.length;
   const sum = triples.reduce(
     (acc, t) => ({ bear: acc.bear + t.bear, base: acc.base + t.base, bull: acc.bull + t.bull }),
     { bear: 0, base: 0, bull: 0 },
   );
-  return { bear: sum.bear / n, base: sum.base / n, bull: sum.bull / n };
+  return { bear: withoutFloatNoise(sum.bear / n), base: withoutFloatNoise(sum.base / n), bull: withoutFloatNoise(sum.bull / n) };
 }
 
 /**
