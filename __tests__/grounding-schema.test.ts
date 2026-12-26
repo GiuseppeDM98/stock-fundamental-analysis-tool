@@ -11,7 +11,7 @@ import {
   GROUNDING_MAX_TOTAL_CHARS,
 } from "@/lib/grounding/schema";
 import type { GroundingBlock } from "@/types/grounding";
-import { EMPTY_ROW_SOURCES, type DataSource } from "@/types/dataset";
+import { EMPTY_ROW_SOURCES, PROFILE_FIELDS, type DataSource } from "@/types/dataset";
 import { makeExtract, makeFinancialsRow, makeMultiplesRow } from "./grounding-test-helpers";
 
 function payload(blocks: GroundingBlock[]) {
@@ -50,6 +50,22 @@ describe("groundingPayloadSchema — boundary caps", () => {
     expect(groundingPayloadSchema.safeParse(payload([block(1, { kind: "peer_valuation" })])).success).toBe(false);
     expect(groundingPayloadSchema.safeParse(payload([block(1, { kind: "peer_valuation", peerTicker: "   " })])).success).toBe(false);
     expect(groundingPayloadSchema.safeParse(payload([block(1, { kind: "balance_sheet" })])).success).toBe(true);
+  });
+});
+
+describe("financialsRowSchema — the rows by profile", () => {
+  const { sources: _sources, ...full } = makeFinancialsRow({ fiscalYear: 2025, revenue: 1000 });
+  const older = Object.fromEntries(Object.entries(full).filter(([key]) => !(PROFILE_FIELDS as readonly string[]).includes(key)));
+
+  it("reads a row saved before them with every one null", () => {
+    const row = financialsRowSchema.parse(older);
+    expect(PROFILE_FIELDS).toHaveLength(10);
+    for (const field of PROFILE_FIELDS) expect(row[field]).toBeNull();
+  });
+
+  it("refuses a ratio written as text", () => {
+    expect(financialsRowSchema.safeParse({ ...older, cet1Ratio: 15.2 }).success).toBe(true);
+    expect(financialsRowSchema.safeParse({ ...older, cet1Ratio: "15%" }).success).toBe(false);
   });
 });
 

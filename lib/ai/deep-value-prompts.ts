@@ -19,6 +19,7 @@
 
 import { formatBarePrice } from "@/lib/format";
 import type { AnalystAngle } from "@/types/analysis";
+import type { ValuationProfile } from "@/types/grounding";
 import type { GroundingPromptContext } from "@/lib/grounding/prompt-format";
 import { formatGroundingForPrompt } from "@/lib/grounding/prompt-format";
 import type { Triple } from "@/lib/report/valuation";
@@ -115,11 +116,12 @@ The financial dataset below was transcribed from documents the user pasted and/o
 `;
 
 // The valuation methods the JSON "method" field may name — one list for the report and
-// every lens, so a lens can disagree with the report's method without leaving the contract.
+// every lens, so a lens can disagree with the report's method without leaving the contract
+// (on a bank or an insurer both follow METHOD RULE).
 const METHOD_LIST = "DCF|DDM|EV/EBITDA|P/E|P/B|SOTP|EV/RAB|NAV|Residual Income";
 
 // Where every bridge figure's unit comes from: the dataset's declared unit.
-const BRIDGE_UNIT = { money: "SAME unit as the dataset's meta.units", shares: "SAME unit as sharesDiluted" } as const;
+const BRIDGE_UNIT = { money: "SAME unit as the dataset's meta.units", shares: "the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale" } as const;
 
 // The "units" key, shared by the report and the lenses: the model declares the dataset's
 // unit (rule 12) and the units_match gate checks it, so a bridge in the wrong scale is
@@ -132,8 +134,8 @@ const UNITS_JSON_LINE = `  "units": "<billions|millions|thousands|units — the 
 // net debt twice.
 const BRIDGE_RULE = `**Bridge rule.** The bridge always reads (multiple × driverValue − netDebt − minorities) / shares, or intrinsicPerShare directly when "multiple" is omitted.
 - EV methods (EV/EBITDA, DCF on FCFF): driverValue = EBITDA, or for a DCF the enterprise value you summed (where your JSON has "dcf", the scenario's dcf.enterpriseValue); netDebt and minorities as reported for THAT scenario.
-- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value, DPS, FCFE), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE).
-- SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
+- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value or tangible book value, DPS; for a DCF on FCFE the equity value you summed), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE). For a bank or an insurer the bridge may add "excessCapital": the per-share value is then (multiple × driverValue + excessCapital) / shares.
+- EV/RAB: driverValue = the regulated asset base of driverYear, "multiple" = the EV/RAB premium you apply (1.00 = the asset base itself); netDebt and minorities as for EV methods. SOTP, NAV: driverValue = the summed enterprise value already computed, "multiple" omitted; netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.`;
 
 // One scenario's JSON template line — the SAME contract shape for the base Deep Value
@@ -150,10 +152,11 @@ function scenarioJsonLine(name: "bull" | "base" | "bear"): string {
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, ${unit.money}>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, ${unit.money}>,
       "minorities": <THIS scenario's minority interests, ${unit.money}>,
       "shares": <${unit.shares}>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, ${unit.money} — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   }`;
@@ -166,7 +169,7 @@ function scenarioJsonLine(name: "bull" | "base" | "bear"): string {
 // surfaces even when the PRIMARY method (a DCF there) has no `multiple` at all for the
 // basis_same gate to check.
 // The assumptions are in percentage points: "%" alone let the model write 0.085.
-// `methodRule`: the valuation's second method is the one the rule names; a lens chooses its own.
+// `methodRule`: the valuation's second method is the one the rule names; a lens has the rule on a bank or an insurer alone, and in its message.
 function assumptionsCrossCheckJson({ methodRule }: { methodRule: boolean }): string {
   const unit = BRIDGE_UNIT;
   const method = methodRule
@@ -202,6 +205,20 @@ The user message carries FIXED INPUTS: the risk-free rate and the beta the resea
 Every percentage is in percentage points (8.5, never 0.085).
 `;
 
+// A bank or an insurer (2026-12-25): what its bridge is made of. In the valuation's prompt and in
+// every lens's when the profile is financial, and in no other.
+const FINANCIAL_PROFILE_BLOCK = `## Financial profile — a bank or an insurer (MANDATORY)
+This company's balance sheet is its business: deposits, loans and reserves are raw material, not financing. Where another rule of this prompt asks for net debt, free cash flow, return on invested capital, a projected balance sheet or a primary multiple taken from the printed statistics, this section wins. Therefore:
+- No enterprise value, no EBITDA, no net debt, no free cash flow: every bridge is an equity bridge ("netDebt": 0, "minorities": 0).
+- Primary method: P/B on TANGIBLE book value. Fair value per share = [(tangible book value − excess capital) × (RoTE − g) / (cost of equity − g) + excess capital] / shares. The excess capital sits inside the reported book: "driverValue" is the tangible book value of driverYear LESS "excessCapital", so that the multiple does not value it a second time. "driverYear" is the LAST fiscal year the dataset reports, in all three scenarios: the book at the end of that year, never one projected to a later date and never a later quarter's (what was earned since stays out of the book; it only informs what a normal year earns). One exception: when the share count has moved since that year end through a merger, a capital increase or a buyback, today's shares need the book that goes with them — add or take off that operation alone, and give its amount in your rationale. The tangible book value is the dataset's tangibleBookValue of that year when it has it, else your estimate of it from that year's totalEquity (less goodwill, other intangibles and minorities), else the whole book value — say which, and on the whole book value "roe" and the multiple are those of that same book. "multiple" is the justified multiple, leverBasis.kind is "formula" with "roe" = the return on tangible equity you expect THROUGH THE CYCLE. The dataset's P/B history is on the whole book value: it is no anchor for a multiple of the tangible one.
+- One net income under the whole valuation. Start from the net income a normal year through the cycle earns, declare it in leverBasis as "normalizedNetIncome" (without what the excess capital itself earns), and derive the return from it: "roe" = normalizedNetIncome / the BASE driverValue. Never choose a RoTE on its own: a reported RoTE is on the average book of its year, so on the year-end book the same income is a slightly different return. When the cross-check is a P/E its driver is that same net income, plus what the excess capital earns if you declare any. The code redoes both.
+- The through-the-cycle RoTE is not last year's. Normalize the cost of risk (the dataset's costOfRisk history; a year far below its average flatters the return) and the rate environment (net interest income moves with rates: say what you assume). For an insurer, normalize the combined ratio for large-loss years. Never assume more than the company has earned: the code compares your net income with the highest RoTE the dataset reports, on the basis of the reported ones (the whole book, at the year end or on the average, whichever gives less), and fails one above it whatever the reason. "roe" itself may sit above them when the book has shrunk or excess capital is out of it.
+- Excess capital: only capital above what the company itself targets (a CET1 ratio above its stated target or management buffer; a Solvency II ratio above its stated range), and only the part management has said it will return or deploy. Declare the amount in the bridge as "excessCapital", in the unit of "units"; 0 when the company states no target. Never count the whole buffer.
+- Scenarios differ through the return (cost of risk, margins, combined ratio) and growth — not through the multiple alone.
+- Peers: same business model only (a commercial bank against commercial banks, a composite insurer against composite insurers).
+- "assumptions.roic" is null: return on invested capital has no meaning here. The dividend "coverKind" is "eps".
+`;
+
 // Where the multiple comes from, and the flows of a DCF, under one discounting convention:
 // without a stated convention the sum could not be redone (recomputeDcf, declared-levers.ts).
 const LEVER_AND_DCF_BLOCK = `**Where the lever comes from (mandatory when your method applies a multiple).** Declare it in "leverBasis":
@@ -223,11 +240,19 @@ function costOfCapitalJsonLine(): string {
   return `  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": ${EQUITY_RISK_PREMIUM_PP}, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> }`;
 }
 
+/** Where the base multiple comes from, with no comma after it: the valuation's JSON, and a lens's
+ *  on a bank or an insurer. */
+function leverBasisJsonLine({ isFinancial }: { isFinancial: boolean }): string {
+  const netIncome = isFinancial ? ` "normalizedNetIncome": <the net income "roe" stands on, ${BRIDGE_UNIT.money} — "formula" only, else null>,` : "";
+  return `  "leverBasis": { "kind": "history" | "peers" | "formula" | "judgment", "anchorValue": <the statistic you started from — null for "formula" and "judgment">, "roe": <pp — "formula" only, else null>, "growth": <pp — "formula" only, else null>,${netIncome} "note": "<one sentence: the distance from the anchor and why>" } — OMIT this key when your method applies no multiple`;
+}
+
 // The keys the code redoes the levers from: the valuation's JSON only. A lens judges the
-// report's number, it does not redo it, so it declares its cost of capital alone.
-function declaredLeversJson(): string {
+// report's number, it does not redo it, so it declares its cost of capital alone; on a bank or an
+// insurer, whose method the rule sets for it too, also the formula of its multiple.
+function declaredLeversJson({ isFinancial }: { isFinancial: boolean }): string {
   return `${costOfCapitalJsonLine()},
-  "leverBasis": { "kind": "history" | "peers" | "formula" | "judgment", "anchorValue": <the statistic you started from — null for "formula" and "judgment">, "roe": <pp — "formula" only, else null>, "growth": <pp — "formula" only, else null>, "note": "<one sentence: the distance from the anchor and why>" } — OMIT this key when your method applies no multiple,
+${leverBasisJsonLine({ isFinancial })},
   "dcf": { "flowKind": "FCFF" | "FCFE", "perimeter": "<one phrase>", "firstYear": <fiscal year of the first flow>, "bull": { "flows": [<5 to 10 numbers>], "discountRate": <pp>, "terminalGrowth": <pp>, "enterpriseValue": <number> }, "base": { ... }, "bear": { ... } } — OMIT this key when your primary method is not a DCF,`;
 }
 
@@ -396,18 +421,23 @@ export function buildUpdateUserPrompt({
  * @param currentDate - The run's date (its createdAt), formatted on the server
  * @param grounding - The dataset context. The system prompt carries only the rules for
  *   using it (DATASET_RULES_BLOCK); the figures go in the user prompt.
+ * @param profile - The one the run uses, the same for its five valuations: a bank or an insurer
+ *   gets a section of its own.
  */
 export function buildValuationSystemPrompt({
   language = "English",
   currentDate = "",
+  profile,
 }: {
   language?: string;
   currentDate?: string;
+  profile: ValuationProfile;
   // Required, unread here: a system prompt is never built without the dataset its rules
   // refer to.
   grounding: GroundingPromptContext;
 }): string {
   const dateClause = dateClauseFor(currentDate);
+  const isFinancial = profile === "financial";
   // Step 2 is rescoped, not "gather via web search": read literally, that wording would
   // contradict the dataset rules that forbid re-collecting the history already provided.
   const step2Intro = `## Step 2 — Gather financial data
@@ -425,7 +455,7 @@ The user message carries METHOD RULE: the company's valuation profile and the tw
 |---|---|---|
 | operating | DCF on the flows you declare in "dcf" | EV/EBITDA on the company's own history (leverBasis is for the primary method only) |
 | financial | P/B, justified: (ROE − g) / (cost of equity − g), leverBasis.kind "formula" | P/E on the company's own history |
-| regulated | EV/EBITDA on the company's own history | DCF (its flows stay in your rationale: "dcf" is for a primary DCF only) |
+| regulated | EV/EBITDA on the company's own history — EV/RAB when METHOD RULE says the dataset has the regulated asset base | DCF (its flows stay in your rationale: "dcf" is for a primary DCF only) |
 | holding | NAV or SOTP: the sum of the assets or stakes, each at its own value | P/B on the company's own history |
 
 Whatever the profile, when the company has paid out at least half of its earnings over the last three years, the cross-check is a DDM: METHOD RULE says so, with the payout it measured.
@@ -450,7 +480,7 @@ ${step2Intro}
 Do not fabricate numbers. If a data point is in neither the dataset nor WEB UPDATE, state it explicitly and use a conservative estimate with clear disclosure.
 
 ${DATASET_RULES_BLOCK}
-${COST_OF_CAPITAL_BLOCK}
+${COST_OF_CAPITAL_BLOCK}${isFinancial ? `\n${FINANCIAL_PROFILE_BLOCK}` : ""}
 ## Step 3 — Compute 3 scenarios (Bull / Base / Bear)
 Apply the primary method METHOD RULE names with three scenario sets. For each scenario compute:
 - Intrinsic fair value per share
@@ -459,7 +489,7 @@ You do not apply a margin of safety and you do not compute a buy price. The tool
 
 **DDM (as the cross-check).** Three explicit years — your BASE dividend path — then Gordon growth at "dividends.longTermGrowth", each dividend discounted at the end of its year at costOfCapital.costOfEquity: value = Σ DPS_t / (1 + Ke)^t + [DPS_3 × (1 + g) / (Ke − g)] / (1 + Ke)^3. The code redoes this sum from your JSON.
 **EV/EBITDA**: EV = EBITDA × multiple → subtract net debt → subtract minority interests, preferred equity and unfunded pension/decommissioning liabilities → add associates/JVs carried at equity → divide by shares. When consolidated EBITDA includes subsidiaries that are not wholly owned (third-party or JV stakes), the minority share of that value is not shareholders' — never treat EV − net debt as equity.
-**P/B (financial profile).** Fair value = book value per share × the justified multiple (ROE − g) / (Ke − g). The ROE is the return you expect the company to earn through the cycle, not last year's; say where it comes from in leverBasis.note.
+**P/B (financial profile).** Fair value = book value per share × the justified multiple (ROE − g) / (Ke − g). The ROE is the return you expect the company to earn through the cycle, not last year's; say where it comes from in leverBasis.note.${isFinancial ? " For this company the book value is the TANGIBLE one and the return is on it: the Financial profile section above has the whole formula, and what to do when the dataset has no tangible book value." : ""}
 
 ${LEVER_AND_DCF_BLOCK}
 
@@ -484,7 +514,7 @@ ${scenarioJsonLine("bull")},
 ${scenarioJsonLine("base")},
 ${scenarioJsonLine("bear")},
 ${assumptionsCrossCheckJson({ methodRule: true })},
-${declaredLeversJson()}
+${declaredLeversJson({ isFinancial })}
   "judgments": { "cyclicality": "low" | "medium" | "high", "predictability": "low" | "medium" | "high", "note": "<one sentence for each judgment>" },
   "sensitivity": {
     "leverA": { "name": "<the primary lever, e.g. \\"EV/EBITDA exit multiple\\" or \\"WACC\\">", "values": [<low>, <base>, <high>] },
@@ -740,6 +770,9 @@ const ANALYST_BASIS_CHECK = `7. **Basis reconciliation.** Before judging any mul
  * @param angle - Which lens (skeptic/optimist/quality) — selects persona + focus.
  * @param language - Critique language (e.g. "English", "Italiano")
  * @param currentDate - Today's date string injected from the server
+ * @param profile - The one the analysis was made under. On a bank or an insurer the profile's
+ *   section and METHOD RULE bind the lens too (owner, 2026-11-29): three opinions on an EV/EBITDA a
+ *   bank does not have would say nothing of its value. On any other the lens picks its methods.
  *
  * Always the three-phase contract (commit blind, critique against the report, then the
  * final numbers; one request each since 2026-11-20, so each fits Vercel Hobby's 300 s): the
@@ -754,10 +787,12 @@ export function buildAnalystSystemPrompt({
   angle = "skeptic",
   language = "English",
   currentDate = "",
+  profile,
 }: {
   angle?: AnalystAngle;
   language?: string;
   currentDate?: string;
+  profile: ValuationProfile;
   // Required, unread here, as in buildValuationSystemPrompt: the lens reads the data
   // (extract + anchors + warnings + research notes) from the user prompt, re-read server-side through
   // readAnalysisGrounding (the analysis's dataset, or its legacy groundingJson).
@@ -786,6 +821,16 @@ export function buildAnalystSystemPrompt({
       ? `,\n  "killPrice": <the market price at which the BASE thesis is disproved — not equal to your bear intrinsicValue; REQUIRED; null ONLY if your critique explicitly states you could not construct one>,\n  "killPriceNote": "<ONLY when killPrice is null: one sentence on why no kill price can be given — omit this key otherwise>"`
       : "";
 
+  const isFinancial = profile === "financial";
+  const profileSection = isFinancial
+    ? `
+${FINANCIAL_PROFILE_BLOCK}
+## Method (financial profile)
+METHOD RULE in the first message binds you too: your primary method and your cross-check are the ones it names. Your independence is in the assumptions — the return through the cycle, the growth, the cost of risk, the excess capital — not in the method.
+`
+    : "";
+  const leversJson = isFinancial ? `${costOfCapitalJsonLine()},\n${leverBasisJsonLine({ isFinancial })}` : costOfCapitalJsonLine();
+
   const valuationSection = `## Your own independent valuation (MANDATORY, THREE PHASES)
 This review runs across three user messages — you will not always have the report yet.
 
@@ -800,8 +845,8 @@ ${UNITS_JSON_LINE}
 ${scenarioJsonLine("bull")},
 ${scenarioJsonLine("base")},
 ${scenarioJsonLine("bear")},
-${assumptionsCrossCheckJson({ methodRule: false })},
-${costOfCapitalJsonLine()}${killPriceLine}
+${assumptionsCrossCheckJson({ methodRule: isFinancial })},
+${leversJson}${killPriceLine}
 }
 \`\`\`
 
@@ -818,8 +863,8 @@ ${UNITS_JSON_LINE}
 ${scenarioJsonLine("bull")},
 ${scenarioJsonLine("base")},
 ${scenarioJsonLine("bear")},
-${assumptionsCrossCheckJson({ methodRule: false })},
-${costOfCapitalJsonLine()}${killPriceLine},
+${assumptionsCrossCheckJson({ methodRule: isFinancial })},
+${leversJson}${killPriceLine},
   "revisions": [{ "scenario": "<bull|base|bear>", "from": <your Phase-1 intrinsicValue for this scenario>, "to": <your Phase-3 intrinsicValue>, "reason": "<the specific fact your critique argued, or \\"gate: <code>\\" when repairing a failed gate moved the number — required for every entry>" }]
 }
 \`\`\`
@@ -842,7 +887,7 @@ ${focusList}
 ${ANALYST_STRUCTURAL_CHECKS}${ANALYST_BASIS_CHECK}
 ${DATASET_RULES_BLOCK}
 
-${COST_OF_CAPITAL_BLOCK}
+${COST_OF_CAPITAL_BLOCK}${profileSection}
 ${valuationSection}
 
 Rules:
@@ -872,6 +917,7 @@ export function buildAnalystUserPrompt({
   currentPrice,
   currency = "",
   facts,
+  methodRuleText,
   grounding,
   gatesText,
 }: {
@@ -885,6 +931,8 @@ export function buildAnalystUserPrompt({
   // The fixed inputs again: this review replaces the blind message, the only other one that
   // carries them, and the final JSON answers to them.
   facts: UpdateFacts | null;
+  // On a bank or an insurer alone, as in the blind message.
+  methodRuleText?: string;
   // Re-read through readAnalysisGrounding by the caller (verify/route.ts: the analysis's
   // dataset, or its legacy groundingJson), never passed in the request body (it would add 100-200KB per lens). `blocks` is deliberately empty
   // even when the saved analysis has raw paste blocks: the lens's job is to judge the
@@ -903,7 +951,8 @@ export function buildAnalystUserPrompt({
     currentPrice != null
       ? ` Authoritative current price (live market feed${currentDate ? `, as of ${currentDate}` : ""}): ${formatBarePrice(currentPrice)} ${currency}. Treat this as the true current price; do not override it with web-searched quotes.`
       : "";
-  const groundingSection = `\n\n${formatUpdateFactsForPrompt(facts, EQUITY_RISK_PREMIUM_PP)}\n\n${formatGroundingForPrompt(grounding)}`;
+  const methodSection = methodRuleText ? `\n\n${methodRuleText}` : "";
+  const groundingSection = `\n\n${formatUpdateFactsForPrompt(facts, EQUITY_RISK_PREMIUM_PP)}${methodSection}\n\n${formatGroundingForPrompt(grounding)}`;
   const gatesSection = gatesText ? `\n\n${gatesText}` : "";
   const spotCheckUserClause = "spot-check key figures against the dataset, using web search only for newer or qualitative facts";
   return `Independently review the following Deep Value report on ${ticker}.${dateClause}${priceClause} Scrutinize its numbers and assumptions through your lens, ${spotCheckUserClause}. Write your critique, opening with the line \`${CRITIQUE_START_MARKER}\`, in ${language}, under ${LENS_CRITIQUE_MAX_WORDS} words; emit no JSON: the final numbers are asked in the next message.
@@ -923,6 +972,8 @@ ${reportMd}
  *   the market and the accounts, never a conclusion of the report. Until 2026-12-25 each lens
  *   searched for its own, and two rates read as a disagreement on the thesis. The block is
  *   always there, a missing fact «not found»: the system prompt names it.
+ * @param methodRuleText the methods the profile sets, on a bank or an insurer alone: a rule, not a
+ *   figure of the report, so the phase stays blind.
  */
 export function buildAnalystBlindUserPrompt({
   ticker,
@@ -931,6 +982,7 @@ export function buildAnalystBlindUserPrompt({
   currentPrice,
   currency = "",
   facts,
+  methodRuleText,
   grounding,
 }: {
   ticker: string;
@@ -939,6 +991,7 @@ export function buildAnalystBlindUserPrompt({
   currentPrice?: number;
   currency?: string;
   facts: UpdateFacts | null;
+  methodRuleText?: string;
   grounding: GroundingPromptContext;
 }): string {
   const dateClause = currentDate ? ` Today's date: ${currentDate}.` : "";
@@ -949,7 +1002,7 @@ export function buildAnalystBlindUserPrompt({
   return `Independently value ${ticker} — this is PHASE 1 of your review. You do NOT have the report yet; it arrives in a later message.${dateClause}${priceClause} Use the authoritative data below plus web search (per the rules above) to commit to your own bull/base/bear valuation in the JSON block, followed by your ≤200-word rationale, in ${language}.
 
 ${formatUpdateFactsForPrompt(facts, EQUITY_RISK_PREMIUM_PP)}
-
+${methodRuleText ? `\n${methodRuleText}\n` : ""}
 ${formatGroundingForPrompt(grounding)}`;
 }
 

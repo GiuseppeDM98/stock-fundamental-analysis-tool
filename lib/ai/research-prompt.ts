@@ -5,7 +5,8 @@
 // own system prompt and JSON block: the statements, then the multiples and peers, then the
 // estimates. The rules on sources, the three "Never", the sources list, the output and the
 // format rules are the same text in all three; the task, the first source, the tool budget,
-// what to collect, the units and the example change per part. Pure, no server-only.
+// what to collect, the units and the example change per part. What the statements collect also
+// follows the company's profile (2026-12-25): a bank has no EBITDA to look for. Pure, no server-only.
 //
 // What the model does NOT get, on purpose: the share price, any position, any earlier
 // estimate (the research is position-blind like the valuation, CLAUDE.md), and any pasted
@@ -17,6 +18,11 @@
 // the examples back with lastJsonFence and compares them key for key.
 import { RESEARCH_MAX_PDFS, RESEARCH_PART_BUDGET } from "@/lib/ai/research-parts";
 import type { ResearchPart } from "@/types/dataset";
+import type { ValuationProfile } from "@/types/grounding";
+
+/** How many of the last fiscal years the rows of a profile are asked for: they sit in the results
+ *  releases the research reads anyway. The first lever if the statements part of such a company runs past 240 s. */
+export const PROFILE_ROWS_YEARS = 3;
 
 const META_EXAMPLE = `  "meta": {
     "reportingCurrency": "EUR",
@@ -55,6 +61,16 @@ const FINANCIALS_EXAMPLE = `  "financials": [
       "capex": -60,
       "depreciationAmortization": 50,
       "freeCashFlow": 120,
+      "sharesOutstanding": null,
+      "tangibleBookValue": null,
+      "rote": null,
+      "cet1Ratio": null,
+      "costIncome": null,
+      "costOfRisk": null,
+      "netInterestIncome": null,
+      "combinedRatio": null,
+      "solvencyRatio": null,
+      "regulatedAssetBase": null,
       "sourceIds": { "income": "pr25", "balance": "pr25", "cashFlow": "pr25" }
     }
   ]`;
@@ -109,6 +125,42 @@ const IR_HTML_ONLY = "1. The company's own investor-relations site: results pres
 
 const PART_NOTES_RULE = "- notes is at most 500 characters: what you could not find.";
 
+const SHARES_TODAY = `- share count today: sharesOutstanding — the shares outstanding at year end, net of treasury
+  shares (not the weighted-average count of the EPS note: that is sharesDiluted). Take it from a
+  document you open for the statements; a search result that states it is enough too (the
+  share-capital page of the company's site), an exception to the web_fetch rule above: never open an annual report for this figure alone.`;
+
+/** What the statements collect on top for a kind of company; nothing for the others. */
+const PROFILE_COLLECT: Partial<Record<ValuationProfile, string>> = {
+  financial: `THIS COMPANY IS A BANK OR AN INSURER. EBITDA, net debt, capex and free cash flow do not describe
+it: leave ebitda, totalDebt, netDebt, capex and freeCashFlow null without searching for them,
+and collect instead, for the last ${PROFILE_ROWS_YEARS} fiscal years (ratios in percentage points, 15.2 = 15.2%):
+- tangibleBookValue: equity attributable to shareholders minus goodwill and other intangibles,
+  as the company states it (tangible book value, tangible equity);
+- rote: return on tangible equity as the company reports it (not ROE);
+- for a bank: netInterestIncome; costIncome (cost/income ratio); costOfRisk (loan-loss provisions
+  over customer loans, in percentage points: 45 basis points is 0.45); cet1Ratio (CET1 ratio,
+  fully loaded when both are given);
+- for an insurer: combinedRatio (property & casualty); solvencyRatio (Solvency II ratio).
+revenue is the bank's total income (operating income, margine di intermediazione) or the insurer's
+gross written premiums; say which in meta.notes. A field that does not apply to this company is null.`,
+  regulated: `THIS COMPANY IS A REGULATED NETWORK OR INFRASTRUCTURE OPERATOR. Collect also, for the last ${PROFILE_ROWS_YEARS}
+fiscal years:
+- regulatedAssetBase: the regulatory asset base (RAB) at year end, as the regulator or the
+  company states it, in the dataset's unit. A search result that states it is enough, an
+  exception to the web_fetch rule above: never open an annual report for this figure alone. When the company is regulated on another base
+  (determined costs, a tariff cap without an asset base), regulatedAssetBase is null and
+  meta.notes says which base the regulation uses.`,
+};
+
+/** What a part collects: the statements' own list, the share count today and the profile's rows. */
+function collectText(part: ResearchPart, profile: ValuationProfile): string {
+  const { collect } = PART_TEXT[part];
+  if (part !== "statements") return collect;
+  const profileRows = PROFILE_COLLECT[profile];
+  return `${collect}\n${SHARES_TODAY}${profileRows ? `\n\n${profileRows}` : ""}`;
+}
+
 /** What changes from one part to the next; every other line of the prompt is shared. */
 const PART_TEXT: Record<
   ResearchPart,
@@ -117,7 +169,7 @@ const PART_TEXT: Record<
   statements: {
     task: "Your ONLY job is to collect the company's REPORTED historical financial statements from primary sources and return them as structured JSON.",
     scope: "You do not value the company, do not estimate, do not fill gaps.",
-    firstSource: `1. The company's own investor-relations site: results press releases and HTML pages first; annual reports / 10-K / 20-F as PDF only when the figures are not on an HTML page. Fetch at most ${RESEARCH_MAX_PDFS} PDF documents in this step (a PDF is read in full and is expensive): prefer press releases.`,
+    firstSource: `1. The company's own investor-relations site: results press releases and HTML pages first; annual reports / 10-K / 20-F as PDF only when the figures are not on an HTML page. Fetch at most ${RESEARCH_MAX_PDFS} PDF documents in this step (a PDF is read in full and is expensive): prefer press releases. Never fetch an INTEGRATED report (annual report plus sustainability statement, bilancio integrato): one alone fills all the room this step has, and everything found so far is lost. When it is the only document with the statements, use the results press release, the results presentation or the company's key-figures page, and leave null what they do not give.`,
     collect: `WHAT TO COLLECT — the last 5 fiscal years (minimum 3), group/consolidated, same basis every year.
 ${FISCAL_YEAR_LINE}
 - income statement: revenue, ebitda (prefer the company's ADJUSTED/normalized EBITDA when it
@@ -170,8 +222,9 @@ ${FISCAL_YEAR_LINE}
 /** The research system prompt of one part. `currentDate` is the server's date, the model's
  *  only source of "now" (it otherwise anchors to its training year). The same text goes to
  *  both providers: on DeepSeek a search past the stated number is still run (only the loop's
- *  rounds bound them), so the budget sentence promises an error on the fetches only. */
-export function buildResearchSystemPrompt({ currentDate, part }: { currentDate: string; part: ResearchPart }): string {
+ *  rounds bound them), so the budget sentence promises an error on the fetches only.
+ *  `profile` is the company's: only the statements read it. */
+export function buildResearchSystemPrompt({ currentDate, part, profile }: { currentDate: string; part: ResearchPart; profile: ValuationProfile }): string {
   const text = PART_TEXT[part];
   const { searches, fetches } = RESEARCH_PART_BUDGET[part];
   return `You are a financial-data researcher. ${text.task}
@@ -192,7 +245,7 @@ Read a document with web_fetch before you take figures from it: a search snippet
 document. You have ${searches} searches and ${fetches} fetches in this step: stay within them (a fetch past the budget returns an error). Fetch the pages that carry the most figures (a results
 press release with the full statements, a multi-year summary table) before single-figure pages.
 
-${text.collect}
+${collectText(part, profile)}
 
 ${text.units}
 SOURCES LIST: at most 30 entries; every page you used gets an entry in "sources" (id ≤ 10 chars,

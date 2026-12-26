@@ -5,7 +5,7 @@
  *
  * Pure (no zod, no Prisma): shared by the client tables, the pure merge and the server store.
  */
-import type { FiscalYearFinancials, GroundedFinancials, GroundingBlock } from "@/types/grounding";
+import type { FiscalYearFinancials, GroundedFinancials, GroundingBlock, ValuationProfile } from "@/types/grounding";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
 import type { BasisReconciliation } from "@/lib/grounding/basis";
 import type { ImpliedExpectations, MarketImplied, MultipleStats, ValuationGrid } from "@/lib/grounding/anchors";
@@ -69,11 +69,21 @@ export const STATEMENT_FIELD_KIND = {
   eps: "income",
   sharesDiluted: "income",
   dividendsPerShare: "income",
+  rote: "income",
+  costIncome: "income",
+  costOfRisk: "income",
+  netInterestIncome: "income",
+  combinedRatio: "income",
   totalEquity: "balance",
   minorityInterest: "balance",
   totalDebt: "balance",
   cashAndEquivalents: "balance",
   netDebt: "balance",
+  sharesOutstanding: "balance",
+  tangibleBookValue: "balance",
+  cet1Ratio: "balance",
+  solvencyRatio: "balance",
+  regulatedAssetBase: "balance",
   cfo: "cashFlow",
   capex: "cashFlow",
   depreciationAmortization: "cashFlow",
@@ -82,6 +92,22 @@ export const STATEMENT_FIELD_KIND = {
 
 /** The numeric fields of a financials row (everything but the year and the sources). */
 export type FinancialField = Exclude<keyof FiscalYearFinancials, "fiscalYear" | "sources">;
+
+/** The rows only some companies have (a bank, an insurer, a regulated network) or that older
+ *  datasets lack: the prompts and the tables leave them out where they are empty, instead of
+ *  telling an industrial company's reader ten times that a figure is missing. */
+export const PROFILE_FIELDS = [
+  "sharesOutstanding",
+  "tangibleBookValue",
+  "rote",
+  "cet1Ratio",
+  "costIncome",
+  "costOfRisk",
+  "netInterestIncome",
+  "combinedRatio",
+  "solvencyRatio",
+  "regulatedAssetBase",
+] as const satisfies readonly FinancialField[];
 
 /** How recent a stored dataset must be for /analyze to offer it for reuse. */
 export const DATASET_REUSE_MAX_AGE_DAYS = 7;
@@ -131,6 +157,8 @@ export type ResearchMeta = {
   unverifiedSources: string[];
   notes: string | null;
   parts?: ResearchPartSummary[];
+  // The profile whose rows the search was asked for; absent before the profiles had rows.
+  profile?: ValuationProfile;
 };
 
 /** A FinancialDataset row read back and validated (lib/datasets/parse.ts). `research` is null

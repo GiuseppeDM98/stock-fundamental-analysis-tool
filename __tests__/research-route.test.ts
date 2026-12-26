@@ -226,11 +226,15 @@ describe("POST /api/ai/research — the start runs the statements", () => {
 
   it("answers and logs an error the model call throws, with the run and the part", async () => {
     // A stream that ends on an error event throws inside the loop: the page shows it, the log too.
-    runStreamMock.mockRejectedValueOnce(new Error("prompt is too long"));
+    runStreamMock.mockRejectedValueOnce(new Error("messages: text is required"));
     const res = await POST(post({ ticker: "ORNT" }));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "prompt is too long", runId: "run1", part: "statements" });
-    expect(console.warn).toHaveBeenCalledWith("[research] ORNT statements error 400: prompt is too long");
+    expect(await res.json()).toEqual({ error: "messages: text is required", runId: "run1", part: "statements" });
+    expect(console.warn).toHaveBeenCalledWith("[research] ORNT statements error 400: messages: text is required");
+    // A document that fills the context by itself: the page says what happened, the log keeps the API's words.
+    runStreamMock.mockRejectedValueOnce(new Error("prompt is too long: 1009445 tokens > 1000000 maximum"));
+    expect((await (await POST(post({ ticker: "ORNT" }))).json()).error).toBe("Research stopped: the documents it opened were too long. Run it again");
+    expect(console.warn).toHaveBeenLastCalledWith("[research] ORNT statements error 400: prompt is too long: 1009445 tokens > 1000000 maximum");
   });
 
   it("answers 502 to an answer whose every source entry the preprocess drops", async () => {
@@ -246,6 +250,7 @@ describe("POST /api/ai/research — the start runs the statements", () => {
       [{ stopReason: "max_tokens" }, "Research truncated: the length limit was reached"],
       [{ stopReason: "refusal" }, "Research refused by the model"],
       [{ stopReason: "tool_use" }, "Research stopped on a tool call: run it again"],
+      [{ stopReason: "model_context_window_exceeded" }, "Research stopped: the documents it opened were too long. Run it again"],
     ];
     for (const [overrides, error] of cases) {
       runsOnce(answer(STATEMENTS), overrides);
@@ -342,6 +347,7 @@ describe("POST /api/ai/research — the next parts", () => {
       effort: "high",
       searches: 1,
       fetches: 2,
+      profile: "regulated",
       unverifiedSources: [MULT],
       notes: "Adjusted EBITDA. · FY2021 not published. · No consensus for FY2027.",
     });
@@ -356,6 +362,18 @@ describe("POST /api/ai/research — the next parts", () => {
     // The estimates' "ar" is their own list's results page, opened by the statements part.
     expect(result.dataset.estimates[0].source).toMatchObject({ url: PR, verified: true });
     expect(result.marketImplied).not.toBeNull();
+  });
+
+  it("closes with the quote's count of shares where the research found none, and says where it is from", async () => {
+    getQuoteMock.mockResolvedValue({ ticker: "ORNT", shortName: "Ornitorinco Industries", exchange: "NasdaqGS", currency: "USD", regularMarketPrice: 150, marketCap: 7_800_000_000, sharesOutstanding: 52_000_000, fetchedAt: "2026-12-26T09:00:00.000Z" });
+    await started();
+    await continued("run1", "market", MARKET);
+    const { json } = await continued("run1", "estimates", ESTIMATES);
+    const { data } = datasetCreate.mock.calls[0][0];
+    const warning = { code: "shares_from_quote", severity: "info", fiscalYear: 2025, detail: "Yahoo Finance, 2026-12-26" };
+    expect(JSON.parse(data.warningsJson)).toContainEqual(warning);
+    expect(json.result.warnings).toContainEqual(warning);
+    expect(json.result.dataset.financials.map((r: { sharesOutstanding: number | null }) => r.sharesOutstanding)).toEqual([null, null, 52]);
   });
 
   it("closes without the market-implied read when the quote fails at the close", async () => {
@@ -536,6 +554,21 @@ describe("POST /api/ai/research — the company's valuation profile", () => {
     expect(decideMock).not.toHaveBeenCalled();
     expect(datasetFindMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { userId: "u1", ticker: "ORNT" }, orderBy: { createdAt: "desc" } }));
     expect(JSON.parse(runRows.at(-1)!.statementsJson as string)).toMatchObject(chosen);
+  });
+
+  it("asks the statements for the rows of the profile, the user's before the classifier's", async () => {
+    const systemOf = (call: number) => (runStreamMock.mock.calls[call][1] as { system: string }).system;
+    await started();
+    expect(systemOf(0)).toContain("THIS COMPANY IS A REGULATED NETWORK");
+    await continued(runRows[0].id, "market", MARKET);
+    await continued(runRows[0].id, "estimates", ESTIMATES);
+    const saved = datasetCreate.mock.calls[0][0].data;
+    const data = JSON.parse(saved.dataJson);
+    datasetFindMany.mockResolvedValueOnce([{ id: "ds-old", ...saved, dataJson: JSON.stringify({ ...data, meta: { ...data.meta, profile: "financial", profileSource: "user", profileReason: null } }) }]);
+    const next = runStreamMock.mock.calls.length;
+    await started();
+    expect(systemOf(next)).toContain("THIS COMPANY IS A BANK OR AN INSURER");
+    expect(systemOf(next)).not.toContain("REGULATED NETWORK");
   });
 
   it("asks the classifier when the datasets cannot be read, instead of failing the part", async () => {

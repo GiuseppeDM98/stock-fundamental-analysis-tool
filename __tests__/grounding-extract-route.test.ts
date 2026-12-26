@@ -34,6 +34,11 @@ const row = (fiscalYear: number) => ({
   eps: 1,
   sharesDiluted: 100,
   dividendsPerShare: 0.5,
+  rote: null,
+  costIncome: null,
+  costOfRisk: null,
+  netInterestIncome: null,
+  combinedRatio: null,
 });
 
 /** Answers each block with plain JSON (no fence), as the structured-output format returns it.
@@ -105,6 +110,25 @@ describe("POST /api/ai/grounding/extract — structured output", () => {
     const res = await POST(post({ ticker: "", blocks: [] }));
     expect(res.status).toBe(400);
     expect(typeof (await res.json()).error).toBe("string");
+  });
+});
+
+describe("POST /api/ai/grounding/extract — a bank's rows", () => {
+  const answer = (row: object) =>
+    runStreamMock.mockReset().mockImplementation(async (_client, _params, onTextDelta: (t: string) => void) => {
+      onTextDelta(JSON.stringify({ meta: META, rows: [{ fiscalYear: 2025, ...row }] }));
+      return { stopReason: "end_turn", hitIterationCap: false, servedBy: null, text: "" };
+    });
+  const extracted = async (kind: string) =>
+    (await (await POST(post({ ticker: "FNCT.MI", blocks: [{ id: "b1", kind, text: "table" }], blockOrder: ["b1"] }))).json()).extract.financials[0];
+
+  it("should carry the balance sheet's and the income statement's own ones into the extract", async () => {
+    const balance = { sharesOutstanding: 100, tangibleBookValue: 1000, cet1Ratio: 15.2, solvencyRatio: 212, regulatedAssetBase: 2000 };
+    answer({ totalEquity: 1100, minorityInterest: null, totalDebt: null, cashAndEquivalents: null, netDebt: null, ...balance });
+    expect(await extracted("balance_sheet")).toMatchObject({ ...balance, rote: null });
+    const income = { rote: 13, costIncome: 48.5, costOfRisk: 0.45, netInterestIncome: 350, combinedRatio: 94.1 };
+    answer({ ...row(2025), ...income });
+    expect(await extracted("income_statement")).toMatchObject({ ...income, tangibleBookValue: null });
   });
 });
 

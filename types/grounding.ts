@@ -48,7 +48,7 @@ export type GroundingBlock = {
  * One fiscal year of financial-statement data, at the group/consolidated level.
  *
  * UNIT NOTE (critical): every monetary value is expressed in the unit declared by
- * `GroundingMeta.units`, and `sharesDiluted` is on the SAME scale (if `units` is
+ * `GroundingMeta.units`, and the two share counts are on the SAME scale (if `units` is
  * "millions", shares are also in millions). This keeps all arithmetic in lib/grounding/*
  * unit-less — price × shares lands in the same unit as EBITDA/net debt with no
  * conversion factor anywhere. `checkReconciliation`'s `eps ≈ netIncome / sharesDiluted`
@@ -75,6 +75,20 @@ export type FiscalYearFinancials = {
   depreciationAmortization: number | null;
   freeCashFlow: number | null;
   dividendsPerShare: number | null;
+  // The rows below (2026-12-25) are null on a dataset saved before, and on a company they do not
+  // describe. The ratios are in percentage points (15.2 = 15.2%).
+  sharesOutstanding: number | null; // period end, net of treasury shares, or the quote's (lib/grounding/shares.ts); same scale as money
+  // Banks and insurers.
+  tangibleBookValue: number | null; // attributable equity minus goodwill and intangibles
+  rote: number | null; // return on tangible equity, as the company reports it
+  cet1Ratio: number | null;
+  costIncome: number | null;
+  costOfRisk: number | null; // loan-loss provisions over customer loans
+  netInterestIncome: number | null;
+  combinedRatio: number | null; // insurers, property & casualty
+  solvencyRatio: number | null; // insurers, Solvency II
+  // Regulated networks.
+  regulatedAssetBase: number | null; // year end, as the regulator or the company states it
   // One source per statement (income/balance/cash flow); the field → statement map is
   // STATEMENT_FIELD_KIND in types/dataset.ts.
   sources: RowSources;

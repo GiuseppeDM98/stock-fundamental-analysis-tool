@@ -12,7 +12,8 @@ import { useLanguage } from "@/context/language-context";
 import { priceDigits } from "@/lib/format";
 import type { Translations } from "@/lib/i18n/translations";
 import type { GroundedFinancials } from "@/types/grounding";
-import { STATEMENT_FIELD_KIND, type DataSource, type FinancialField, type StatementKind } from "@/types/dataset";
+import { datasetProfile } from "@/lib/grounding/method-rule";
+import { PROFILE_FIELDS, STATEMENT_FIELD_KIND, type DataSource, type FinancialField, type StatementKind } from "@/types/dataset";
 import { SourceChip } from "./source-chip";
 
 // `values` is the dataset row itself, read by field key.
@@ -40,6 +41,16 @@ const FIELD_LABEL_KEY: Record<string, keyof Translations> = {
   capex: "datasetFieldCapex",
   depreciationAmortization: "datasetFieldDepreciationAmortization",
   freeCashFlow: "datasetFieldFreeCashFlow",
+  sharesOutstanding: "datasetFieldSharesOutstanding",
+  tangibleBookValue: "datasetFieldTangibleBookValue",
+  rote: "datasetFieldRote",
+  cet1Ratio: "datasetFieldCet1Ratio",
+  costIncome: "datasetFieldCostIncome",
+  costOfRisk: "datasetFieldCostOfRisk",
+  netInterestIncome: "datasetFieldNetInterestIncome",
+  combinedRatio: "datasetFieldCombinedRatio",
+  solvencyRatio: "datasetFieldSolvencyRatio",
+  regulatedAssetBase: "datasetFieldRegulatedAssetBase",
   evEbitda: "datasetFieldEvEbitda",
   evSales: "datasetFieldEvSales",
   pe: "datasetFieldPe",
@@ -53,7 +64,14 @@ const FIELD_LABEL_KEY: Record<string, keyof Translations> = {
 // Per-share figures and ratios get two decimals (a per-share figure under 1 up to four, as a
 // price); amounts (and share counts) none.
 const PER_SHARE = new Set(["eps", "dividendsPerShare"]);
-const TWO_DECIMALS = new Set([...PER_SHARE, "evEbitda", "evSales", "pe", "pb", "fcfYield", "dividendYield"]);
+const RATIOS = ["rote", "cet1Ratio", "costIncome", "costOfRisk", "combinedRatio", "solvencyRatio"];
+const TWO_DECIMALS = new Set([...PER_SHARE, ...RATIOS, "evEbitda", "evSales", "pe", "pb", "fcfYield", "dividendYield"]);
+
+// Rows drawn only when a year on screen has them: the ones only some companies have and, on a
+// bank or an insurer, those that do not describe it. Any other empty row stays: it says that a
+// figure every company has was not found.
+const SHOWN_WHEN_SET = new Set<string>(PROFILE_FIELDS);
+const NOT_OF_A_BANK = new Set(["ebitda", "totalDebt", "netDebt", "capex", "freeCashFlow"]);
 
 const field = (key: string): Field => ({ key, labelKey: FIELD_LABEL_KEY[key], decimals: TWO_DECIMALS.has(key) ? 2 : 0 });
 
@@ -100,6 +118,7 @@ const hasValues = (table: Table) => table.rows.some((r) => table.fields.some((f)
 
 export function DatasetTables({ extract, compact = false }: { extract: GroundedFinancials; compact?: boolean }) {
   const { t, locale } = useLanguage();
+  const isFinancial = datasetProfile(extract) === "financial";
   const tables = buildTables(extract).filter(hasValues);
   if (tables.length === 0) return null;
 
@@ -113,6 +132,9 @@ export function DatasetTables({ extract, compact = false }: { extract: GroundedF
     <div className={compact ? "space-y-3" : "space-y-4"}>
       {tables.map((table) => {
         const rows = compact ? table.rows.slice(-COMPACT_YEARS) : table.rows;
+        const fields = table.fields.filter(
+          ({ key }) => !(SHOWN_WHEN_SET.has(key) || (isFinancial && NOT_OF_A_BANK.has(key))) || rows.some((r) => numberAt(r, key) != null)
+        );
         const cell = compact ? "py-1" : "py-1.5";
         return (
           <section
@@ -145,7 +167,7 @@ export function DatasetTables({ extract, compact = false }: { extract: GroundedF
                       </td>
                     ))}
                   </tr>
-                  {table.fields.map((f) => (
+                  {fields.map((f) => (
                     <tr key={f.key} className="border-b border-slate-700/30 last:border-0 print:border-slate-200">
                       <td className={`rcell-block ${cell} pr-3 text-slate-300 print:text-slate-800`}>{t(f.labelKey)}</td>
                       {rows.map((r) => (

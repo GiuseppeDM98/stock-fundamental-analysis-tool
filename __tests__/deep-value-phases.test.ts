@@ -218,7 +218,7 @@ describe("runValuationPhase", () => {
   it("stamps the contract on the result, whatever the model wrote", async () => {
     streams(["```json\n" + JSON.stringify({ ...MODEL_JSON, contract: 9 }) + "\n```"]);
     await runValuationPhase(ctx("valuation"), channel().ch);
-    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(3);
+    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(4);
   });
 
   it("streams nothing and saves the memo without its fence", async () => {
@@ -510,11 +510,26 @@ describe("runValuationPhase — five valuations, the median one kept", () => {
     expect(prompts).toHaveLength(5);
     for (const prompt of prompts) {
       // The dataset has no share count: the notes' own makes the payout 60%.
-      expect(prompt).toContain("- Profile: regulated\n- Primary method: EV/EBITDA\n- Cross-check: DDM — the company paid out 60%");
+      expect(prompt).toContain("- Profile: regulated\n- Primary method: EV/EBITDA — the dataset has no regulated asset base\n- Cross-check: DDM — the company paid out 60%");
     }
     expect(savedRun().profile).toBe("regulated");
     // A DCF where the rule asks for EV/EBITDA.
     expect(savedRun().failedGates).toContain("method_by_profile");
+  });
+
+  it("values a bank under its own section, and never counts as failed a check that has no meaning on it", async () => {
+    const dataset = makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions", profile: "financial" }), financials: [makeFinancialsRow({ fiscalYear: 2025, tangibleBookValue: 1000, rote: 13 })] });
+    runStreamMock.mockImplementation(async () => ({ stopReason: "end_turn", hitIterationCap: false, servedBy: null, text: "```json\n" + JSON.stringify(MODEL_JSON) + "\n```", messages: [] }));
+    await runValuationPhase({ ...ctx("valuation"), grounding: buildGroundingPromptContext([], dataset, 10, "EUR", [], null, "financial") }, channel().ch);
+    expect(runStreamMock.mock.calls).toHaveLength(5);
+    for (const call of runStreamMock.mock.calls) expect((call[1] as SentParams & { system: string }).system).toContain("## Financial profile — a bank or an insurer");
+    // A DCF that declares no flows: a failure anywhere else.
+    expect(savedRun().failedGates).toEqual(expect.arrayContaining(["method_by_profile", "justified_ptbv"]));
+    expect(savedRun().failedGates).not.toContain("dcf_recompute");
+    // Another company's prompt has no such section.
+    runStreamMock.mockClear();
+    await runValuationPhase(regulated(), channel().ch);
+    expect((runStreamMock.mock.calls[0][1] as SentParams & { system: string }).system).not.toContain("## Financial profile");
   });
 
   it("records no failed gate when there is nothing to check", async () => {

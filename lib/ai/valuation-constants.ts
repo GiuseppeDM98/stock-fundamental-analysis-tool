@@ -16,5 +16,6 @@ export const isPlausibleBeta = (beta: number): boolean => beta >= PLAUSIBLE_BETA
  *  valuation ends, and on a lens's numbers when its first and last phase end; the model never
  *  writes it. 2 = declared levers (cost of capital, lever
  *  basis, DCF flows); 3 = methods set by the company's profile, and dividends each scenario can
- *  pay. A saved result without it predates them. */
-export const VALUATION_CONTRACT = 3;
+ *  pay; 4 = a bank or an insurer on its tangible book, lenses included, a premium on EV/RAB, and
+ *  the bridge's shares judged against today's. A saved result without it predates them. */
+export const VALUATION_CONTRACT = 4;

@@ -275,7 +275,27 @@ describe("POST /api/ai/deep-value — each phase's call", () => {
     // The dataset's extract is a json block of its own, after the notes.
     expect(content.split("--- END WEB UPDATE ---")[0]).not.toContain("```json");
     expect(content).not.toContain('"riskFree"');
-    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(3);
+    expect(store.finishValuationPhase.mock.calls[0][1].result.contract).toBe(4);
+  });
+
+  it("tells a bank's run nothing of an EBITDA basis, by the profile of the valuation before the dataset's", async () => {
+    const promptOf = async (phase: DeepValuePhase, datasetProfile: string, ranUnder?: string) => {
+      const row = datasetRow("AAA");
+      const data = JSON.parse(row.dataJson);
+      datasetFindFirst.mockResolvedValue({ ...row, dataJson: JSON.stringify({ ...data, meta: { ...data.meta, profile: datasetProfile } }) });
+      const resultJson = JSON.stringify({ ...FULL_JSON, ...(ranUnder && { run: { samples: [{ method: "P/B", bear: 1, base: 2, bull: 3 }], failedGates: [], profile: ranUnder } }) });
+      store.claimRunPhase.mockResolvedValue(claimed(phase, phase === "valuation" ? {} : { resultJson }));
+      runStreamMock.mockClear();
+      streams([phase === "valuation" ? VALUATION_TEXT : "<!--report-->## 1. X"]);
+      await events(await POST(post({ analysisId: "an1", phase })));
+      return sent().messages[0].content;
+    };
+    const NOT_APPLICABLE = "Basis reconciliation: not applicable";
+    expect(await promptOf("valuation", "financial")).toContain(NOT_APPLICABLE);
+    expect(await promptOf("valuation", "operating")).toContain("UNVERIFIABLE");
+    // Corrected since the valuation: the report keeps to the profile its values were made under.
+    expect(await promptOf("report1", "operating", "financial")).toContain(NOT_APPLICABLE);
+    expect(await promptOf("report1", "financial", "operating")).toContain("UNVERIFIABLE");
   });
 
   it.each(["report1", "report2"] as const)("%s: the row's model, no tools, 24000 tokens, one round, the prompt cache", async (phase) => {

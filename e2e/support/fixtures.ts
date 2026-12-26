@@ -52,6 +52,9 @@ export const DECOY = {
   cutWebUpdate: "aggiornamento-puzzola",
   /** CAPR: a web dataset whose research skipped the estimates part. */
   skippedCompany: "Caprimulgo Industries",
+  /** AIRN.MI: a bank, on a web dataset with a bank's own rows. */
+  bankCompany: "Banca Airone S.p.A.",
+  bankReport: "airone-cenerino-report",
 } as const;
 
 // ─── Record ids (fixed, so specs can address rows directly) ────────────────────
@@ -68,6 +71,8 @@ export const IDS = {
   /** NSCA, a run started 2 minutes before the reference time (runStatus running). */
   analysisLive: "e2e_an_live",
   analysisUserB: "e2e_an_user_b",
+  /** AIRN.MI, a bank valued on its tangible book, without lenses. */
+  analysisBank: "e2e_an_bank",
   positionGroundedLot1: "e2e_pos_fnct_1",
   positionGroundedLot2: "e2e_pos_fnct_2",
   positionPanelOpen: "e2e_pos_ornt_open",
@@ -86,6 +91,8 @@ export const IDS = {
   datasetCut: "e2e_ds_nsca",
   /** A's CAPR web dataset, two days old: researched with the estimates part skipped. */
   datasetSkipped: "e2e_ds_capr",
+  /** A's AIRN.MI web dataset, two days old. */
+  datasetBank: "e2e_ds_bank",
 } as const;
 
 export const TICKERS = {
@@ -97,6 +104,7 @@ export const TICKERS = {
   userB: "BQKA",
   cut: "NSCA",
   skipped: "CAPR",
+  bank: "AIRN.MI",
 } as const;
 
 // ─── Stubbed market data ───────────────────────────────────────────────────────
@@ -111,6 +119,7 @@ export const QUOTE_STUBS: Record<string, { price: number; currency: string; chan
   [TICKERS.userB]: { price: 20, currency: "USD", changePercent: 0 },
   [TICKERS.cut]: { price: 8, currency: "USD", changePercent: 0.4 },
   [TICKERS.skipped]: { price: 30, currency: "USD", changePercent: 0 },
+  [TICKERS.bank]: { price: 14, currency: "EUR", changePercent: 0.3 },
 };
 
 /** EUR-based FX rates the stubbed Frankfurter endpoint answers. */

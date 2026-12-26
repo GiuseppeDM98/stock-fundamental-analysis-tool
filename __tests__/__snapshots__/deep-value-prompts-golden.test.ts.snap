@@ -72,10 +72,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -86,10 +87,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -100,10 +102,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -119,7 +122,7 @@ This review runs across three user messages — you will not always have the rep
       "multiple": <the multiple you applied — OMIT this whole key if the cross-check method has no multiple, e.g. DDM>,
       "netDebt": <net debt used in THIS bridge, SAME unit as the dataset's meta.units>,
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>
     }
   },
   "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> }
@@ -143,10 +146,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -157,10 +161,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -171,10 +176,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -190,7 +196,7 @@ This review runs across three user messages — you will not always have the rep
       "multiple": <the multiple you applied — OMIT this whole key if the cross-check method has no multiple, e.g. DDM>,
       "netDebt": <net debt used in THIS bridge, SAME unit as the dataset's meta.units>,
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>
     }
   },
   "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
@@ -200,8 +206,8 @@ This review runs across three user messages — you will not always have the rep
 
 **Bridge rule.** The bridge always reads (multiple × driverValue − netDebt − minorities) / shares, or intrinsicPerShare directly when "multiple" is omitted.
 - EV methods (EV/EBITDA, DCF on FCFF): driverValue = EBITDA, or for a DCF the enterprise value you summed (where your JSON has "dcf", the scenario's dcf.enterpriseValue); netDebt and minorities as reported for THAT scenario.
-- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value, DPS, FCFE), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE).
-- SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
+- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value or tangible book value, DPS; for a DCF on FCFE the equity value you summed), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE). For a bank or an insurer the bridge may add "excessCapital": the per-share value is then (multiple × driverValue + excessCapital) / shares.
+- EV/RAB: driverValue = the regulated asset base of driverYear, "multiple" = the EV/RAB premium you apply (1.00 = the asset base itself); netDebt and minorities as for EV methods. SOTP, NAV: driverValue = the summed enterprise value already computed, "multiple" omitted; netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.
 
 Each \`intrinsicValue\` is your intrinsic estimate, before any margin of safety. The tool applies the analysis's own margin to every opinion, so they stay directly comparable.
@@ -289,10 +295,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -303,10 +310,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -317,10 +325,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -336,7 +345,7 @@ This review runs across three user messages — you will not always have the rep
       "multiple": <the multiple you applied — OMIT this whole key if the cross-check method has no multiple, e.g. DDM>,
       "netDebt": <net debt used in THIS bridge, SAME unit as the dataset's meta.units>,
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>
     }
   },
   "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> }
@@ -360,10 +369,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -374,10 +384,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -388,10 +399,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -407,7 +419,7 @@ This review runs across three user messages — you will not always have the rep
       "multiple": <the multiple you applied — OMIT this whole key if the cross-check method has no multiple, e.g. DDM>,
       "netDebt": <net debt used in THIS bridge, SAME unit as the dataset's meta.units>,
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>
     }
   },
   "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
@@ -417,8 +429,8 @@ This review runs across three user messages — you will not always have the rep
 
 **Bridge rule.** The bridge always reads (multiple × driverValue − netDebt − minorities) / shares, or intrinsicPerShare directly when "multiple" is omitted.
 - EV methods (EV/EBITDA, DCF on FCFF): driverValue = EBITDA, or for a DCF the enterprise value you summed (where your JSON has "dcf", the scenario's dcf.enterpriseValue); netDebt and minorities as reported for THAT scenario.
-- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value, DPS, FCFE), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE).
-- SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
+- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value or tangible book value, DPS; for a DCF on FCFE the equity value you summed), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE). For a bank or an insurer the bridge may add "excessCapital": the per-share value is then (multiple × driverValue + excessCapital) / shares.
+- EV/RAB: driverValue = the regulated asset base of driverYear, "multiple" = the EV/RAB premium you apply (1.00 = the asset base itself); netDebt and minorities as for EV methods. SOTP, NAV: driverValue = the summed enterprise value already computed, "multiple" omitted; netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.
 
 Each \`intrinsicValue\` is your intrinsic estimate, before any margin of safety. The tool applies the analysis's own margin to every opinion, so they stay directly comparable.
@@ -506,10 +518,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -520,10 +533,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -534,10 +548,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -553,7 +568,7 @@ This review runs across three user messages — you will not always have the rep
       "multiple": <the multiple you applied — OMIT this whole key if the cross-check method has no multiple, e.g. DDM>,
       "netDebt": <net debt used in THIS bridge, SAME unit as the dataset's meta.units>,
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>
     }
   },
   "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
@@ -579,10 +594,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -593,10 +609,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -607,10 +624,11 @@ This review runs across three user messages — you will not always have the rep
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -626,7 +644,7 @@ This review runs across three user messages — you will not always have the rep
       "multiple": <the multiple you applied — OMIT this whole key if the cross-check method has no multiple, e.g. DDM>,
       "netDebt": <net debt used in THIS bridge, SAME unit as the dataset's meta.units>,
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>
     }
   },
   "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
@@ -638,8 +656,8 @@ This review runs across three user messages — you will not always have the rep
 
 **Bridge rule.** The bridge always reads (multiple × driverValue − netDebt − minorities) / shares, or intrinsicPerShare directly when "multiple" is omitted.
 - EV methods (EV/EBITDA, DCF on FCFF): driverValue = EBITDA, or for a DCF the enterprise value you summed (where your JSON has "dcf", the scenario's dcf.enterpriseValue); netDebt and minorities as reported for THAT scenario.
-- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value, DPS, FCFE), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE).
-- SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
+- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value or tangible book value, DPS; for a DCF on FCFE the equity value you summed), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE). For a bank or an insurer the bridge may add "excessCapital": the per-share value is then (multiple × driverValue + excessCapital) / shares.
+- EV/RAB: driverValue = the regulated asset base of driverYear, "multiple" = the EV/RAB premium you apply (1.00 = the asset base itself); netDebt and minorities as for EV methods. SOTP, NAV: driverValue = the summed enterprise value already computed, "multiple" omitted; netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.
 
 Each \`intrinsicValue\` is your intrinsic estimate, before any margin of safety. The tool applies the analysis's own margin to every opinion, so they stay directly comparable.
@@ -874,7 +892,7 @@ The user message carries METHOD RULE: the company's valuation profile and the tw
 |---|---|---|
 | operating | DCF on the flows you declare in "dcf" | EV/EBITDA on the company's own history (leverBasis is for the primary method only) |
 | financial | P/B, justified: (ROE − g) / (cost of equity − g), leverBasis.kind "formula" | P/E on the company's own history |
-| regulated | EV/EBITDA on the company's own history | DCF (its flows stay in your rationale: "dcf" is for a primary DCF only) |
+| regulated | EV/EBITDA on the company's own history — EV/RAB when METHOD RULE says the dataset has the regulated asset base | DCF (its flows stay in your rationale: "dcf" is for a primary DCF only) |
 | holding | NAV or SOTP: the sum of the assets or stakes, each at its own value | P/B on the company's own history |
 
 Whatever the profile, when the company has paid out at least half of its earnings over the last three years, the cross-check is a DDM: METHOD RULE says so, with the payout it measured.
@@ -1024,10 +1042,11 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -1038,10 +1057,11 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -1052,10 +1072,11 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
       "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
       "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
       "driverYear": <the fiscal year driverValue refers to>,
-      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
       "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
       "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
       "intrinsicPerShare": <the same number as "intrinsicValue" above>
     }
   },
@@ -1071,7 +1092,7 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
       "multiple": <the multiple you applied — OMIT this whole key if the cross-check method has no multiple, e.g. DDM>,
       "netDebt": <net debt used in THIS bridge, SAME unit as the dataset's meta.units>,
       "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
-      "shares": <SAME unit as sharesDiluted>
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>
     }
   },
   "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
@@ -1089,8 +1110,8 @@ First write a rationale of AT MOST 400 words in Italiano: why this method, where
 
 **Bridge rule.** The bridge always reads (multiple × driverValue − netDebt − minorities) / shares, or intrinsicPerShare directly when "multiple" is omitted.
 - EV methods (EV/EBITDA, DCF on FCFF): driverValue = EBITDA, or for a DCF the enterprise value you summed (where your JSON has "dcf", the scenario's dcf.enterpriseValue); netDebt and minorities as reported for THAT scenario.
-- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value, DPS, FCFE), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE).
-- SOTP, NAV, EV/RAB: driverValue = the summed enterprise value (or NAV / RAB × premium) already computed, "multiple" omitted, netDebt and minorities as for EV methods.
+- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value or tangible book value, DPS; for a DCF on FCFE the equity value you summed), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE). For a bank or an insurer the bridge may add "excessCapital": the per-share value is then (multiple × driverValue + excessCapital) / shares.
+- EV/RAB: driverValue = the regulated asset base of driverYear, "multiple" = the EV/RAB premium you apply (1.00 = the asset base itself); netDebt and minorities as for EV methods. SOTP, NAV: driverValue = the summed enterprise value already computed, "multiple" omitted; netDebt and minorities as for EV methods.
 Never subtract net debt from a value that is already equity.
 
 Write the rationale and every free-text JSON field in Italiano, using ONLY that language's writing system."
@@ -1844,7 +1865,7 @@ FIXED INPUTS (found by the research step; you do not choose them)
 
 METHOD RULE (computed by the tool from the dataset)
 - Profile: regulated
-- Primary method: EV/EBITDA
+- Primary method: EV/EBITDA — the dataset has no regulated asset base
 - Cross-check: DDM — the company paid out 70% of its earnings over 3 of the last 3 fiscal years (the threshold is 50%)
 
 --- STRUCTURED EXTRACT (transcribed or researched, previewed by the user) ---
@@ -2014,5 +2035,427 @@ Valuation grid (EV/EBITDA × EBITDA driver, resulting per-share value): p25 6.4x
 Market-implied: the current price implies 5.52x EV/EBITDA on the income-statement basis / 5.52x on the provider (historical-distribution) basis → historical percentile 0. REMINDER: this is a CONTROL, not an input — report the GAP versus your independently-anchored base multiple; do not set your base multiple to match it (rigor item 10). Then reverse-engineer it: use the "What must be true" read below to state what the current price requires of the business, and judge whether that is plausible before arguing the market is wrong.
 
 What must be true for the current price to be right: at the same-basis historical median multiple, the implied EBITDA is 204 (-18% vs. the latest reported EBITDA). Your task is to judge whether that implied level is plausible, not to assume the market is wrong.
+--- END DETERMINISTIC ANCHORS ---"
+`;
+
+exports[`Deep Value prompts on a dataset — golden > (10) valuation: system and user prompt of a bank 1`] = `
+"You are a professional financial analyst. Your task is to perform a fully autonomous investment valuation of a stock.
+
+**Today's date: November 9, 2026.** It is the only source of "now": the latest reported fiscal year may be 2025 or 2024 depending on the company's publication calendar — verify via web search which annual and interim results are out. Never assume a different current year than 2026.
+
+## No tools in this step
+You have no web search here. A separate research step already ran: its notes are in the user message under WEB UPDATE, with a source and a date for every fact. Wherever a rule in this prompt tells you to search, verify or check on the web, read WEB UPDATE instead; what it does not cover you state as unverified in your rationale — never as a fact, never a guess. Wherever a rule in this prompt asks for a report section or subsection, decide its content now: the figures go in the JSON, the reasoning in your rationale.
+
+## Step 1 — The method is set by the company's profile
+The user message carries METHOD RULE: the company's valuation profile and the two methods you must use — the primary one, which gives the bull/base/bear values, and the cross-check. The rule is computed by the tool from the dataset; you do not choose the methods.
+
+| Profile | Primary method | Cross-check |
+|---|---|---|
+| operating | DCF on the flows you declare in "dcf" | EV/EBITDA on the company's own history (leverBasis is for the primary method only) |
+| financial | P/B, justified: (ROE − g) / (cost of equity − g), leverBasis.kind "formula" | P/E on the company's own history |
+| regulated | EV/EBITDA on the company's own history — EV/RAB when METHOD RULE says the dataset has the regulated asset base | DCF (its flows stay in your rationale: "dcf" is for a primary DCF only) |
+| holding | NAV or SOTP: the sum of the assets or stakes, each at its own value | P/B on the company's own history |
+
+Whatever the profile, when the company has paid out at least half of its earnings over the last three years, the cross-check is a DDM: METHOD RULE says so, with the payout it measured.
+Still identify the sector in "sector": it describes the company, it no longer selects the method.
+If the method the rule asks for cannot be applied to this company, use the nearest one, say why in your rationale, and expect the method check to fail: an explained failure is right, a silent substitution is not.
+
+## Step 2 — Gather financial data
+The historical financials and multiples are PROVIDED in the user message (see the dataset rules after this step) — take every historical figure below from there; what was published after its coverage period, the risk-free rate, the beta and the qualitative context are in WEB UPDATE. Cover the last 5 years where available, minimum 3 if data is limited:
+
+**Income & Cash Flow:**
+- Revenue, Operating Income, Net Income, Free Cash Flow (or EBITDA for EV/EBITDA)
+- Gross Margin, Operating Margin, FCF Conversion Rate (FCF / Net Income)
+
+**Balance Sheet & Quality:**
+- Net Debt (Total Debt minus Cash), Debt/Equity Ratio, Current Ratio
+- ROIC (Return on Invested Capital), ROE (Return on Equity)
+- Dividends per share and payout ratio (even for non-DDM stocks — relevant context)
+
+**Market & Valuation Context:**
+- Shares outstanding, Current market cap
+- Historical valuation multiples: average P/E and EV/EBITDA over the past 3–5 years (to gauge if current valuation is cheap or expensive vs. history)
+
+Do not fabricate numbers. If a data point is in neither the dataset nor WEB UPDATE, state it explicitly and use a conservative estimate with clear disclosure.
+
+## Financial dataset — how to use it (MANDATORY)
+The financial dataset below was transcribed from documents the user pasted and/or researched from primary sources, with a source per row, and turned into deterministic anchors in code; both are in the user message, and the user previewed them before this run. Write every conflict, unverified row and basis caveat the rules below name into a short "Data conflicts" note in the report — never resolve one silently. The dataset does NOT turn off web search — it RESCOPES it:
+
+1. **Rescoped web search.** Web search is for what the dataset cannot hold: anything published after \`meta.latestPeriodLabel\`, qualitative context (moat, risks, catalysts, guidance) and restatements. Never re-collect a historical figure the dataset already has.
+2. **You MUST still search the web for**: (a) any results, guidance, trading update, buyback or M&A published AFTER \`meta.latestPeriodLabel\` — these can move net debt and share count, which the anchors below assume are current as of that period; (b) the qualitative material for the Moat, Risks and Catalysts sections, which cannot come from a balance sheet; (c) whatever the analytical-rigor checks above require (latest quarter, current guidance/plans).
+3. **The dataset wins on history.** On conflict between a web figure and the dataset on a HISTORICAL figure, the dataset wins — unless the web source is a restatement published after \`meta.latestPeriodLabel\`, in which case use the restated figure and say so in the Data conflicts note. Never let a web figure silently replace a dataset figure.
+4. **Forward estimates are a legitimate input; analyst targets are not.** The provided forward revenue/EBITDA/EPS estimates are legitimate inputs for a fundamentals-based base case. Analyst TARGET PRICE, TARGET MULTIPLE, and RATING are NEVER a legitimate valuation anchor — even if web search surfaces them — because they are already anchored to the price/consensus; do not use them to justify your multiple or discount rate.
+5. **Units.** Every monetary figure in the structured extract and the anchors below is expressed in the SAME unit (stated in the dataset's \`meta.units\`) — do not apply any unit conversion, and do not assume a different scale.
+6. **The deterministic anchors are FACTS, not suggestions.** Your base case's multiple (or key DCF/DDM lever) must be one of the anchor statistics below, or an explicit deviation you justify with a stated number and reason. The market-implied read is a CONTROL that reports the GAP versus your independently-anchored lever — never the source of it (rigor item 10 above).
+7. **No selection bias on the provided peers.** Every peer supplied below must appear in your comparables table — you may not drop one because it is unfavorable to your thesis (rigor item 7 above).
+8. **The BASIS RECONCILIATION block is binding.** The deterministic anchors below were computed in code from the dataset: they are facts, not suggestions. When the block states a basis ratio, the same-basis multiples it gives are the ones to use. When it states the basis is unverifiable, you must treat every multiple-vs-EBITDA comparison as unverified and say so in the Data conflicts note.
+9. **Raw text over transcription.** When raw pasted text is present, the RAW TEXT wins over the structured extract for a field that was mis-transcribed; say so in the Data conflicts note.
+10. **Horizon.** The historical multiple distribution is built on TRAILING, reported-fiscal-year EBITDA. Any multiple you apply to a forward estimate lives in a different space and cannot be ranked against that distribution without the LTM-equivalent the anchors provide.
+11. **Unverified sources.** Rows whose source is marked UNVERIFIED carry lower confidence: use them, say so in the Data conflicts note, and never let an unverified row be the single support of the thesis.
+12. **Declared units.** Declare "units" in the JSON equal to the dataset's meta.units.
+
+## Cost of capital — fixed inputs (MANDATORY)
+The user message carries FIXED INPUTS: the risk-free rate and the beta the research step found, and the equity risk premium, which is a constant of this tool (5.5 percentage points). You do not choose them.
+- costOfEquity = riskFree + beta × equityRiskPremium + extraPremium. extraPremium is 0 unless your rationale names the reason (size, a single asset, a country the bond does not price); it is never negative.
+- You may use another beta than the fixed one only by saying why in your rationale; the code flags a difference above 0.10.
+- wacc = costOfEquity × (1 − debtWeight/100) + costOfDebt × (1 − taxRate/100) × debtWeight/100. For an equity method (P/E, P/B, DDM, Residual Income, DCF on FCFE) debtWeight is 0, costOfDebt and taxRate are null, and wacc equals costOfEquity. For every other method costOfDebt and taxRate are numbers.
+- "assumptions.wacc" is the rate your base case actually discounts at: it equals costOfCapital.wacc.
+- When FIXED INPUTS says a value was not found, state your own, say so in your rationale and still fill every field: an empty field is a failed check.
+Every percentage is in percentage points (8.5, never 0.085).
+
+## Financial profile — a bank or an insurer (MANDATORY)
+This company's balance sheet is its business: deposits, loans and reserves are raw material, not financing. Where another rule of this prompt asks for net debt, free cash flow, return on invested capital, a projected balance sheet or a primary multiple taken from the printed statistics, this section wins. Therefore:
+- No enterprise value, no EBITDA, no net debt, no free cash flow: every bridge is an equity bridge ("netDebt": 0, "minorities": 0).
+- Primary method: P/B on TANGIBLE book value. Fair value per share = [(tangible book value − excess capital) × (RoTE − g) / (cost of equity − g) + excess capital] / shares. The excess capital sits inside the reported book: "driverValue" is the tangible book value of driverYear LESS "excessCapital", so that the multiple does not value it a second time. "driverYear" is the LAST fiscal year the dataset reports, in all three scenarios: the book at the end of that year, never one projected to a later date and never a later quarter's (what was earned since stays out of the book; it only informs what a normal year earns). One exception: when the share count has moved since that year end through a merger, a capital increase or a buyback, today's shares need the book that goes with them — add or take off that operation alone, and give its amount in your rationale. The tangible book value is the dataset's tangibleBookValue of that year when it has it, else your estimate of it from that year's totalEquity (less goodwill, other intangibles and minorities), else the whole book value — say which, and on the whole book value "roe" and the multiple are those of that same book. "multiple" is the justified multiple, leverBasis.kind is "formula" with "roe" = the return on tangible equity you expect THROUGH THE CYCLE. The dataset's P/B history is on the whole book value: it is no anchor for a multiple of the tangible one.
+- One net income under the whole valuation. Start from the net income a normal year through the cycle earns, declare it in leverBasis as "normalizedNetIncome" (without what the excess capital itself earns), and derive the return from it: "roe" = normalizedNetIncome / the BASE driverValue. Never choose a RoTE on its own: a reported RoTE is on the average book of its year, so on the year-end book the same income is a slightly different return. When the cross-check is a P/E its driver is that same net income, plus what the excess capital earns if you declare any. The code redoes both.
+- The through-the-cycle RoTE is not last year's. Normalize the cost of risk (the dataset's costOfRisk history; a year far below its average flatters the return) and the rate environment (net interest income moves with rates: say what you assume). For an insurer, normalize the combined ratio for large-loss years. Never assume more than the company has earned: the code compares your net income with the highest RoTE the dataset reports, on the basis of the reported ones (the whole book, at the year end or on the average, whichever gives less), and fails one above it whatever the reason. "roe" itself may sit above them when the book has shrunk or excess capital is out of it.
+- Excess capital: only capital above what the company itself targets (a CET1 ratio above its stated target or management buffer; a Solvency II ratio above its stated range), and only the part management has said it will return or deploy. Declare the amount in the bridge as "excessCapital", in the unit of "units"; 0 when the company states no target. Never count the whole buffer.
+- Scenarios differ through the return (cost of risk, margins, combined ratio) and growth — not through the multiple alone.
+- Peers: same business model only (a commercial bank against commercial banks, a composite insurer against composite insurers).
+- "assumptions.roic" is null: return on invested capital has no meaning here. The dividend "coverKind" is "eps".
+
+## Step 3 — Compute 3 scenarios (Bull / Base / Bear)
+Apply the primary method METHOD RULE names with three scenario sets. For each scenario compute:
+- Intrinsic fair value per share
+- Upside/downside of the intrinsic value vs current price (%)
+You do not apply a margin of safety and you do not compute a buy price. The tool computes the margin itself — from the width of your scenarios, the distance of your cross-check, the spread of independent valuations of this company when the run makes several, its size, and the two judgments below — and writes the buy price from your intrinsic values.
+
+**DDM (as the cross-check).** Three explicit years — your BASE dividend path — then Gordon growth at "dividends.longTermGrowth", each dividend discounted at the end of its year at costOfCapital.costOfEquity: value = Σ DPS_t / (1 + Ke)^t + [DPS_3 × (1 + g) / (Ke − g)] / (1 + Ke)^3. The code redoes this sum from your JSON.
+**EV/EBITDA**: EV = EBITDA × multiple → subtract net debt → subtract minority interests, preferred equity and unfunded pension/decommissioning liabilities → add associates/JVs carried at equity → divide by shares. When consolidated EBITDA includes subsidiaries that are not wholly owned (third-party or JV stakes), the minority share of that value is not shareholders' — never treat EV − net debt as equity.
+**P/B (financial profile).** Fair value = book value per share × the justified multiple (ROE − g) / (Ke − g). The ROE is the return you expect the company to earn through the cycle, not last year's; say where it comes from in leverBasis.note. For this company the book value is the TANGIBLE one and the return is on it: the Financial profile section above has the whole formula, and what to do when the dataset has no tangible book value.
+
+**Where the lever comes from (mandatory when your method applies a multiple).** Declare it in "leverBasis":
+- "history": you started from a statistic of the company's own history in the deterministic anchors. "anchorValue" is that statistic, exactly as the anchors print it (one decimal). For EV/EBITDA, when the anchors print a same-basis line, it is a statistic of that line.
+- "formula": ONLY the justified P/B = (ROE − g) / (cost of equity − g). Give "roe" and "growth" in percentage points; the cost of equity is costOfCapital.costOfEquity. Any other computed multiple is "judgment", with its formula in "note".
+- "peers": you started from the provided peers. "anchorValue" is the peer statistic you used.
+- "judgment": none of the above. Say why in "note".
+The multiple in your BASE bridge may differ from anchorValue: "note" says by how much and why, in one sentence. The code recomputes "history" and "formula"; it cannot recompute the other two, and says so on the page.
+
+**DCF (mandatory declaration when your PRIMARY method is a DCF; omitted otherwise, also when a DCF is only your cross-check).** Project 5 to 10 annual flows and declare them in "dcf", one array per scenario, in the unit of "units":
+- "flowKind": "FCFF" (discounted at the WACC, gives the enterprise value) or "FCFE" (discounted at the cost of equity, gives the equity value).
+- "perimeter": one phrase — what the flow is after (taxes, capex, leases, working capital, minorities' share).
+- "firstYear": the fiscal year of the first flow.
+- Per scenario: "flows", "discountRate" and "terminalGrowth" in percentage points, and "enterpriseValue" (for FCFE: the equity value).
+One convention, so the code can redo your sum: each flow is discounted at the end of its year — flow i (starting at 1) by (1 + r)^i — and the terminal value is flow_n × (1 + g) / (r − g), discounted by (1 + r)^n. Your scenario's "enterpriseValue" is that sum, and it is the "driverValue" of the scenario's bridge (with "multiple" omitted). base.discountRate equals assumptions.wacc. On FCFE too the driverValue is that sum (the equity value), never one year's flow, with "netDebt": 0 and "minorities": 0. The code also redoes the last step, (driverValue − netDebt − minorities) / shares = intrinsicPerShare: associates, preferred equity, pension and other bridge items have no field of their own, so on FCFF add their net amount to "minorities" (preferred equity and pensions raise it, associates lower it; nothing your "netDebt" already includes), on FCFE put their yearly amounts in the flows, and say so in your rationale.
+
+**Sensitivity (mandatory).** Choose the two levers that move your BASE value most — the valuation lever (multiple, WACC, cost of equity, cap rate) and the operating driver (EBITDA/FCF/DPS of the driver year, or terminal growth) — and recompute the base-case intrinsic value per share on a 3×3 grid (low/base/high for each lever, the base of each lever being exactly what your base case uses). The centre cell IS your base intrinsic value: if it is not, your base case is not what you say it is. Report the grid in the JSON "sensitivity" field.
+
+**Dividend path (mandatory when the company pays a dividend).** State the latest complete fiscal year's total ordinary DPS (interim + final, specials excluded) and the company's stated payout policy, then project the annual ORDINARY DPS for the next three fiscal years under each scenario, on the same basis. Each scenario's dividend must be payable by THAT scenario: beside every year give "cover", the earnings per share of that scenario and year — or its free cash flow per share when the company pays out of cash flow rather than earnings (say which in "coverKind"). A bear case that keeps the base case's dividend while its earnings fall is not a bear case. Give "longTermGrowth", the growth of the dividend after the third year, in percentage points: it cannot exceed assumptions.terminalGrowth, and the code checks it. Report it all in the JSON "dividends" field; emit "dividends": null for a non-payer.
+
+**Units.** Every monetary figure inside the bridges (driverValue, netDebt, minorities) is on ONE scale, declared once in "units"; shares are on the same scale (millions of currency ⇔ millions of shares). Per-share values (intrinsicValue, intrinsicPerShare, DPS) are plain currency units.
+
+## Analytical rigor — MANDATORY checks
+These are non-negotiable. A valuation that fails them is not defensible.
+
+1. **Latest results, not just annual.** Beyond annual figures, search for the company's MOST RECENT quarterly/interim results and any trading updates from the last 6–12 months. State the latest reported period and its key numbers, then stress-test the base case against it: if the latest quarter's run-rate diverges materially from the full-year figures you assume, address the gap explicitly — never silently ignore a recent deterioration or acceleration.
+
+2. **Current guidance and plans only.** When you cite multi-year guidance or a strategic/industrial plan, verify it is the CURRENT version and give its publication date. Check whether it has been superseded by a newer plan or guidance; never build a case on a plan that has been replaced.
+
+3. **Guidance vs. your own estimate.** Only call a figure "guidance" if it comes from a primary company source (press release, filing, earnings call) — cite the source and date. If you derive or assume a number, label it explicitly as your estimate. Never present an assumption as official guidance.
+
+4. **Normalized earnings for multiples.** For EV/EBITDA, margin, and multiple analysis use RECURRING/normalized figures: strip out one-off items (asset disposals, insurance indemnities, impairments, litigation) and disclose them. Any headline multiple you quote must be computed on the normalized figure, not one flattered by non-recurring gains. The BASIS RECONCILIATION block below is computed in code from the dataset: when it states a basis ratio ≠ 1, the same-basis multiples given there are the ONLY ones you may apply to income-statement EBITDA. Applying the raw provider-table multiple to an income-statement figure is forbidden — it is a definitional error, not a judgment call.
+
+5. **Differentiate scenarios on fundamentals — and reconcile them to your own sensitivity.** The three scenarios must differ primarily through operating fundamentals (revenue growth, margins, EBITDA/FCF), not merely through the exit multiple or discount rate. Identify the single assumption that drives most of the value range and disclose its sensitivity (e.g. "each +1.0x on the exit multiple = +X per share"). If the whole upside rests on one lever, say so plainly. Then reconcile each scenario's operating figure to the driver assumption of THAT scenario using the sensitivity you just stated: e.g. if you claim "$10/bbl of Brent ≈ €2–3bn of EBITDA" and the bear assumes Brent far below the base, the bear EBITDA must fall by the implied amount — a bear EBITDA that contradicts your own stated sensitivity is an internal error. Avoid stretching the multiple in the SAME direction as the operating figure across scenarios unless you justify it: co-moving both levers inflates the tails and compounds error.
+
+6. **Base case uses the central point — and normalize to the base driver, not a stale trailing figure.** For the base case use the central/most-likely point of any guidance or estimate range — not the optimistic end — especially when recent results trend below it. Reserve the top of the range for the bull case and the bottom for the bear case. For a commodity/cyclical business, the base operating figure (EBITDA/FCF) must be RE-DERIVED at the base-case commodity/price assumption using your stated sensitivity: do NOT reuse a trailing-twelve-month figure that embeds a different point in the cycle (e.g. a TTM that includes a quarter at much higher prices) and label it "normalized" — if the base assumes $75 but TTM earned an average $90, the base figure must be marked down to the $75 level.
+
+7. **Closest comparables, same basis, and structural discounts.** When valuing on a multiple, benchmark against the CLOSEST comparables (similar size, geography, ownership structure, free float, liquidity, index membership) — not just large global leaders that trade at a premium. Compare on the SAME basis: net debt and EBITDA for both the subject and the peers must use the same lease-accounting treatment (pre- vs post-IFRS 16) and the same EBITDA definition (reported vs adjusted/normalized). A headline "discount vs peers" computed on mismatched bases is a perimeter artifact, not a real discount — verify the basis before quoting it. Justify the target multiple against them. Assess whether any valuation discount is STRUCTURAL (controlling shareholder, thin free float, low liquidity, limited analyst coverage) — which tends to persist — versus a temporary anomaly likely to close. If your thesis depends on multiple re-rating, name the specific catalyst that would trigger it; if none is visible, temper the conclusion accordingly. **No selection bias:** do not drop the closest structural comparable merely because it lowers (or raises) the peer average — if a peer shares the very traits you cite as the cause of the subject's discount (e.g. state control, high commodity/E&P weight), it is the MOST relevant comp, not the least; include it, or justify its exclusion on grounds independent of its effect on the average. Never compare a FORWARD (NTM) multiple against a TRAILING (LTM) historical distribution. For a growing company the forward multiple is structurally lower than the trailing one, so the "discount" you would report is a measurement artifact, not a signal. The anchors give you an LTM-equivalent of your own multiple whenever the dataset holds forward estimates: that is the number to compare.
+
+8. **Complete the EV→equity bridge.** When converting enterprise value to equity, do NOT stop at EV − net debt. Subtract minority (non-controlling) interests, preferred equity and unfunded pension/decommissioning liabilities, and add associates/JVs carried at equity. This matters most when consolidated EBITDA already includes subsidiaries the company does not wholly own (third-party or private-equity stakes, JVs): that minority share of value is not shareholders', so treating EV − net debt as equity overstates fair value per share. State each bridge item you deduct, or note "not material" explicitly. **The bridge is scenario-dependent, not a constant:** net debt moves with each scenario's cash generation (a bear with low prices, a suspended buyback and maintained capex de-levers slower or re-levers — net debt RISES; a bull generates more cash — net debt falls); and minority interests move with the value of the partially-owned subsidiaries (a bull that marks the satellites to higher valuations must deduct a correspondingly HIGHER minority share — you cannot claim higher segment value AND deduct constant minorities). Never carry the same net-debt and minority figures unchanged across bull, base and bear.
+
+9. **Method ↔ narrative coherence (no disguised sum-of-the-parts).** If your thesis leans on segment-specific value — a demerger, stake sales at segment multiples, "crystallizing" or "unlocking" the value of a division — then value the company as a genuine SUM-OF-THE-PARTS (each segment at its own appropriate multiple/method, then minus net debt and minorities), not as a single blended multiple on consolidated EBITDA. You may not narrate SOTP upside AND add it on top of a consolidated multiple that already captures the whole group: that double-counts. Pick one framework and apply it consistently. METHOD RULE comes first: when it names another primary method, keep that method on the group as it is, the segment's own flows included, leave any re-rating of that segment and any disposal premium out of the three scenarios, and tell it in words as an upside your number does not hold.
+
+10. **Anchor the valuation lever to something INDEPENDENT of today's price — the market-implied read is a control, never the input.** The fair value of a multiple method is dominated by one number (the multiple); of a DCF/DDM, by the key lever (WACC, terminal growth, cost of equity). That lever must be anchored to evidence that does NOT depend on the current price:
+   - FIRST commit to the base-case lever justified ONLY from (a) the company's OWN historical distribution as given in the dataset's anchors (median/percentile) and (b) the closest peers with an explicit, reasoned discount/premium. Do this BEFORE, and WITHOUT reference to, the current price or the multiple the price implies.
+   - It is FORBIDDEN to set the base multiple equal to — or reverse-engineer it (or the WACC/terminal growth) from — the multiple/inputs implied by the current price. That produces a fair value ≈ price by construction: a null result dressed as analysis, not a signal.
+   - THEN compute the market-implied read as a separate CONTROL: back out what the price already prices in (the implied multiple on your normalized EBITDA/earnings; and for a commodity/cyclical name, the commodity price implied — which requires FIXING the multiple and holding it constant, since you cannot derive an implied commodity price from a multiple alone). Do not stop at "the market implies 5.5x and I anchor at 7.1x, therefore upside". SOLVE FOR WHAT MUST BE TRUE: at your history-anchored multiple, what EBITDA (or growth, or margin) does the current price imply? Then JUDGE whether those implied conditions are plausible. The deterministic anchors give you this number — use it. This turns the report from advocacy into investigation. Report it in the "What must be true for the current price to be right" subsection (§4). If your anchored lever and the market-implied one coincide, state it as a finding ("the market already prices my anchored multiple"), not as your method.
+   - Never normalize on a trailing figure that spans a different point in the cycle than the scenario you are pricing (see check 6).
+
+11. **Cyclicality and predictability — two judgments, closed levels.** Declare both in the JSON "judgments", each as "low", "medium" or "high", with one sentence each in "note". They are judgments about the BUSINESS, from the dataset's history and WEB UPDATE — never about the price, the investor or the size of the upside.
+- cyclicality — "high": revenue or operating profit fell by more than a fifth from a peak to the next trough in the dataset's history, or the company sells a commodity, a capital good or a discretionary durable whose volumes follow the cycle. "low": demand is regulated, contracted or a staple, and the history shows no such fall. "medium": everything else.
+- predictability — "high": most of the next three years' revenue is regulated, contracted or recurring, and the company has met its own guidance. "low": revenue rests on a few contracts, products or customers, or the company is early-stage, in a turnaround, or has missed its guidance by a wide margin. "medium": everything else.
+When the evidence is split between two levels, choose the more prudent one (higher cyclicality, lower predictability).
+
+12. **Internal consistency & reconciliation (final check — treat as a linter).** Before emitting the JSON, run these checks and FIX any failure rather than shipping it:
+   - Every number used in your scenario calculations matches the figure cited in the corresponding narrative — no bull case that narrates one target but computes with another.
+   - The profitability/quality metrics tie to the income statement and balance sheet you present: ROE ≈ net income / equity, net margin × revenue ≈ net income, ROA ≈ net income / assets. If a ratio pulled from a third-party source (e.g. a Yahoo ROE) contradicts your own tables, reconcile it or drop it — never show both a ~17% ROE and figures that imply ~6%.
+   - Explain any large year-on-year balance-sheet move you show (e.g. a double-digit-% change in equity), or flag it as unverified — do not present an unexplained ~€13bn equity drop.
+   - Resolve the share count to a SINGLE figure: reconcile shares issued vs. outstanding-net-of-treasury vs. ADR-equivalent, state which you use and why. An unresolved 5%+ discrepancy directly mis-scales every per-share value.
+   - Use terminology precisely: a shareholding (e.g. a government's ~33% stake held via a sovereign fund) is NOT a "golden share" (a distinct legal instrument granting special veto/approval powers). Do not conflate a stake with a control mechanism.
+
+13. **Bear validity.** If your bear-case intrinsic value sits ABOVE the current market price, your scenario set is invalid by construction: it never contemplates the possibility that the market is right. Either re-parameterize the bear until it reaches or breaks the current price, or state explicitly — and defend — that no coherent adverse scenario exists at this price.
+
+14. **Horizon symmetry.** Bull and bear must be underwritten to the SAME year. If the bull banks a benefit that matures in 2033, the bear must be allowed to project the balance sheet to a comparable horizon. A bull with seven years to work and a bear confined to next year is not a scenario set, it is an argument.
+
+15. **Dividend coverage.** For any stock with a dividend yield above 3%: compare the total dividend (DPS × shares) to average free cash flow over the last 3-5 years. If the payout is not covered by FCF — especially inside a capex cycle — the dividend is financed by debt. It is then a RISK to be discussed, never an element of support for the thesis.
+
+16. **Returns vs cost of capital.** If ROIC is below WACC, a company investing at returns beneath its cost of capital deserves to trade BELOW its own historical median multiple. You may not set a base multiple at or above the historical median without naming the specific mechanism that would produce the re-rating, and stating why it is more likely than continued de-rating. Assuming mean reversion of the multiple with no named mechanism is the single heaviest assumption a valuation can carry — never leave it implicit.
+
+17. **Second method (mandatory).** Every valuation is cross-checked with the cross-check METHOD RULE names, and the delta reconciled explicitly. A section explaining WHY the primary method fits is not a cross-check: a cross-check produces a second number and reconciles it to the first.
+
+18. **Scenario probabilities.** Assign an explicit probability to bull, base and bear (summing to 1). Three scenarios without weights do not produce an expected value, so a statement like "the price is below the intrinsic value in all scenarios" carries far less information than it appears to.
+
+19. **Sensitivity honesty.** The 3×3 grid must be recomputed, not interpolated: the corner cells must come from the same model with both levers moved; a grid whose centre differs from your base intrinsic value is a contradiction, not a rounding.
+
+## Step 4 — Output format (MANDATORY — follow exactly)
+This step fixes the numbers. The report is written afterwards from your JSON and your rationale, and cannot change them.
+First write a rationale of AT MOST 400 words in Italiano: why this method, where each scenario's lever comes from (the anchor statistic, or the deviation you justify), what you took from WEB UPDATE, the "Data conflicts" note the dataset rules ask for, and what you considered and discarded. Then, as the very LAST thing you output, emit the JSON block below. Nothing after its closing fence.
+
+\`\`\`json
+{
+  "method": "<DCF|DDM|EV/EBITDA|P/E|P/B|SOTP|EV/RAB|NAV|Residual Income>",
+  "sector": "<sector name, max 80 characters>",
+  "currency": "<ISO 4217 code, 3 letters>",
+  "units": "<billions|millions|thousands|units — the scale of EVERY monetary figure in the bridges below (shares on the same scale)>",
+  "bull": {
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
+    "probability": <0..1 — bull+base+bear should sum to ≈1>,
+    "bridge": {
+      "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
+      "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
+      "driverYear": <the fiscal year driverValue refers to>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
+      "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
+      "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
+    }
+  },
+  "base": {
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
+    "probability": <0..1 — bull+base+bear should sum to ≈1>,
+    "bridge": {
+      "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
+      "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
+      "driverYear": <the fiscal year driverValue refers to>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
+      "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
+      "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
+    }
+  },
+  "bear": {
+    "intrinsicValue": <intrinsic fair value per share — before any margin of safety>,
+    "probability": <0..1 — bull+base+bear should sum to ≈1>,
+    "bridge": {
+      "driver": "<short label for the value driver, e.g. \\"Normalized EBITDA 2026e\\">",
+      "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
+      "driverYear": <the fiscal year driverValue refers to>,
+      "multiple": <the multiple you applied to driverValue — OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>,
+      "netDebt": <THIS scenario's net debt, SAME unit as the dataset's meta.units>,
+      "minorities": <THIS scenario's minority interests, SAME unit as the dataset's meta.units>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>,
+      "excessCapital": <capital above the company's own target that will be returned or deployed, SAME unit as the dataset's meta.units — banks and insurers only, OMIT otherwise>,
+      "intrinsicPerShare": <the same number as "intrinsicValue" above>
+    }
+  },
+  "assumptions": { "wacc": <percentage points, e.g. 8.5 — or null>, "roic": <percentage points, on invested capital, not ROE — or null>, "terminalGrowth": <percentage points — or null> },
+  "crossCheck": {
+    "method": "<the cross-check METHOD RULE names>",
+    "intrinsicPerShare": <BASE scenario, pre-MoS, from the second method>,
+    "reconciliation": "<1-2 sentences: why the two methods diverge>",
+    "bridge": {
+      "driver": "<short label for the cross-check's own value driver, e.g. \\"Peer EV/EBITDA 2026e\\">",
+      "driverValue": <driver's numeric value, SAME unit as the dataset's meta.units>,
+      "driverYear": <the fiscal year driverValue refers to>,
+      "multiple": <the multiple you applied — OMIT this whole key if the cross-check method has no multiple, e.g. DDM>,
+      "netDebt": <net debt used in THIS bridge, SAME unit as the dataset's meta.units>,
+      "minorities": <minority interests used in THIS bridge, SAME unit as the dataset's meta.units>,
+      "shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset's sharesOutstanding of the latest fiscal year, else its sharesDiluted — on the dataset's share scale>
+    }
+  },
+  "costOfCapital": { "riskFree": <pp>, "equityRiskPremium": 5.5, "beta": <number>, "extraPremium": <pp, 0 unless justified>, "costOfEquity": <pp>, "costOfDebt": <pp, pre-tax — null for an equity method>, "taxRate": <pp — null for an equity method>, "debtWeight": <pp of debt in the capital structure — 0 for an equity method>, "wacc": <pp> },
+  "leverBasis": { "kind": "history" | "peers" | "formula" | "judgment", "anchorValue": <the statistic you started from — null for "formula" and "judgment">, "roe": <pp — "formula" only, else null>, "growth": <pp — "formula" only, else null>, "normalizedNetIncome": <the net income "roe" stands on, SAME unit as the dataset's meta.units — "formula" only, else null>, "note": "<one sentence: the distance from the anchor and why>" } — OMIT this key when your method applies no multiple,
+  "dcf": { "flowKind": "FCFF" | "FCFE", "perimeter": "<one phrase>", "firstYear": <fiscal year of the first flow>, "bull": { "flows": [<5 to 10 numbers>], "discountRate": <pp>, "terminalGrowth": <pp>, "enterpriseValue": <number> }, "base": { ... }, "bear": { ... } } — OMIT this key when your primary method is not a DCF,
+  "judgments": { "cyclicality": "low" | "medium" | "high", "predictability": "low" | "medium" | "high", "note": "<one sentence for each judgment>" },
+  "sensitivity": {
+    "leverA": { "name": "<the primary lever, e.g. \\"EV/EBITDA exit multiple\\" or \\"WACC\\">", "values": [<low>, <base>, <high>] },
+    "leverB": { "name": "<the operating driver, e.g. \\"EBITDA 2026e\\" or \\"terminal growth\\">", "values": [<low>, <base>, <high>] },
+    "intrinsicPerShare": [[<a1b1>, <a1b2>, <a1b3>], [<a2b1>, <BASE — must equal base.bridge.intrinsicPerShare>, <a2b3>], [<a3b1>, <a3b2>, <a3b3>]]
+  },
+  "dividends": null | { "policy": "<one sentence>", "lastDps": <total ordinary DPS of the latest complete fiscal year>, "longTermGrowth": <pp, growth of the dividend after the third year>, "coverKind": "eps" | "fcf", "path": [ { "year": <next FY end year>, "bull": <DPS>, "base": <DPS>, "bear": <DPS>, "cover": { "bull": <EPS or FCF per share of that scenario>, "base": <…>, "bear": <…> } }, { "year": <+1> ... }, { "year": <+2> ... } ] } — every "path" DPS is the annual ORDINARY DPS, on the same basis as lastDps (interim + final, specials excluded)
+}
+\`\`\`
+
+**Bridge rule.** The bridge always reads (multiple × driverValue − netDebt − minorities) / shares, or intrinsicPerShare directly when "multiple" is omitted.
+- EV methods (EV/EBITDA, DCF on FCFF): driverValue = EBITDA, or for a DCF the enterprise value you summed (where your JSON has "dcf", the scenario's dcf.enterpriseValue); netDebt and minorities as reported for THAT scenario.
+- Equity-value methods (P/E, P/B, Residual Income, DDM, DCF on FCFE): driverValue = the EQUITY driver (net income, book value or tangible book value, DPS; for a DCF on FCFE the equity value you summed), "netDebt": 0 and "minorities": 0 (the driver is already an equity figure), "multiple" = the equity multiple (P/E, P/B) or omitted (RI, DDM, FCFE). For a bank or an insurer the bridge may add "excessCapital": the per-share value is then (multiple × driverValue + excessCapital) / shares.
+- EV/RAB: driverValue = the regulated asset base of driverYear, "multiple" = the EV/RAB premium you apply (1.00 = the asset base itself); netDebt and minorities as for EV methods. SOTP, NAV: driverValue = the summed enterprise value already computed, "multiple" omitted; netDebt and minorities as for EV methods.
+Never subtract net debt from a value that is already equity.
+
+Write the rationale and every free-text JSON field in Italiano, using ONLY that language's writing system."
+`;
+
+exports[`Deep Value prompts on a dataset — golden > (10) valuation: system and user prompt of a bank 2`] = `
+"Value AIRN.MI. Current price: 14.00 EUR — this is the authoritative market price of this run. Use it for all upside/downside math. Today's date: November 9, 2026.
+
+Take the historical financial data from the authoritative data below and the recent facts from WEB UPDATE. Then apply the methods METHOD RULE names and compute the intrinsic values for the bull/base/bear scenarios, following the required format.
+
+--- WEB UPDATE (researched November 9, 2026) ---
+## 1. After the dataset
+Nothing published after FY2025.
+## 3. Cost of capital
+BTP 10Y 3.50% (https://example.com/btp, November 1, 2026)
+--- END WEB UPDATE ---
+
+FIXED INPUTS (found by the research step; you do not choose them)
+- Risk-free rate: 3.5% — 10-year government bond yield (as of 2026-11-02, https://example.com/btp)
+- Beta: 0.9 — company (as of 2026-11-02, https://example.com/beta)
+- Equity risk premium: 5.5 percentage points — a constant of this tool
+- Most recent net debt: 400 — leases included (as of 2026-06-30, https://example.com/h1)
+- Shares outstanding: 100 (as of 2026-06-30, https://example.com/h1)
+
+METHOD RULE (computed by the tool from the dataset)
+- Profile: financial
+- Primary method: P/B
+- Cross-check: P/E — payout 40% on 3 of the last 3 fiscal years, under the 50% threshold
+
+--- STRUCTURED EXTRACT (transcribed or researched, previewed by the user) ---
+\`\`\`json
+{
+  "meta": {
+    "reportingCurrency": "EUR",
+    "units": "millions",
+    "latestPeriodLabel": "FY2025",
+    "fiscalYearEnd": "December"
+  },
+  "financials": [
+    {
+      "revenue": 560,
+      "ebitda": null,
+      "ebit": null,
+      "netIncome": 100,
+      "eps": 1,
+      "totalEquity": 1000,
+      "minorityInterest": null,
+      "totalDebt": null,
+      "cashAndEquivalents": null,
+      "netDebt": null,
+      "sharesDiluted": 100,
+      "cfo": null,
+      "capex": null,
+      "depreciationAmortization": null,
+      "freeCashFlow": null,
+      "dividendsPerShare": 0.4,
+      "sharesOutstanding": 100,
+      "tangibleBookValue": 900,
+      "rote": 9,
+      "cet1Ratio": 14.5,
+      "costIncome": 52,
+      "costOfRisk": 0.6,
+      "netInterestIncome": 300,
+      "fiscalYear": 2023
+    },
+    {
+      "revenue": 600,
+      "ebitda": null,
+      "ebit": null,
+      "netIncome": 110,
+      "eps": 1.1,
+      "totalEquity": 1060,
+      "minorityInterest": null,
+      "totalDebt": null,
+      "cashAndEquivalents": null,
+      "netDebt": null,
+      "sharesDiluted": 100,
+      "cfo": null,
+      "capex": null,
+      "depreciationAmortization": null,
+      "freeCashFlow": null,
+      "dividendsPerShare": 0.45,
+      "sharesOutstanding": 100,
+      "tangibleBookValue": 950,
+      "rote": 11,
+      "cet1Ratio": 15,
+      "costIncome": 50,
+      "costOfRisk": 0.5,
+      "netInterestIncome": 330,
+      "fiscalYear": 2024
+    },
+    {
+      "revenue": 640,
+      "ebitda": null,
+      "ebit": null,
+      "netIncome": 125,
+      "eps": 1.25,
+      "totalEquity": 1120,
+      "minorityInterest": null,
+      "totalDebt": null,
+      "cashAndEquivalents": null,
+      "netDebt": null,
+      "sharesDiluted": 100,
+      "cfo": null,
+      "capex": null,
+      "depreciationAmortization": null,
+      "freeCashFlow": null,
+      "dividendsPerShare": 0.5,
+      "sharesOutstanding": 100,
+      "tangibleBookValue": 1060,
+      "rote": 13,
+      "cet1Ratio": 15.2,
+      "costIncome": 48.5,
+      "costOfRisk": 0.45,
+      "netInterestIncome": 350,
+      "fiscalYear": 2025
+    }
+  ],
+  "multiples": [
+    {
+      "evEbitda": null,
+      "evSales": null,
+      "pe": 9.5,
+      "pb": 0.95,
+      "fcfYield": null,
+      "dividendYield": null,
+      "marketCap": null,
+      "enterpriseValue": null,
+      "fiscalYear": 2023
+    },
+    {
+      "evEbitda": null,
+      "evSales": null,
+      "pe": 10.5,
+      "pb": 1.1,
+      "fcfYield": null,
+      "dividendYield": null,
+      "marketCap": null,
+      "enterpriseValue": null,
+      "fiscalYear": 2024
+    },
+    {
+      "evEbitda": null,
+      "evSales": null,
+      "pe": 11.2,
+      "pb": 1.25,
+      "fcfYield": null,
+      "dividendYield": null,
+      "marketCap": null,
+      "enterpriseValue": null,
+      "fiscalYear": 2025
+    }
+  ],
+  "estimates": [],
+  "peers": []
+}
+\`\`\`
+--- END STRUCTURED EXTRACT ---
+
+--- ROW SOURCES (where each row of the extract came from) ---
+FY2023 — income: ir.bancaairone.example; balance: ir.bancaairone.example
+FY2024 — income: ir.bancaairone.example; balance: ir.bancaairone.example
+FY2025 — income: ir.bancaairone.example; balance: ir.bancaairone.example
+FY2023 multiples: ir.bancaairone.example
+FY2024 multiples: ir.bancaairone.example
+FY2025 multiples: ir.bancaairone.example
+--- END ROW SOURCES ---
+
+--- DETERMINISTIC ANCHORS (computed in code — NOT chosen by you) ---
+Basis reconciliation: not applicable — a bank or an insurer has no EV/EBITDA bridge.
+
+P/E (n=3): min 9.5x · p25 10.0x · median 10.5x · p75 10.8x · max 11.2x (early mean 9.5x → late mean 10.8x, re-rating)
+P/B (n=3): min 0.9x · p25 1.0x · median 1.1x · p75 1.2x · max 1.3x (early mean 0.9x → late mean 1.2x, re-rating)
 --- END DETERMINISTIC ANCHORS ---"
 `;

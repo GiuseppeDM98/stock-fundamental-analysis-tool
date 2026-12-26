@@ -234,7 +234,7 @@ describe("ValuationChecksCard", () => {
   it("names the four declared levers in Italian", () => {
     languageControl.language = "it";
     renderCard();
-    for (const name of ["Costo del capitale: il conto torna", "Dati fissati dall'aggiornamento web rispettati", "Origine del multiplo verificata", "DCF rifatto dai suoi flussi"]) {
+    for (const name of ["Costo del capitale: il conto torna", "Dati fissati dall'aggiornamento web e azioni di oggi rispettati", "Origine del multiplo verificata", "DCF rifatto dai suoi flussi"]) {
       expect(screen.getByText(name, { exact: false })).toBeInTheDocument();
     }
   });
@@ -254,6 +254,37 @@ describe("ValuationChecksCard", () => {
     unmount();
     renderCard({ extract: corrected });
     expect(screen.getByText(/Methods set by the company's profile/).parentElement).toHaveTextContent("saved before this check");
+  });
+
+  it("counts under the list the checks that say nothing of a bank, and names them on hover", () => {
+    const run = { samples: [], failedGates: [], profile: "financial" as const };
+    const { unmount } = renderCard({ result: { ...RESULT, contract: 4, run } });
+    const line = screen.getByText("7 checks not relevant to this profile (Bank or insurer)");
+    expect(line.title.split(" · ")).toHaveLength(7);
+    expect(line.title).toContain("Same EBITDA basis");
+    expect(screen.queryByText(/DCF redone from its flows/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Justified multiple against the reported RoTE/)).toBeInTheDocument();
+    unmount();
+    renderCard({ result: { ...RESULT, contract: 4, run: { ...run, profile: "operating" } } });
+    expect(screen.queryByText(/not relevant to this profile/)).not.toBeInTheDocument();
+  });
+
+  it("shows a return no year has earned in red", () => {
+    const extract = { ...EXTRACT, financials: [{ ...EXTRACT.financials[0], rote: 12, tangibleBookValue: DRIVER }] };
+    const leverBasis = { kind: "formula" as const, anchorValue: null, roe: 15, growth: 3, note: "" };
+    renderCard({ extract, result: { ...RESULT, contract: 4, leverBasis, run: { samples: [], failedGates: [], profile: "financial" } } });
+    expect(screen.getByText(/Justified multiple against the reported RoTE/)).toHaveClass("text-danger");
+  });
+
+  it("gives a bank no caveat on an EBITDA it does not have", () => {
+    const bare = { ...EXTRACT, multiples: [], financials: [{ ...EXTRACT.financials[0], ebitda: null }] };
+    const show = (profile: "financial" | "operating") => renderCard({ extract: bare, result: { ...RESULT, contract: 4, run: { samples: [], failedGates: [], profile } } });
+    const caveats = [translations.en.groundingBasisRowTitle, translations.en.groundingNoMarketImplied, /provider EV or EV\/EBITDA absent/];
+    const { unmount } = show("operating");
+    for (const text of caveats) expect(screen.getAllByText(text).length).toBeGreaterThan(0);
+    unmount();
+    show("financial");
+    for (const text of caveats) expect(screen.queryByText(text)).not.toBeInTheDocument();
   });
 
   it("shows a dividend a scenario cannot pay in red, and a method off the rule in amber", () => {

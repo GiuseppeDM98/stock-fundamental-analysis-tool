@@ -35,6 +35,16 @@ const STATEMENTS: StatementsPartOutput = {
       capex: null,
       depreciationAmortization: null,
       freeCashFlow: 90,
+      sharesOutstanding: null,
+      tangibleBookValue: null,
+      rote: null,
+      cet1Ratio: null,
+      costIncome: null,
+      costOfRisk: null,
+      netInterestIncome: null,
+      combinedRatio: null,
+      solvencyRatio: null,
+      regulatedAssetBase: null,
       sourceIds: { income: "pr25", balance: "pr25", cashFlow: "u" },
     },
   ],
@@ -96,6 +106,14 @@ describe("combineResearchParts", () => {
     const profile = { profile: "regulated" as const, profileSource: "decider" as const, profileReason: "Its tariff is set." };
     expect(combineResearchParts({ ...RECORDS, statements: { ...done(STATEMENTS, [], 1, 1), ...profile } }).extract.meta).toMatchObject(profile);
     expect(combineResearchParts(RECORDS).extract.meta).toMatchObject({ profile: "operating", profileSource: "default", profileReason: null });
+  });
+
+  it("computes no EBITDA for a bank, and does for another company", () => {
+    const noEbitda = { ...STATEMENTS, financials: [{ ...STATEMENTS.financials[0], ebitda: null, ebit: 150, depreciationAmortization: 50 }] };
+    const ebitdaOf = (profile: "financial" | "regulated") =>
+      combineResearchParts({ ...RECORDS, statements: { ...done(noEbitda, [], 1, 1), profile, profileSource: "decider", profileReason: null } }).extract.financials[0].ebitda;
+    expect(ebitdaOf("financial")).toBeNull();
+    expect(ebitdaOf("regulated")).toBe(200);
   });
 
   it("verifies a source against the URLs any part opened", () => {

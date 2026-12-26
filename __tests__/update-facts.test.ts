@@ -22,6 +22,7 @@ describe("parseUpdateFacts", () => {
     const facts = parseUpdateFacts(`${PROSE}\n\n${fence({ ...FACTS, beta: { kind: "company" }, netDebt: { value: "400" } })}`);
     expect(facts?.beta).toBeNull();
     expect(facts?.netDebt).toBeNull();
+    expect(parseUpdateFacts(`${PROSE}\n\n${fence({ ...FACTS, sharesOutstanding: { value: 0 } })}`)?.sharesOutstanding).toBeNull();
     expect(facts?.riskFree?.value).toBe(3.45);
   });
 

@@ -26,6 +26,8 @@ import { routeErrorStatus, runErrorMessage, isRetryableRunError } from "@/lib/ai
 import { AI_EFFORT_LEVELS, isAiEffort, type AiSettings } from "@/types/ai-settings";
 import { DEEP_VALUE_PHASES } from "@/types/ai-run";
 import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
+import { datasetProfile } from "@/lib/grounding/method-rule";
+import { readSavedResult } from "@/lib/report/parse-deep-value-json";
 import { getFinancialDataset } from "@/lib/datasets/store";
 import { normalizeTicker } from "@/lib/ticker";
 import { createSseChannel, sseResponse } from "@/lib/ai/sse";
@@ -178,13 +180,16 @@ function phaseContext(claimed: ClaimedPhase, stored: NonNullable<Awaited<ReturnT
   // The run's date, not today's: the four requests write one report, dated when it started
   // (and it keeps the model off its training year).
   const currentDate = claimed.createdAt.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  // Once the valuation is on the row, the profile it was made under: the dataset's may have been
+  // corrected since.
+  const profile = readSavedResult(claimed.resultJson)?.run?.profile ?? datasetProfile(stored.dataset);
   return {
     claimed,
     stored,
     // The deterministic anchors recomputed from the stored extract and the run's own price;
     // the dataset's own warnings join the recomputed ones, and a web dataset's research
     // notes lead the extract.
-    grounding: buildGroundingPromptContext(stored.blocks, stored.dataset, currentPrice, currency, stored.warnings, stored.research?.notes ?? null),
+    grounding: buildGroundingPromptContext(stored.blocks, stored.dataset, currentPrice, currency, stored.warnings, stored.research?.notes ?? null, profile),
     language: claimed.reportLanguage ?? "English",
     currentDate,
     currentPrice,

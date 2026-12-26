@@ -56,7 +56,7 @@ export function combineResearchParts(records: ResearchPartRecords) {
   const { meta } = statements.output;
   const none = { financials: [], multiples: [], estimates: [], peers: [] };
 
-  const a = researchToDataset({ ...none, meta, sources: statements.output.sources, financials: statements.output.financials }, seenUrls);
+  const a = researchToDataset({ ...none, meta, sources: statements.output.sources, financials: statements.output.financials }, seenUrls, statements.profile);
   const b = market ? researchToDataset({ ...none, meta, sources: market.output.sources, multiples: market.output.multiples, peers: market.output.peers }, seenUrls) : null;
   const c = estimates ? researchToDataset({ ...none, meta, sources: estimates.output.sources, estimates: estimates.output.estimates }, seenUrls) : null;
 

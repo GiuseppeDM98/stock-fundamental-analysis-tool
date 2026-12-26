@@ -125,7 +125,7 @@ function finiteNumber(value: unknown): number | undefined {
 /** The fields every bridge shares (scenario and cross-check alike). Any required numeric
  *  field that isn't a finite number invalidates the whole bridge — a bridge with one
  *  missing term can't be recomputed, and a partial one would read as verified. */
-function sanitizeBridgeCore(raw: unknown): Omit<ValuationBridge, "intrinsicPerShare"> | undefined {
+function sanitizeBridgeCore(raw: unknown): CrossCheck["bridge"] {
   if (!isObject(raw)) return undefined;
   const driverValue = finiteNumber(raw.driverValue);
   const driverYear = finiteNumber(raw.driverYear);
@@ -135,7 +135,7 @@ function sanitizeBridgeCore(raw: unknown): Omit<ValuationBridge, "intrinsicPerSh
   if (driverValue === undefined || driverYear === undefined || netDebt === undefined || minorities === undefined || shares === undefined) {
     return undefined;
   }
-  const bridge: Omit<ValuationBridge, "intrinsicPerShare"> = {
+  const bridge: NonNullable<CrossCheck["bridge"]> = {
     driver: typeof raw.driver === "string" ? raw.driver : "",
     driverValue,
     driverYear,
@@ -153,7 +153,10 @@ function sanitizeScenarioBridge(raw: unknown): ValuationBridge | undefined {
   const core = sanitizeBridgeCore(raw);
   const intrinsicPerShare = isObject(raw) ? finiteNumber(raw.intrinsicPerShare) : undefined;
   if (!core || intrinsicPerShare === undefined) return undefined;
-  return { ...core, intrinsicPerShare };
+  // Dropped alone when it is not an amount: the bridge then stands without it, and its own sum
+  // says whether the value was built on it.
+  const excessCapital = isObject(raw) ? finiteNumber(raw.excessCapital) : undefined;
+  return { ...core, ...(excessCapital !== undefined && excessCapital >= 0 && { excessCapital }), intrinsicPerShare };
 }
 
 /**
@@ -228,6 +231,7 @@ export function sanitizeLeverBasis(raw: unknown): LeverBasis | undefined {
     anchorValue: finiteNumber(raw.anchorValue) ?? null,
     roe: percentagePoints(raw.roe),
     growth: percentagePoints(raw.growth),
+    ...("normalizedNetIncome" in raw && { normalizedNetIncome: finiteNumber(raw.normalizedNetIncome) ?? null }),
     note: typeof raw.note === "string" ? raw.note.slice(0, DECLARED_TEXT_MAX_CHARS) : "",
   };
 }

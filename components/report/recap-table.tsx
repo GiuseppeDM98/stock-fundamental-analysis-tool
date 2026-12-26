@@ -5,6 +5,7 @@ import { useLanguage } from "@/context/language-context";
 import { formatBarePrice } from "@/lib/format";
 import { formatEstimate, formatEstimateRange } from "@/lib/format-estimate";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
+import { UNIT_KEY } from "@/components/report/grounding-preview";
 
 type Props = {
   result: DeepValueResult;
@@ -23,6 +24,29 @@ type Props = {
   // The run's valuations, lowest and highest intrinsic base: beside the base row's FV only.
   samplesRange?: { low: number; high: number } | null;
 };
+
+/** The capital a bank's or an insurer's scenario adds to its multiple, and how much of the value
+ *  per share it is: declared by the valuation and verified by nothing, so the reader gets its
+ *  weight. Null when no scenario adds any. */
+function ExcessCapitalLine({ result, labels }: { result: DeepValueResult; labels: Record<"bear" | "base" | "bull", string> }) {
+  const { t, locale } = useLanguage();
+  const parts = (["bear", "base", "bull"] as const).flatMap((scenario) => {
+    const bridge = result[scenario].bridge;
+    if (!bridge?.excessCapital) return [];
+    // In billions a buffer is a few hundredths: one decimal would print it as 0.
+    const amount = bridge.excessCapital.toLocaleString(locale, { maximumFractionDigits: bridge.excessCapital < 10 ? 2 : 1 });
+    const value = bridge.intrinsicPerShare * bridge.shares;
+    const share = value > 0 ? (bridge.excessCapital / value).toLocaleString(locale, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "—";
+    return [t("bridgeExcessCapitalPart").replace("{scenario}", labels[scenario]).replace("{amount}", amount).replace("{share}", share)];
+  });
+  if (parts.length === 0) return null;
+  const unit = [result.currency, result.units && t(UNIT_KEY[result.units])].filter(Boolean).join(" ");
+  return (
+    <p className="mt-3 text-xs text-muted print:text-slate-600" data-testid="excess-capital">
+      <span className="font-medium text-slate-300 print:text-slate-800">{t("bridgeExcessCapital")}</span> ({unit}): {parts.join(" · ")}. {t("bridgeExcessCapitalNote")}
+    </p>
+  );
+}
 
 // Recap table — quick at-a-glance summary of all three scenarios vs. the live
 // price. Shared between the live panel and the saved-analysis detail page
@@ -127,6 +151,7 @@ export default function RecapTable({
           })}
         </tbody>
       </table>
+      <ExcessCapitalLine result={result} labels={{ bear: bearLabel, base: baseLabel, bull: bullLabel }} />
     </div>
   );
 }

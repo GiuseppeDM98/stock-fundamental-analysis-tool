@@ -4,7 +4,7 @@
 // three, and with the cross-check changed the verdict of the gate that reads it.
 // Pure: the prompts, the gates and the dividend card all read it from here.
 import { withoutFloatNoise } from "@/lib/report/valuation";
-import type { GroundedFinancials, ValuationProfile } from "@/types/grounding";
+import type { FiscalYearFinancials, GroundedFinancials, ValuationProfile } from "@/types/grounding";
 
 /** From this share of its earnings paid out, a company's cross-check is a dividend model. Under
  *  it a DDM undervalues whoever keeps its earnings (a bank paying 37%: -35 to -42%). */
@@ -14,7 +14,7 @@ const PAYOUT_YEARS = 3;
 export const METHODS_BY_PROFILE: Record<ValuationProfile, { primary: string[]; crossCheck: string[] }> = {
   operating: { primary: ["DCF"], crossCheck: ["EV/EBITDA"] },
   financial: { primary: ["P/B"], crossCheck: ["P/E"] },
-  // EV/RAB would be the natural primary: the dataset has no regulated asset base yet.
+  // EV/RAB when the dataset has the regulated asset base (requiredMethods).
   regulated: { primary: ["EV/EBITDA"], crossCheck: ["DCF"] },
   holding: { primary: ["NAV", "SOTP"], crossCheck: ["P/B"] },
 };
@@ -48,7 +48,8 @@ export function payoutRatio(dataset: GroundedFinancials, sharesFallback: number 
   for (const f of dataset.financials.filter((row) => row.fiscalYear > lastYear - PAYOUT_YEARS)) {
     const dps = f.dividendsPerShare;
     if (dps == null || dps < 0) continue;
-    const shares = f.sharesDiluted || fallback;
+    // sharesToday's order, with a count of zero read as a missing one.
+    const shares = f.sharesOutstanding || f.sharesDiluted || fallback;
     const total = f.netIncome ?? f.freeCashFlow;
     const perShare = f.eps ?? (shares && total != null ? total / shares : null);
     // A year in loss is left out with its dividend, never read on its cash flow, which would
@@ -83,6 +84,36 @@ export function describePayout(payout: Payout | null): string {
 
 export type RequiredMethods = { profile: ValuationProfile; primary: string[]; crossCheck: string[]; payout: Payout | null };
 
+const RAB_YEARS = 3;
+
+/** A regulated company is valued on its asset base when the dataset has a recent one. */
+function hasRab(dataset: GroundedFinancials): boolean {
+  return dataset.financials.slice(-RAB_YEARS).some((f) => (f.regulatedAssetBase ?? 0) > 0);
+}
+
+const isRabPrimary = (profile: ValuationProfile, dataset: GroundedFinancials) => profile === "regulated" && hasRab(dataset);
+
+const FINANCIAL_ROWS = ["tangibleBookValue", "rote", "netInterestIncome", "costIncome", "costOfRisk", "cet1Ratio", "combinedRatio", "solvencyRatio"] as const;
+// What the search for a bank is told to leave empty.
+const NOT_ASKED_ON_A_BANK = ["ebitda", "netDebt", "freeCashFlow"] as const;
+
+/** Why the dataset has none of the rows its profile stands on, or null when it has some, or when
+ *  nobody chose the profile and no research is known to have asked for them:
+ *  - "unasked": the user chose the profile after the research, which never asked for them (for a
+ *    bank corrected to another profile, its EBITDA, net debt and cash flow). The preview offers to
+ *    run it again on a web dataset;
+ *  - "notFound": the research asked and found none of them. Running it again would cost and find
+ *    nothing, so the preview only says it.
+ *  @param researchedFor the profile the dataset's web research ran for (ResearchMeta.profile). */
+export function profileRowsMissing(extract: GroundedFinancials, researchedFor: ValuationProfile | undefined): "unasked" | "notFound" | null {
+  const { profile, profileSource } = extract.meta;
+  const lacks = (fields: readonly (keyof FiscalYearFinancials)[]) => extract.financials.every((f) => fields.every((field) => f[field] == null));
+  const lacksOwn = (profile === "financial" && lacks(FINANCIAL_ROWS)) || (profile === "regulated" && lacks(["regulatedAssetBase"]));
+  if (researchedFor === profile) return lacksOwn ? "notFound" : null;
+  const isUnasked = lacksOwn || (researchedFor === "financial" && lacks(NOT_ASKED_ON_A_BANK));
+  return profileSource === "user" && isUnasked ? "unasked" : null;
+}
+
 /**
  * The pair of methods the valuation must use: the profile's own, with the DDM as the
  * cross-check whenever the company distributes at least half of what it earns.
@@ -92,7 +123,8 @@ export type RequiredMethods = { profile: ValuationProfile; primary: string[]; cr
  */
 export function requiredMethods(dataset: GroundedFinancials, profile: ValuationProfile, sharesFallback: number | null = null): RequiredMethods {
   const payout = payoutRatio(dataset, sharesFallback);
-  const { primary, crossCheck } = METHODS_BY_PROFILE[profile];
+  const { primary: profilePrimary, crossCheck } = METHODS_BY_PROFILE[profile];
+  const primary = isRabPrimary(profile, dataset) ? ["EV/RAB"] : profilePrimary;
   return { profile, primary, crossCheck: isHighPayout(payout) ? ["DDM"] : crossCheck, payout };
 }
 
@@ -135,8 +167,9 @@ export function formatMethodRuleForPrompt({ profile, primary, crossCheck, payout
     : isHighPayout(payout)
       ? `the company paid out ${formatPayout(payout.ratio)} of its earnings over ${payout.years} of the last 3 fiscal years (the threshold is 50%)`
       : `payout ${formatPayout(payout.ratio)} on ${payout.years} of the last 3 fiscal years, under the 50% threshold`;
+  const assetBase = profile !== "regulated" ? "" : primary[0] === "EV/RAB" ? " — the dataset has the regulated asset base" : " — the dataset has no regulated asset base";
   return `METHOD RULE (computed by the tool from the dataset)
 - Profile: ${profile}
-- Primary method: ${primary.join(" or ")}
+- Primary method: ${primary.join(" or ")}${assetBase}
 - Cross-check: ${crossCheck.join(" or ")} — ${reason}`;
 }

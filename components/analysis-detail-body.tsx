@@ -271,6 +271,7 @@ function ValuationBody({
         initialFinal={initialFinal}
         groundingExtract={groundingExtract}
         updateFacts={updateFacts}
+        profile={profile ?? null}
         // The column holds an ISO code alone; the result knows an analysis in pence.
         analysisCurrency={analysis.currency ?? result.currency}
         onRow={setAnalysis}

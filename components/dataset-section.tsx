@@ -25,6 +25,7 @@ import { DatasetTables } from "@/components/report/dataset-tables";
 import { GroundingPreview, warningLabelKey } from "@/components/report/grounding-preview";
 import { RESEARCH_PART_TYPICAL_SECONDS, useResearchRun, type ResearchRunState } from "@/components/use-research-run";
 import { createMergedDataset, fetchLatestDataset, setDatasetProfile } from "@/lib/dataset-client";
+import { profileRowsMissing } from "@/lib/grounding/method-rule";
 import { checkCurrencyMismatch } from "@/lib/grounding/reconcile";
 import { normalizeTicker } from "@/lib/ticker";
 import {
@@ -405,7 +406,13 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
               <p className="text-sm text-slate-200">
                 {t("datasetFoundPrefix")} {new Date(stored.createdAt).toLocaleDateString(locale)} ({t(ORIGIN_LABEL[stored.dataset.datasetMeta.origin])})
               </p>
-              <DatasetProfile meta={stored.dataset.meta} onChange={(profile) => changeProfile(stored.id, profile)} busy={profileSaving} />
+              <DatasetProfile
+                meta={stored.dataset.meta}
+                onChange={(profile) => changeProfile(stored.id, profile)}
+                rowsMissing={profileRowsMissing(stored.dataset, stored.research?.profile)}
+                onRedoResearch={stored.dataset.datasetMeta.origin === "web" ? () => runResearch(null) : undefined}
+                busy={profileSaving}
+              />
               {profileErrorLine}
               <DatasetTables extract={stored.dataset} compact />
               {reuseWarnings.length > 0 && (
@@ -457,6 +464,8 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
                 confirmed={value?.id === lookup.bundle.datasetId}
                 onConfirm={() => onChange({ id: lookup.bundle.datasetId, extract: lookup.bundle.dataset })}
                 onProfileChange={(profile) => changeProfile(lookup.bundle.datasetId, profile)}
+                researchedFor={lookup.bundle.research?.profile}
+                onRedoResearch={lookup.origin === "web" ? () => runResearch(lookup.paste) : undefined}
                 busy={profileSaving}
               />
               {(lookup.bundle.research?.unverifiedSources.length ?? 0) > 0 && (

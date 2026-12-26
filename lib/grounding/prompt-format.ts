@@ -4,13 +4,14 @@
 // any reconciliation warnings. Pure, no server-only — same category as the rest of
 // lib/grounding/*.
 import { formatBarePrice } from "@/lib/format";
-import type { GroundingBlock, GroundingBlockKind, GroundedFinancials } from "@/types/grounding";
-import { sourceHost, type DataSource } from "@/types/dataset";
+import type { GroundingBlock, GroundingBlockKind, GroundedFinancials, ValuationProfile } from "@/types/grounding";
+import { PROFILE_FIELDS, sourceHost, type DataSource } from "@/types/dataset";
 import { computeMultipleStats, computeValuationGrid, computeMarketImplied, computeImpliedExpectations } from "@/lib/grounding/anchors";
 import type { MultipleStats, MultipleKey, ValuationGrid, MarketImplied, ImpliedExpectations } from "@/lib/grounding/anchors";
 import { computeBasisReconciliation, type BasisReconciliation } from "@/lib/grounding/basis";
 import { checkReconciliation, checkCurrencyMismatch } from "@/lib/grounding/reconcile";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
+import { warningsForProfile } from "@/lib/grounding/gates-by-profile";
 import { LENS_REPAIRABLE_GATES, type Gate, type GateCode } from "@/lib/grounding/postcheck";
 import { PLAUSIBLE_BETA } from "@/lib/ai/valuation-constants";
 import { parseBlockFailureDetail } from "@/lib/grounding-warnings";
@@ -34,6 +35,8 @@ export type GroundingPromptContext = {
   // from the dataset row, for the report and its lenses alike; null for a paste and for an
   // older analysis's legacy groundingJson.
   researchNotes: string | null;
+  // The company's, when the caller knows it: what is said of the EBITDA basis follows it.
+  profile?: ValuationProfile;
 };
 
 const KIND_LABEL: Record<GroundingBlockKind, string> = {
@@ -75,13 +78,15 @@ function formatRawBlocks(blocks: GroundingBlock[]): string | null {
 // in the ROW SOURCES section (formatRowSources) — a URL per field would bloat the extract.
 const PROVENANCE_KEYS = ["sources", "source", "datasetMeta"];
 // The company's profile reaches the valuation and the report as METHOD RULE, the one the run
-// uses. Left in the extract it would reach the lenses too, which choose their own method, and
-// after a correction it would contradict the rule beside it.
+// uses. Left in the extract it would reach the lenses too, which outside a bank or an insurer
+// choose their own method, and after a correction it would contradict the rule beside it.
 const PROFILE_KEYS = ["profile", "profileSource", "profileReason"];
 const UNPRINTED_KEYS = new Set([...PROVENANCE_KEYS, ...PROFILE_KEYS]);
+// Printed only with a value: an industrial company would pay for fifty keys that say nothing.
+const PRINTED_WHEN_SET = new Set<string>(PROFILE_FIELDS);
 
 function formatExtract(extract: GroundedFinancials, researchNotes: string | null): string {
-  const json = JSON.stringify(extract, (key, value) => (UNPRINTED_KEYS.has(key) ? undefined : value), 2);
+  const json = JSON.stringify(extract, (key, value) => (UNPRINTED_KEYS.has(key) || (value === null && PRINTED_WHEN_SET.has(key)) ? undefined : value), 2);
   const notes = researchNotes ? `Research notes: ${researchNotes}\n` : "";
   return `--- STRUCTURED EXTRACT (transcribed or researched, previewed by the user) ---\n${notes}\`\`\`json\n${json}\n\`\`\`\n--- END STRUCTURED EXTRACT ---`;
 }
@@ -142,9 +147,13 @@ function unverifiedAnchorYears(extract: GroundedFinancials): number[] {
  * three variants — outside tolerance (the Iren case — the haircut is MANDATORY), within
  * tolerance (one confirming line, plus a "provisional" caveat when confidence is low),
  * unverifiable (an explicit "don't assume" warning, never silence) — followed by one line
- * on the EV-bridge basis (kB).
+ * on the EV-bridge basis (kB). On a bank or an insurer with no EBITDA, one line says there is no
+ * such bridge.
  */
-function formatBasisReconciliation(basis: BasisReconciliation): string {
+function formatBasisReconciliation(basis: BasisReconciliation, profile: ValuationProfile | undefined): string {
+  // On a bank there is no EBITDA to be on a basis of: told it is unverifiable, the report would
+  // open a data conflict about a bridge the valuation is forbidden to use.
+  if (profile === "financial" && basis.kE == null) return "Basis reconciliation: not applicable — a bank or an insurer has no EV/EBITDA bridge.";
   const evBridge = formatEvBridgeBasis(basis);
   return `${formatEbitdaBasis(basis)}\n${evBridge}`;
 }
@@ -326,7 +335,7 @@ function formatAnchors(ctx: GroundingPromptContext): string {
   const unverifiedYears = unverifiedAnchorYears(ctx.extract);
   const parts = [
     unverifiedYears.length > 0 ? `Anchor inputs include UNVERIFIED multiples (years: ${unverifiedYears.join(", ")})` : null,
-    formatBasisReconciliation(ctx.basis),
+    formatBasisReconciliation(ctx.basis, ctx.profile),
     formatStats(ctx.stats, ctx.basis),
     formatCurrentPeerMultiples(ctx.extract),
     formatGrid(ctx.grid),
@@ -367,8 +376,8 @@ function formatWarnings(warnings: ReconciliationWarning[]): string | null {
  * only carries the per-request DATA.)
  *
  * The ANCHORS section is ALWAYS present (never omitted) — even with zero historical
- * multiples, formatBasisReconciliation's UNVERIFIABLE variant still fires: an
- * unverifiable basis is information the model must be told loudly, never left to silence.
+ * multiples, formatBasisReconciliation still writes its line: an unverifiable basis, or one that
+ * does not apply, is information the model must be told, never left to silence.
  */
 export function formatGroundingForPrompt(ctx: GroundingPromptContext): string {
   const sections = [
@@ -411,8 +420,8 @@ export function formatLensGatesForPrompt(gates: Gate[]): string {
   // The one check of the list the system prompt allows a lens to fail on purpose. Told only to
   // repair it, two real lenses wrote the found beta back and kept their rate by filling
   // extraPremium with the difference (2026-12-25): a green check on a reason lost.
-  const betaNote = failed.some((g) => g.code === "fixed_inputs")
-    ? `\nfixed_inputs: a beta between ${PLAUSIBLE_BETA.min} and ${PLAUSIBLE_BETA.max} that your Phase-1 rationale argued for may stay as it is; repair it if you gave no reason or it is outside that range, and never by moving the difference into extraPremium. The premium, and a risk-free rate FIXED INPUTS gives, are never yours to choose.`
+  const fixedInputsNote = failed.some((g) => g.code === "fixed_inputs")
+    ? `\nfixed_inputs: a beta between ${PLAUSIBLE_BETA.min} and ${PLAUSIBLE_BETA.max} that your Phase-1 rationale argued for may stay as it is; repair it if you gave no reason or it is outside that range, and never by moving the difference into extraPremium. The premium, a risk-free rate FIXED INPUTS gives and the shares (today's count, as the check prints it) are never yours to choose.`
     : "";
   // Told only to repair, two real lenses put the scenarios on one year and kept the value to
   // the cent: one relabelled the year, the other fitted the multiple to it (2026-12-25).
@@ -423,7 +432,7 @@ export function formatLensGatesForPrompt(gates: Gate[]): string {
   const horizonNote = failed.some((g) => g.code === "horizon_consistent")
     ? "\nhorizon_consistent: bring the scenarios to one year. A scenario that changes year takes THAT year's own driver (the figure you expect for it, not the one you had for the other year) and the multiple you would apply to it, and its value is recomputed from the two."
     : "";
-  return `--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS (computed in code — NOT a judgment) ---\n${body}${redoNote}${horizonNote}${betaNote}\n${passed} checks passed, ${unavailable} could not be computed.\n--- END GATES ---`;
+  return `--- DETERMINISTIC GATES ON YOUR OWN PHASE-1 NUMBERS (computed in code — NOT a judgment) ---\n${body}${redoNote}${horizonNote}${fixedInputsNote}\n${passed} checks passed, ${unavailable} could not be computed.\n--- END GATES ---`;
 }
 
 /**
@@ -445,6 +454,8 @@ export function formatLensGatesForPrompt(gates: Gate[]): string {
  *   recomputed ones, once each.
  * @param researchNotes The web research's notes (StoredDataset.research?.notes), printed
  *   at the head of the extract: they say, for one, whether the EBITDA is adjusted.
+ * @param profile The one the valuation runs under: the warnings that say nothing of such a
+ *   company are left out.
  */
 export function buildGroundingPromptContext(
   blocks: GroundingBlock[],
@@ -452,7 +463,8 @@ export function buildGroundingPromptContext(
   currentPrice: number | null,
   currency: string,
   storedWarnings: ReconciliationWarning[] = [],
-  researchNotes: string | null = null
+  researchNotes: string | null = null,
+  profile: ValuationProfile = "operating"
 ): GroundingPromptContext {
   const basis = computeBasisReconciliation(extract);
   const currencyWarning = currentPrice != null ? checkCurrencyMismatch(extract, currency) : null;
@@ -465,8 +477,9 @@ export function buildGroundingPromptContext(
     grid: computeValuationGrid(extract, basis),
     marketImplied: currentPrice != null ? computeMarketImplied(currentPrice, currency, extract, basis) : null,
     impliedExpectations: currentPrice != null ? computeImpliedExpectations(currentPrice, currency, extract, basis) : null,
-    warnings: dedupeWarnings([...storedWarnings, ...recomputed]),
+    warnings: warningsForProfile(dedupeWarnings([...storedWarnings, ...recomputed]), profile),
     researchNotes,
+    profile,
   };
 }
 

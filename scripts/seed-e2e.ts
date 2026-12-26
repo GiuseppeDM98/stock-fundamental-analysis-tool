@@ -13,7 +13,8 @@
  *     a blind-first Skeptic run with its final JSON), an older Grounded save of the same ticker that still carries its extract in
  *     groundingJson, an analysis with all three analyst lenses filled
  *     in the older format (JSON block at the top, no resultJson) plus an older save of
- *     the same ticker (grouping, evolution diff), an old-format analysis with no JSON block
+ *     the same ticker (grouping, evolution diff), a bank valued on its tangible book, on a web
+ *     dataset with a bank's rows, an old-format analysis with no JSON block
  *     and no grounding (must still open), a sacrificial analysis and position for the
  *     authorization spec, open and closed positions (some with a capital-gains tax rate),
  *     watchlist items, six portfolio snapshots, one earnings estimate, one advisor session.
@@ -50,7 +51,7 @@ import { applyMarginOfSafety, computeMarginOfSafety, type ValuationJudgments } f
 import { UNIT_SCALE } from "../lib/report/units";
 import { VALUATION_CONTRACT } from "../lib/ai/valuation-constants";
 import { pasteSource } from "../lib/grounding/merge";
-import { emptyRowSources, type DataSource, type FinancialDataset, type ResearchMeta } from "../types/dataset";
+import { emptyRowSources, PROFILE_FIELDS, type DataSource, type FinancialDataset, type ResearchMeta } from "../types/dataset";
 import type { GroundingBlock } from "../types/grounding";
 import type { SnapshotData, SnapshotEntry } from "../types/portfolio";
 
@@ -217,6 +218,9 @@ const GROUNDED_REVIEW_FINAL: AnalystResult = {
   revisions: [{ scenario: "base", from: 13.125, to: 12.9, reason: `${DECOY.groundedRevisionReason}: the 2027 tariff reset lowers the allowed return` }],
 };
 
+// The rows only a bank, an insurer or a network has, on the companies that are none of them.
+const NO_PROFILE_ROWS = Object.fromEntries(PROFILE_FIELDS.map((field) => [field, null])) as Record<(typeof PROFILE_FIELDS)[number], null>;
+
 const GROUNDED_YEARS = [2021, 2022, 2023, 2024, 2025];
 const GROUNDED_EV_EBITDA = [7.5, 8.0, 7.0, 7.8, 8.2];
 // A growing then flat dividend: 3-year CAGR from 0.38, four steps without a cut.
@@ -285,7 +289,7 @@ function groundedDataset(createdAt: Date): FinancialDataset {
     ...v1,
     meta: { ...v1.meta, profile: "regulated", profileSource: "decider", profileReason: "A gas and electricity network whose allowed return is set by the regulator." },
     // A paste never carries D&A; the legacy groundingJson blob above lacks the key (read as null).
-    financials: v1.financials.map((row) => ({ ...row, depreciationAmortization: null, sources: { ...emptyRowSources(), income: pasteSource("e2e-block-is") } })),
+    financials: v1.financials.map((row) => ({ ...row, ...NO_PROFILE_ROWS, depreciationAmortization: null, sources: { ...emptyRowSources(), income: pasteSource("e2e-block-is") } })),
     multiples: v1.multiples.map((row) => ({ ...row, source: pasteSource("e2e-block-mult") })),
     estimates: v1.estimates.map((row) => ({ ...row, source: null })),
     datasetMeta: { ticker: TICKERS.grounded, createdAt: createdAt.toISOString(), origin: "paste", pasteDatasetId: null, webDatasetId: null },
@@ -315,6 +319,7 @@ function userBDataset(createdAt: Date): FinancialDataset {
         depreciationAmortization: null,
         freeCashFlow: 60,
         dividendsPerShare: null,
+        ...NO_PROFILE_ROWS,
         sources: { ...emptyRowSources(), income: pasteSource("e2e-block-b") },
       },
     ],
@@ -398,6 +403,7 @@ function orntWebDataset(createdAt: Date): FinancialDataset {
       depreciationAmortization: null,
       freeCashFlow: [70, 80, 90, 100][i],
       dividendsPerShare: null,
+      ...NO_PROFILE_ROWS,
       sources: { income: { ...ORNT_ANNUAL_REPORT }, balance: { ...ORNT_ANNUAL_REPORT }, cashFlow: { ...ORNT_ANNUAL_REPORT }, mixed: { income: false, balance: false, cashFlow: false } },
     })),
     multiples: years.map((fiscalYear, i) => ({
@@ -436,6 +442,149 @@ function nscaWebDataset(createdAt: Date): FinancialDataset {
     datasetMeta: { ...ornt.datasetMeta, ticker: TICKERS.cut },
   };
 }
+
+// Banca Airone (AIRN.MI, EUR millions), a bank on its tangible book: justified multiple =
+// (RoTE − g) / (Ke − g) with g 3 and Ke 9, on the 1000 of tangible book left once 60 of excess
+// capital are out of it, plus those 60, over 100 shares. Base RoTE (120 of net income)
+// 12 → 1.5 × 1000 + 60 = 15.60; bull 13 → 1.667x = 17.27; bear 10 → 1.167x = 12.27.
+const BANK_REPORT_PAGE: DataSource = {
+  kind: "web",
+  url: "https://ir.bancaairone.example/risultati-2025",
+  title: "FY2025 results",
+  asOf: "2026-02",
+  blockId: null,
+  verified: true,
+};
+
+const BANK_RESEARCH: ResearchMeta = { ...ORNT_RESEARCH, unverifiedSources: [], notes: "Revenue is the bank's total income." };
+
+function bankWebDataset(createdAt: Date): FinancialDataset {
+  const years = [2023, 2024, 2025];
+  return {
+    meta: {
+      reportingCurrency: "EUR",
+      units: "millions",
+      latestPeriodLabel: "FY2025",
+      fiscalYearEnd: "December",
+      profile: "financial",
+      profileSource: "decider",
+      profileReason: "A commercial bank that lends its customers' deposits.",
+    },
+    financials: years.map((fiscalYear, i) => ({
+      fiscalYear,
+      revenue: [560, 600, 640][i],
+      ebitda: null,
+      ebit: null,
+      netIncome: [100, 110, 125][i],
+      eps: [1, 1.1, 1.25][i],
+      totalEquity: [1000, 1060, 1120][i],
+      minorityInterest: null,
+      totalDebt: null,
+      cashAndEquivalents: null,
+      netDebt: null,
+      sharesDiluted: 100,
+      cfo: null,
+      capex: null,
+      depreciationAmortization: null,
+      freeCashFlow: null,
+      dividendsPerShare: [0.4, 0.45, 0.5][i],
+      ...NO_PROFILE_ROWS,
+      sharesOutstanding: 100,
+      tangibleBookValue: [900, 950, 1060][i],
+      rote: [9, 11, 13][i],
+      cet1Ratio: [14.5, 15, 15.2][i],
+      costIncome: [52, 50, 48.5][i],
+      costOfRisk: [0.6, 0.5, 0.45][i],
+      netInterestIncome: [300, 330, 350][i],
+      sources: { ...emptyRowSources(), income: { ...BANK_REPORT_PAGE }, balance: { ...BANK_REPORT_PAGE } },
+    })),
+    multiples: years.map((fiscalYear, i) => ({
+      fiscalYear,
+      evEbitda: null,
+      evSales: null,
+      pe: [9.5, 10.5, 11.2][i],
+      pb: [0.95, 1.1, 1.25][i],
+      fcfYield: null,
+      dividendYield: null,
+      marketCap: null,
+      enterpriseValue: null,
+      source: { ...BANK_REPORT_PAGE },
+    })),
+    estimates: [],
+    peers: [],
+    datasetMeta: { ticker: TICKERS.bank, createdAt: createdAt.toISOString(), origin: "web", pasteDatasetId: null, webDatasetId: null },
+  };
+}
+
+const bankScenario = (multiple: number, intrinsic: number, probability: number) => ({
+  fairValue: intrinsic,
+  intrinsic,
+  probability,
+  bridge: { driver: "Tangible book value 2025, less the excess capital", driverValue: 1000, driverYear: 2025, multiple, netDebt: 0, minorities: 0, shares: 100, excessCapital: 60, intrinsicPerShare: intrinsic },
+});
+const BANK_RESULT: DeepValueResult = {
+  method: "P/B",
+  sector: "Banks",
+  currency: "EUR",
+  units: "millions",
+  bull: bankScenario(1.667, 17.27, 0.25),
+  base: bankScenario(1.5, 15.6, 0.5),
+  bear: bankScenario(1.167, 12.27, 0.25),
+  assumptions: { wacc: 9, roic: null, terminalGrowth: 3 },
+  // Net income 125 × 11.2, the last year's own P/E: 10% under the base.
+  crossCheck: {
+    method: "P/E",
+    intrinsicPerShare: 14,
+    reconciliation: "The earnings multiple of its own history still prices the years of low rates.",
+    bridge: { driver: "Net income 2025", driverValue: 125, driverYear: 2025, multiple: 11.2, netDebt: 0, minorities: 0, shares: 100 },
+  },
+  costOfCapital: { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9 },
+  leverBasis: { kind: "formula", anchorValue: null, roe: 12, growth: 3, normalizedNetIncome: 120, note: "A return through the cycle, under the 13% of 2025." },
+  // RoTE × 10 − 30 over (Ke − 3), plus the 0.60 a share of excess capital.
+  sensitivity: {
+    leverA: { name: "RoTE through the cycle", values: [11, 12, 13] },
+    leverB: { name: "Cost of equity", values: [8.5, 9, 9.5] },
+    intrinsicPerShare: [
+      [15.15, 13.93, 12.91],
+      [16.96, 15.6, 14.45],
+      [18.78, 17.27, 15.98],
+    ],
+  },
+  dividends: {
+    policy: "Pays out about 40% of net income.",
+    lastDps: 0.5,
+    longTermGrowth: 3,
+    coverKind: "eps",
+    path: [
+      { year: 2026, bull: 0.56, base: 0.53, bear: 0.45, cover: { bull: 1.4, base: 1.32, bear: 1.12 } },
+      { year: 2027, bull: 0.6, base: 0.55, bear: 0.46, cover: { bull: 1.5, base: 1.38, bear: 1.15 } },
+      { year: 2028, bull: 0.64, base: 0.58, bear: 0.48, cover: { bull: 1.6, base: 1.45, bear: 1.2 } },
+    ],
+  },
+};
+const BANK_RUN: RunFacts = {
+  samples: [15, 15.3, 15.6, 15.9, 16.2].map((base) => ({ method: "P/B", bear: Number((base - 3.33).toFixed(2)), base, bull: Number((base + 1.67).toFixed(2)) })),
+  failedGates: [],
+  profile: "financial",
+};
+const BANK_PRICE = 14;
+const BANK_JUDGMENTS: ValuationJudgments = { cyclicality: "low", predictability: "high", note: "Retail lending moves little from year to year. The bank has met its own guidance." };
+// Scenarios 5 wide on a base of 15.6 (32%), a cross-check 10% away, samples 8% apart, 1.4 billion
+// of market value: no factor adds a point to the 15 of base.
+const BANK_MARGIN = computeMarginOfSafety({
+  intrinsic: { bear: 12.27, base: 15.6, bull: 17.27 },
+  crossCheckIntrinsic: 14,
+  samples: BANK_RUN.samples,
+  marketCap: BANK_PRICE * 100 * UNIT_SCALE.millions,
+  judgments: BANK_JUDGMENTS,
+});
+const BANK_PRICED = applyMarginOfSafety(BANK_RESULT, BANK_MARGIN.percent);
+const BANK_UPDATE_FACTS = {
+  riskFree: { value: 3.5, asOf: "2026-09-08", source: "https://example.com/yield" },
+  beta: { value: 1, kind: "company", asOf: "2026-09-08", source: "https://example.com/beta" },
+  netDebt: null,
+  sharesOutstanding: { value: 100, asOf: "2026-06-30", source: "https://example.com/bank-half-year" },
+};
 
 // Analyst-panel analysis (ORNT, USD, DCF, MoS 25%): intrinsic 220/180/130 → buy targets.
 const PANEL_RESULT: DeepValueResult = {
@@ -629,6 +778,23 @@ async function seedDatasets(db: PrismaClient, today: Date): Promise<void> {
       createdAt: caprAt,
     },
   });
+  const bankAt = daysFrom(today, -2);
+  await db.financialDataset.create({
+    data: {
+      id: IDS.datasetBank,
+      userId: USER_A.id,
+      ticker: TICKERS.bank,
+      origin: "web",
+      currency: "EUR",
+      units: "millions",
+      coverageLabel: "FY2025",
+      dataJson: JSON.stringify(bankWebDataset(bankAt)),
+      blocksJson: null,
+      warningsJson: "[]",
+      researchJson: JSON.stringify(BANK_RESEARCH),
+      createdAt: bankAt,
+    },
+  });
   const userBAt = daysFrom(today, -1);
   await db.financialDataset.create({
     data: {
@@ -705,6 +871,35 @@ async function seedAnalyses(db: PrismaClient, today: Date): Promise<void> {
       aiEffort: "high",
       aiThinking: true,
       createdAt: new Date("2026-09-15T09:30:00Z"),
+    },
+  });
+
+  // The bank, without lenses: its page draws the profile's own checks and rows.
+  await db.analysis.create({
+    data: {
+      id: IDS.analysisBank,
+      userId: USER_A.id,
+      runStatus: "done",
+      ticker: TICKERS.bank,
+      companyName: DECOY.bankCompany,
+      mosPercent: BANK_MARGIN.percent,
+      priceAtAnalysis: BANK_PRICE,
+      priceCurrency: "EUR",
+      fairValueBull: BANK_PRICED.bull.fairValue,
+      fairValueBase: BANK_PRICED.base.fairValue,
+      fairValueBear: BANK_PRICED.bear.fairValue,
+      valuationMethod: BANK_RESULT.method,
+      datasetId: IDS.datasetBank,
+      updateNotesMd: ["## Cost of capital", "", "- Ten-year yield at 3.5% — [source](https://example.com/yield)", "", "```json", JSON.stringify(BANK_UPDATE_FACTS, null, 2), "```"].join("\n"),
+      reportMd: deepValueReportJsonLast(BANK_PRICED, `## 1. Overview\n\n${DECOY.bankReport}: a commercial bank.\n\n## 10. Summary\n\nJustified P/B of 1.5x on the tangible book.`),
+      resultJson: JSON.stringify({ ...sanitizeDeepValueResult({ ...BANK_PRICED, judgments: BANK_JUDGMENTS }), marginOfSafety: BANK_MARGIN, contract: VALUATION_CONTRACT, run: BANK_RUN }),
+      currency: "EUR",
+      sector: BANK_RESULT.sector,
+      reportLanguage: "English",
+      aiModel: "claude-opus-5-5",
+      aiEffort: "high",
+      aiThinking: true,
+      createdAt: new Date("2026-09-10T10:00:00Z"),
     },
   });
 

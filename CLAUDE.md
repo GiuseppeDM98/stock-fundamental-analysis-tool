@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: December 25, 2026 — **The company's profile sets the two valuation methods**: a small classifier proposes operating, financial, regulated or holding, the user corrects it on the dataset and confirms one nobody decided, and code derives the pair, with a dividend model as the cross-check from half of the earnings paid out (valutazione.md § 1.5; dataset.md § 5). Three new checks judge the methods used, the return the price implies and whether each scenario can pay its dividend (dataset.md § 5.1, § 5.4). On the comparison run both stocks used one pair in five valuations of five; a bank's two methods still sit far apart (doc/evoluzioni/00-INDICE.md § 5, row 22; T-195…T-202). Open: at the first new analyses in production, the profile proposed, the margin and its JSON, the badge and the card, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (rows 18, 19, 20a, 20b, 22); DeepSeek's are not measured. Next: spec 09g.
+**Last Updated**: December 26, 2026 — **Banks, insurers and networks get their own figures**: a research asks for the rows the company's profile needs (tangible book, RoTE, CET1, combined ratio, RAB) and for the shares at year end, else today's from the quote, which now price every value of today (dataset.md § 5.3); a bank is valued on its tangible book, on the one net income it declares, and binds its lenses to it, a network on its RAB when it has one (valutazione.md § 1.5); checks that mean nothing on a company are not shown, and a new one holds a bank's multiple to its own history (dataset.md § 5.1). On the comparison run the research found neither the year-end shares nor the tangible book (doc/evoluzioni/00-INDICE.md § 5, row 23; T-203…T-212). Open, at the first new analyses in production: the profile proposed, the margin and its JSON, the badge and the card, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (rows 18, 19, 20a, 20b, 22); DeepSeek's are not measured. Next: a planning session rewrites 07b, 08a and 08b.
 
 ---
 
@@ -54,7 +54,7 @@ One line each: the page, the question it answers, where its detail lives (`doc/g
 | **Deep Value Analysis** (AI-autonomous) | What is the stock worth (bull/base/bear), by the methods its profile sets, and at what price is it a buy? | valutazione.md § 1, § 2, § 4 |
 | **Analyst panel** (Skeptic, Optimist, Quality) | Does the valuation hold against three independent, blind-first second opinions? | valutazione.md § 3 |
 | **Dividend outlook** (`/analyses/[id]`) | What has it paid, what will it pay per scenario, is it covered by FCF, what does it yield on the price and on my cost? | dataset.md § 5.4 |
-| **Deterministic checks** (24 gates) | Does the model's own arithmetic hold, recomputed in code? | dataset.md § 5.1 |
+| **Deterministic checks** (25 gates) | Does the model's own arithmetic hold, recomputed in code? | dataset.md § 5.1 |
 | **Staged runs** | What happens to a run that takes minutes, or is cut at 300 s? | valutazione.md § 2.9 |
 | **Saved analyses** (`/analyses`, `/analyses/[id]`) | What did I conclude on each ticker, how did the estimate move, is the price in the buy zone, and how far can the verdict be trusted? | analisi-salvate.md; valutazione.md § 2.4, § 2.7 |
 | **Portfolio Tracker** (`/portfolio`) | What do I hold, what is it worth, has a holding reached fair value? | portafoglio.md |
@@ -135,8 +135,9 @@ Things the series deliberately left out, one line each (added by the spec that l
 - No incremental refresh of a web dataset (only the latest fiscal year): a new research run redoes every year (spec 05a, 2026-10-30).
 - No prompt caching of the dataset across the Deep Value's web update, valuation and report, nor across the report and its three lenses: their system prompts differ, so the dataset would first have to lead a shared prefix; only report2 reads report1's cache (spec 05b, 2026-11-09; spec 05e, 2026-11-22).
 - The web update's qualitative notes do not reach the lenses (its fixed facts do, spec 09e); reopened only by a measure (spec 05e, 2026-11-22).
-- A lens declares neither `leverBasis` nor `dcf`: its `lever_basis` and `dcf_recompute` gates are not computed (spec 09e, 2026-12-25).
-- No EV/RAB as the primary method of a regulated company: the dataset has no asset base (spec 09f; spec 09g adds it).
+- A lens declares no `dcf`, and `leverBasis` only on a financial profile: its `dcf_recompute` gate is never computed, its `lever_basis` only there (spec 09e and 09g, 2026-12-25).
+- No risk-weighted assets, non-performing loans, fee income or contractual service margin in the dataset, nor a bank's stated capital target: the excess capital a valuation declares is added and shown, not verified (spec 09g, 2026-12-25).
+- The driver of an EV/RAB valuation is not checked against the dataset's asset base (spec 09g, 2026-12-25).
 - No resume of a web research after its tab was closed: its `ResearchRun` is dropped after 24 hours, and a new research starts from the statements (spec 05f, 2026-11-22).
 - No Borsa Italiana dividend history (ex-dates, payment dates) by ISIN: the dividend card reads the dataset's DPS and the model's path; only the cron reads «paid today» (spec 06, 2026-11-23).
 - No dividend card on the live Deep Value panel of /analyze: only on the saved detail page (spec 06, 2026-11-23).
@@ -150,7 +151,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 09g (the model review, read adversarially on 2026-11-29; 09a and 09b merged on 2026-12-24, 09c, 09d1, 09d2, 09e and 09f on 2026-12-25: 09g is next), then 07b, 08a, 08b, which a planning session rewrites first; after 08b, one `/deep-value` realignment pass (D-76).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 07b, 08a, 08b, which a planning session rewrites first (the model review, 09a to 09g, was merged between 2026-12-24 and 2026-12-25); after 08b, one `/deep-value` realignment pass (D-76).
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
 

@@ -19,7 +19,9 @@
 // where the multiple comes from, a DCF's flows) and lib/grounding/declared-levers.ts redoes
 // them; one of those gates reads a third source, the facts of the web update's notes. Since
 // 2026-12-25 the company's profile sets the methods (lib/grounding/method-rule.ts): the gates
-// check that they were used, redo a DDM cross-check and weigh each scenario's dividend.
+// check that they were used, redo a DDM cross-check and weigh each scenario's dividend. The
+// profile also says which gates mean something for the company: the others are left out, here,
+// before any reader counts them (lib/grounding/gates-by-profile.ts).
 //
 // Design invariant: "the model declares, the code verifies."
 // A gate that cannot verify its condition returns "unavailable", never "pass" — an
@@ -34,12 +36,14 @@ import { contractOf, sanitizeDeepValueResult, type ParsedAnalystResult } from "@
 import type { UpdateFacts } from "@/lib/report/update-facts";
 import type { AnalystAngle } from "@/types/analysis";
 import { computeMarketImplied, computeMultipleStats, percentileOf, type MarketImplied, type MultipleKey, type MultipleStats } from "@/lib/grounding/anchors";
-import { checkCostOfCapital, checkDcfRecompute, checkFixedInputs, checkLeverBasis, type AnchorStat } from "@/lib/grounding/declared-levers";
+import { checkCostOfCapital, checkDcfRecompute, checkFixedInputs, checkJustifiedPtbv, checkLeverBasis, type AnchorStat } from "@/lib/grounding/declared-levers";
 import { computeBasisReconciliation, bridgeToProviderMultiple, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
 import type { GateCode } from "@/lib/grounding/gate-codes";
+import { gatesForProfile } from "@/lib/grounding/gates-by-profile";
 import { methodFamily, type MethodFamily } from "@/lib/grounding/method-family";
 import { describePayout, impliedReturn, isHighPayout, recomputeDdm, requiredMethods, type RequiredMethods } from "@/lib/grounding/method-rule";
+import { sharesToday } from "@/lib/grounding/shares";
 
 // Re-exported because this module's tests/callers import these names from here — the
 // canonical definitions live on the Deep Value JSON contract (components/report/types.ts).
@@ -100,7 +104,10 @@ export type PostCheck = {
    *  bridge and EBITDA_S), so it doesn't need kE: a paste without EV/Revenue or Enterprise
    *  Value columns would otherwise make the most important anchoring check unavailable. */
   priceAnchoringFlag: boolean;
+  /** The gates that mean something for the company's profile: every reader sees only these. */
   gates: Gate[];
+  /** The codes left out of `gates` because of the profile; empty without one. */
+  hiddenByProfile: GateCode[];
   basis: BasisReconciliation;
   /** Probability-weighted read across scenarios. null whenever probabilities are missing
    *  or don't sum to ≈1 — display only, never fed back into any stored column: it adds the
@@ -175,6 +182,10 @@ const IMPLIED_RETURN_GAP_PP = 0.5;
 const DDM_TOLERANCE = 0.02;
 // The first contract that sets the methods and asks for the growth and cover of the dividends.
 const METHOD_RULE_CONTRACT = 3;
+// The first contract whose prompt gives a lens the rule (on a bank or an insurer), and asks an
+// EV/RAB for its premium.
+const FINANCIAL_LENS_CONTRACT = 4;
+const RAB_PREMIUM_CONTRACT = 4;
 const SAVED_BEFORE = "saved before this check";
 const LENS_NO_DIVIDENDS = "a lens declares no dividend path";
 
@@ -240,7 +251,7 @@ function isEvBridge(method: string, flowKind?: "FCFF" | "FCFE"): boolean | null 
  *  FCFF whose driver label names EBITDA and whose driver value is not the EV itself
  *  (driverIsTheEv). Never an equity-value method (equity / EBITDA is no
  *  EV multiple, and a DPS per share turned it into a meaningless number on a DDM), nor
- *  SOTP, NAV or EV/RAB (their driver is a value already summed). */
+ *  SOTP, NAV or EV/RAB (their driver is the value of the assets). */
 function isEvOnEbitda(method: string, bridge: EvDriverRead | undefined, intrinsicPerShare?: number, flowKind?: "FCFF" | "FCFE"): boolean {
   if (!bridge || isEvBridge(method, flowKind) !== true) return false;
   const family = methodFamily(method);
@@ -305,7 +316,7 @@ function checkOneScenario(
   let recomputedIntrinsic: number | null = null;
   let arithmeticOk: boolean | null = null;
   if (bridge.multiple != null && bridge.shares !== 0) {
-    recomputedIntrinsic = (bridge.multiple * bridge.driverValue - bridge.netDebt - bridge.minorities) / bridge.shares;
+    recomputedIntrinsic = (bridge.multiple * bridge.driverValue - bridge.netDebt - bridge.minorities + (bridge.excessCapital ?? 0)) / bridge.shares;
     arithmeticOk = relDiff(recomputedIntrinsic, bridge.intrinsicPerShare) < ARITHMETIC_TOLERANCE;
   }
 
@@ -324,7 +335,8 @@ function checkOneScenario(
   let impliedMultiple: number | null = null;
   let impliedMultipleProvider: number | null = null;
   let impliedPercentile: number | null = null;
-  const equityValue = bridge.intrinsicPerShare * bridge.shares;
+  // Capital added on top of the multiple is no part of what the multiple is worth.
+  const equityValue = bridge.intrinsicPerShare * bridge.shares - (bridge.excessCapital ?? 0);
   const evBridge = bridge.netDebt + bridge.minorities;
   if (bridge.shares !== 0 && bridge.driverValue !== 0) {
     impliedMultiple = (equityValue + evBridge) / bridge.driverValue;
@@ -450,10 +462,11 @@ function checkNetDebtTrajectory(scenarios: ScenarioSet, { dataset, latestFy }: D
   if (evBridge !== true) {
     return { code: "netdebt_trajectory", status: "unavailable", detail: evBridge === false ? EQUITY_BRIDGE : UNKNOWN_METHOD };
   }
-  if (!latestFy || latestFy.freeCashFlow == null || latestFy.dividendsPerShare == null || latestFy.netDebt == null || latestFy.sharesDiluted == null) {
-    return { code: "netdebt_trajectory", status: "unavailable", detail: "freeCashFlow, dividendsPerShare, netDebt or sharesDiluted missing" };
+  const shares = latestFy ? sharesToday(latestFy) : null;
+  if (!latestFy || latestFy.freeCashFlow == null || latestFy.dividendsPerShare == null || latestFy.netDebt == null || shares == null) {
+    return { code: "netdebt_trajectory", status: "unavailable", detail: "freeCashFlow, dividendsPerShare, netDebt or share count missing" };
   }
-  const dividendTotal = latestFy.dividendsPerShare * latestFy.sharesDiluted;
+  const dividendTotal = latestFy.dividendsPerShare * shares;
   const expectedNetDebt = latestFy.netDebt - (latestFy.freeCashFlow - dividendTotal);
   const targetYear = latestFy.fiscalYear + 1;
   const applicable = ([
@@ -634,8 +647,10 @@ const KILL_PRICE_IS_BEAR_TOLERANCE = 0.01;
 
 /** The checks a lens is asked to repair in its last request: sums and consistency of its own
  *  JSON. Never a gate that compares with the price or the market, never a judgment: told to
- *  "repair" those, a lens would move toward the price (owner, 2026-11-29). A lens declares
- *  no sensitivity grid, lever basis or flows: their gates are not here. */
+ *  "repair" those, a lens would move toward the price (owner, 2026-11-29). lever_basis is the
+ *  sum of the justified multiple, which a lens declares on a bank or an insurer alone;
+ *  justified_ptbv and method_by_profile are not here: they weigh it against the company's
+ *  history and the rule, and the reader finds them on the lens's card. */
 export const LENS_REPAIRABLE_GATES: GateCode[] = [
   "units_match",
   "scenario_order",
@@ -645,8 +660,17 @@ export const LENS_REPAIRABLE_GATES: GateCode[] = [
   "horizon_consistent",
   "cost_of_capital",
   "fixed_inputs",
+  "lever_basis",
   "kill_price",
 ];
+
+/** The gates on what a lens's JSON never declares, which would only ever read "unavailable" on
+ *  one: a sensitivity grid, a dividend path, a DCF's flows; and, but on a bank or an insurer,
+ *  where the profile's rule binds it too, the basis of its multiple and a method set for it. */
+export function lensUndeclaredGates(profile: ValuationProfile | null | undefined): GateCode[] {
+  const always: GateCode[] = ["sensitivity_center", "dividend_coverage", "dcf_recompute", "implied_return", "dividend_payable"];
+  return profile === "financial" ? always : [...always, "lever_basis", "method_by_profile"];
+}
 
 /** Analyst lenses only. pass: a numeric kill price was declared. unavailable: none, but
  *  the lens explained why (`killPriceNote`) — the Skeptic contract allows an explicit
@@ -731,7 +755,7 @@ function checkSensitivityCenter(result: ParsedAnalystResult, base: Scenario | un
 }
 
 /**
- * DPS × the latest diluted share count over the mean of the last three REPORTED free cash
+ * DPS × the latest share count (sharesToday) over the mean of the last three REPORTED free cash
  * flows (years without FCF are skipped before the window is taken, as in reconcile.ts's
  * dividend_not_covered). Shared by the dividend_coverage gate and the dividend outlook
  * (lib/dividends/projection.ts), so the card can never disagree with the gate.
@@ -748,9 +772,9 @@ export function dividendCoverageRatio(
     .map((f) => f.freeCashFlow)
     .filter((v): v is number => v != null)
     .slice(-DIVIDEND_FCF_LOOKBACK_YEARS);
-  if (!latest?.sharesDiluted || fcfs.length === 0) return null;
+  const shares = latest ? sharesToday(latest) : null;
+  if (!shares || fcfs.length === 0) return null;
   const meanFcf = fcfs.reduce((sum, v) => sum + v, 0) / fcfs.length;
-  const shares = latest.sharesDiluted;
   if (meanFcf <= 0) return { ratio: Infinity, meanFcf, shares, years: fcfs.length };
   return { ratio: (dps * shares) / meanFcf, meanFcf, shares, years: fcfs.length };
 }
@@ -768,7 +792,8 @@ function checkDividendCoverage(result: ParsedAnalystResult, dataset: GroundedFin
   const coverage = dividendCoverageRatio(path[0].base, dataset.financials);
   if (!coverage) {
     // Its two pieces are the reported ones: a scenario may declare its own cash flow all the same.
-    const missing = [!dataset.financials.at(-1)?.sharesDiluted && "share count", dataset.financials.every((f) => f.freeCashFlow == null) && "free cash flow"].filter(Boolean);
+    const latest = dataset.financials.at(-1);
+    const missing = [!(latest && sharesToday(latest)) && "share count", dataset.financials.every((f) => f.freeCashFlow == null) && "free cash flow"].filter(Boolean);
     return { code: "dividend_coverage", status: "unavailable", detail: `dataset without ${missing.join(" or ")}` };
   }
   const { ratio, meanFcf, shares, years } = coverage;
@@ -786,12 +811,13 @@ const inFamilies = (method: string, allowed: string[]): boolean => {
   return family !== null && allowed.some((a) => methodFamily(a) === family);
 };
 
-/** The two methods are the ones the company's profile sets. Amber, and no reason against the
+/** The two methods are the ones the company's profile sets: on a report, and on a lens of a bank or
+ *  an insurer, which gets the same rule. Amber, and no reason against the
  *  verdict: the model may have had to use the nearest one, and its report says why. */
 function checkMethodByProfile(result: ParsedAnalystResult, required: RequiredMethods | null, contract: number, isLens: boolean): Gate {
   const code = "method_by_profile" as const;
-  if (isLens) return { code, status: "unavailable", detail: "a lens chooses its own method" };
-  if (contract < METHOD_RULE_CONTRACT) return { code, status: "unavailable", detail: SAVED_BEFORE };
+  if (isLens && required?.profile !== "financial") return { code, status: "unavailable", detail: "a lens chooses its own method" };
+  if (contract < (isLens ? FINANCIAL_LENS_CONTRACT : METHOD_RULE_CONTRACT)) return { code, status: "unavailable", detail: SAVED_BEFORE };
   if (!required) return unavailableNoDataset(code);
   const primaryOk = inFamilies(result.method, required.primary);
   const crossOk = result.crossCheck ? inFamilies(result.crossCheck.method, required.crossCheck) : false;
@@ -961,40 +987,53 @@ function baseBridgeForFacts(result: ParsedAnalystResult, dataset: GroundedFinanc
   return { netDebt: comparable ? bridge.netDebt : null, shares: bridge.shares };
 }
 
-const NO_FACTS: UpdateFacts = { riskFree: null, beta: null, netDebt: null, sharesOutstanding: null };
-const LENS_DECLARES_NO_LEVER = "a lens declares no lever or flows";
+/** lever_basis on the multiple the base bridge applies, if its method applies one. */
+function checkLever(result: ParsedAnalystResult, ctx: DatasetContext, contract: number): Gate {
+  const family = methodFamily(result.method);
+  // EV/RAB applies a premium and has no history of it in the dataset. Until the contract that
+  // asks for the premium the prompt told it to leave the multiple out.
+  const isRab = family === "evrab";
+  const alwaysApplies = family !== null && (FAMILY_MULTIPLE[family] !== undefined || (isRab && contract >= RAB_PREMIUM_CONTRACT));
+  // A multiple written on a method that applies none (a DCF's stray 1.0x) is no lever.
+  const declaredMultiple = family === null || alwaysApplies ? result.base?.bridge?.multiple : undefined;
+  // Where the method always applies one, a bridge without it is a gap, not another method.
+  const baseMultiple = declaredMultiple ?? (alwaysApplies ? NaN : undefined);
+  return checkLeverBasis(result.leverBasis, baseMultiple, printedAnchors(result.method, ctx), family === "pb", result.costOfCapital?.costOfEquity, contract);
+}
 
-/** The gates on the declared levers, in display order. A lens declares its cost of capital
- *  alone; and it did not write the web update's notes, so notes that lost their facts block
- *  leave its rate and beta unmatched (the premium and the beta's own range are still judged),
- *  where on the report they are a failure: told to repair that one, it could not. */
-function checkDeclaredLevers(result: ParsedAnalystResult, ctx: DatasetContext, facts: UpdateFacts | null | undefined, contract: number, isLens: boolean): Gate[] {
-  const { costOfCapital, assumptions, leverBasis, dcf } = result;
+const NO_FACTS: UpdateFacts = { riskFree: null, beta: null, netDebt: null, sharesOutstanding: null };
+const LENS_DECLARES_NO_LEVER = "a lens declares no basis for its multiple";
+const LENS_DECLARES_NO_FLOWS = "a lens declares no DCF flows";
+
+/** The gates on the declared levers, in display order. A lens declares its cost of capital and,
+ *  on a bank or an insurer, the formula of its multiple; and it did not write the web update's
+ *  notes, so notes that lost their facts block leave its rate and beta unmatched (what needs no
+ *  fact of theirs is still judged: the premium, the beta's own range, the dataset's shares), where
+ *  on the report they are a failure: told to repair that one, it could not. */
+function checkDeclaredLevers(result: ParsedAnalystResult, ctx: DatasetContext, facts: UpdateFacts | null | undefined, contract: number, isLens: boolean, profile: ValuationProfile): Gate[] {
+  const { costOfCapital, assumptions, dcf } = result;
+  const latestShares = ctx.latestFy ? sharesToday(ctx.latestFy) : null;
   const costGates = [
     checkCostOfCapital(costOfCapital, assumptions?.wacc, contract),
-    checkFixedInputs(costOfCapital, isLens ? (facts ?? NO_FACTS) : facts, baseBridgeForFacts(result, ctx.dataset), contract),
+    checkFixedInputs(costOfCapital, isLens ? (facts ?? NO_FACTS) : facts, baseBridgeForFacts(result, ctx.dataset), contract, latestShares),
   ];
   if (isLens) {
-    return [
-      ...costGates,
-      { code: "lever_basis", status: "unavailable", detail: LENS_DECLARES_NO_LEVER },
-      { code: "dcf_recompute", status: "unavailable", detail: LENS_DECLARES_NO_LEVER },
-    ];
+    const lever: Gate =
+      profile !== "financial"
+        ? { code: "lever_basis", status: "unavailable", detail: LENS_DECLARES_NO_LEVER }
+        : contract < FINANCIAL_LENS_CONTRACT
+          ? { code: "lever_basis", status: "unavailable", detail: SAVED_BEFORE }
+          : checkLever(result, ctx, contract);
+    return [...costGates, lever, { code: "dcf_recompute", status: "unavailable", detail: LENS_DECLARES_NO_FLOWS }];
   }
-  const family = methodFamily(result.method);
   // Each scenario's bridge as it is, never through driverIsTheEv: that is true only when the
   // driver already is the EV, so a wrong one would make the check vanish.
   const bridges = { bull: result.bull?.bridge, base: result.base?.bridge, bear: result.bear?.bridge };
-  // A multiple written on a method that applies none (a DCF's stray 1.0x) is no lever.
-  const appliesMultiple = family === null || FAMILY_MULTIPLE[family] !== undefined;
-  const declaredMultiple = appliesMultiple ? result.base?.bridge?.multiple : undefined;
-  // P/E, P/B and EV/EBITDA always apply one: a bridge without it is a gap, not another method.
-  const baseMultiple = declaredMultiple ?? (family !== null && FAMILY_MULTIPLE[family] ? NaN : undefined);
   const sameCurrencies = !ctx.dataset || sameCurrency(ctx.dataset.meta.reportingCurrency, result.currency);
   return [
     ...costGates,
-    checkLeverBasis(leverBasis, baseMultiple, printedAnchors(result.method, ctx), family === "pb", costOfCapital?.costOfEquity, contract),
-    checkDcfRecompute(dcf, family === "dcf", bridges, assumptions?.wacc, contract, sameCurrencies),
+    checkLever(result, ctx, contract),
+    checkDcfRecompute(dcf, methodFamily(result.method) === "dcf", bridges, assumptions?.wacc, contract, sameCurrencies),
   ];
 }
 
@@ -1014,14 +1053,18 @@ type GateInputs = {
   contract: number;
   isLens: boolean;
   mosPercent: number;
+  /** The run's profile; "operating" without one, or without a dataset to judge it on. */
+  profile: ValuationProfile;
   /** The methods the run's profile sets; null without a dataset or a known profile. */
   required: RequiredMethods | null;
 };
 
 /** The gate array, in its fixed display order: the original ones, the contract-only ones, the
- *  declared levers, the ones on the profile's methods and the dividends, then kill_price when the caller is checking a lens. sections_present is never here (it
+ *  declared levers, the ones on the profile's methods and the dividends, the one on a bank's
+ *  multiple, then kill_price when the caller is checking a lens. The profile's meaningless ones
+ *  are still in: checkValuationBridges takes them out. sections_present is never here (it
  *  needs the Markdown): ValuationChecksCard appends it from checkReportStructure. */
-function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket, baseOffEbitda, facts, contract, isLens, mosPercent, required }: GateInputs): Gate[] {
+function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket, baseOffEbitda, facts, contract, isLens, mosPercent, profile, required }: GateInputs): Gate[] {
   const baseCheck = scenarios.find((s) => s.scenario === "base")!;
   const bearCheck = scenarios.find((s) => s.scenario === "bear")!;
   // A scenario before any margin of safety, as declared or grossed up: `fairValue` is a buy price.
@@ -1042,11 +1085,16 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
     checkSensitivityCenter(result, scenarioSet.base),
     checkDividendCoverage(result, ctx.dataset),
     checkUnitsMatch(result, ctx.dataset),
-    ...checkDeclaredLevers(result, ctx, facts, contract, isLens),
+    ...checkDeclaredLevers(result, ctx, facts, contract, isLens, profile),
     checkMethodByProfile(result, required, contract, isLens),
     checkImpliedReturn(result, required, price, isPriceComparable, intrinsicOf(scenarioSet.base), contract, isLens),
     checkDividendPayable(result, contract, isLens),
   ];
+  if (profile === "financial") {
+    const isDriverComparable = !ctx.dataset || sameCurrency(ctx.dataset.meta.reportingCurrency, result.currency);
+    const peBridge = methodFamily(result.crossCheck?.method ?? "") === "pe" ? result.crossCheck?.bridge : undefined;
+    gates.push(checkJustifiedPtbv(result.leverBasis, result.base?.bridge, ctx.dataset?.financials ?? [], contract, isDriverComparable, peBridge, result.costOfCapital?.costOfEquity));
+  }
   // kill_price only applies to analyst lenses — its presence in `gates` is gated on the
   // caller having included the `killPrice` key at all (even as null), not on its value,
   // so a base-report call (no such key) never gets a spurious kill_price entry. The
@@ -1065,7 +1113,7 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
  * trajectory, returns vs cost of capital, probabilities + expected value, cross-check,
  * scenario order, method family, sensitivity centre, dividend coverage, units, the declared
  * cost of capital, lever and DCF flows, the methods the profile sets, the implied return, each
- * scenario's dividend) — the layer that turns "the model declares" into "the code verifies".
+ * scenario's dividend, a bank's justified multiple) — the layer that turns "the model declares" into "the code verifies".
  *
  * @param rawResult its `contract` is read here, before the re-sanitization drops it: a caller
  *   that wants the declared-lever gates judged passes a result that still carries it: read
@@ -1077,9 +1125,11 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
  * @param facts the web update's structured facts (parseUpdateFacts), for fixed_inputs; null when
  *   the notes carry none.
  * @param opts.isLens the result is an analyst lens's: it declares its cost of capital, never a
- *   lever basis, a DCF's flows or a dividend path, and chooses its own method.
+ *   DCF's flows or a dividend path; it chooses its own method and declares no lever basis, but
+ *   on a bank or an insurer.
  * @param opts.profile the profile the valuation was made under (`run.profile` of a saved
- *   result), never the dataset's current one; without it the gates that need it say so.
+ *   result, for its lenses too), never the dataset's current one; without it the gates that need
+ *   it say so, and none is left out.
  * @returns null only when `result` isn't an object. Never throws on malformed model output:
  *   `result` is re-sanitized on entry (sanitizeDeepValueResult), so a null/string/missing
  *   field reaches every gate as "not declared", never as a wrong-typed number.
@@ -1112,12 +1162,18 @@ export function checkValuationBridges(
   const anchoring = checkMultipleVsMarket(scenarios.find((s) => s.scenario === "base")!, marketImplied, ctx.dataset != null, baseOffEbitda);
   const isPriceComparable = sameCurrency(result.currency, quoteCurrency);
   const required = ctx.dataset && opts?.profile ? requiredMethods(ctx.dataset, opts.profile, facts?.sharesOutstanding?.value ?? null) : null;
+  const profile = required?.profile ?? "operating";
+  const gates = buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket: anchoring.gate, baseOffEbitda, facts, contract, isLens: opts?.isLens ?? false, mosPercent, profile, required });
+  // A lens on a holding chooses its own method: a check that has no meaning on the holding's may
+  // have one on the lens's.
+  const { shown, hidden } = gatesForProfile(gates, opts?.isLens && profile === "holding" ? "operating" : profile, methodFamily(result.method) === "evrab");
 
   return {
     scenarios,
     marketImplied,
     priceAnchoringFlag: anchoring.priceAnchoringFlag,
-    gates: buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceComparable, multipleVsMarket: anchoring.gate, baseOffEbitda, facts, contract, isLens: opts?.isLens ?? false, mosPercent, required }),
+    gates: shown,
+    hiddenByProfile: hidden,
     basis: ctx.basis,
     expectedValue: isPriceComparable ? computeExpectedValue(scenarios, scenarioSet, mosPercent, price) : null,
     crossCheckBridge: checkCrossCheckBridge(result, ctx.series, ctx.basis),

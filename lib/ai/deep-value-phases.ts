@@ -244,7 +244,7 @@ function valuationParams(ctx: PhaseContext, settings: AiSettings, updateNotes: s
     ...modelBase(settings),
     // A rationale under 400 words and a JSON of about 3.5k tokens, plus the reasoning.
     max_tokens: 32000,
-    system: buildValuationSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate, grounding: ctx.grounding }),
+    system: buildValuationSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate, grounding: ctx.grounding, profile }),
     ...buildPromptCacheParam(settings.model),
     messages: [
       {

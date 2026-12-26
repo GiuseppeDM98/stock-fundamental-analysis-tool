@@ -43,6 +43,7 @@ import { DATASET_WARNING_CODES } from "@/lib/datasets/parse";
 import { getFinancialDataset, saveFinancialDataset, userChosenProfile } from "@/lib/datasets/store";
 import { deleteResearchRun, readResearchRun, type ResearchRunRow, saveResearchPart, startResearchRun } from "@/lib/datasets/research-run-store";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
+import { fillSharesFromQuote } from "@/lib/grounding/shares";
 import type { ResearchPartRecords } from "@/lib/ai/research-parts";
 import { AI_EFFORT_LEVELS, AI_MODEL_CATALOG, type AiModelId } from "@/types/ai-settings";
 import { RESEARCH_PARTS, type ResearchMeta, type ResearchPart, type ResearchResponse } from "@/types/dataset";
@@ -104,6 +105,11 @@ function userPromptOf(run: Run, part: ResearchPart): string {
   return buildResearchPartUserPrompt({ ...listing, meta: statements.output.meta, fiscalYears });
 }
 
+// A PDF is read whole whatever its length, and one integrated report of a few hundred pages
+// filled the context by itself (three attempts of three on one ticker, 2026-12-25). It ends as a
+// stop reason, or as a 400 when the next internal request no longer fits.
+const DOCUMENT_TOO_LONG = "Research stopped: the documents it opened were too long. Run it again";
+
 /** Runs one part with the model and writes its record. Returns an error answer, or null once
  *  the record is written. */
 async function runPart(userId: string, run: Run, part: ResearchPart): Promise<NextResponse | null> {
@@ -112,7 +118,8 @@ async function runPart(userId: string, run: Run, part: ResearchPart): Promise<Ne
   if (keyError) return fail(keyError, 503, context);
 
   // The company's valuation profile, before the search and outside its time: the one the user
-  // chose, else the classifier's, at most ten seconds and never a reason to fail the part.
+  // chose, else the classifier's, at most ten seconds and never a reason to fail the part. It
+  // says which rows the statements ask for.
   const profile =
     part === "statements" ? ((await userChosenProfile(userId, run.ticker)) ?? (await decideProfile({ ticker: run.ticker, companyName: run.companyName }))) : null;
 
@@ -128,7 +135,7 @@ async function runPart(userId: string, run: Run, part: ResearchPart): Promise<Ne
       max_tokens: 32000,
       thinking: buildThinkingParam(true, run.model),
       output_config: buildEffortConfig("high"),
-      system: buildResearchSystemPrompt({ currentDate, part }),
+      system: buildResearchSystemPrompt({ currentDate, part, profile: profile?.profile ?? "operating" }),
       tools: buildResearchTools(run.model, budget),
       messages: [{ role: "user", content: userPromptOf(run, part) }],
       // Each resume after a pause_turn re-sends the whole transcript, fetched pages
@@ -154,6 +161,7 @@ async function runPart(userId: string, run: Run, part: ResearchPart): Promise<Ne
 
   if (result.hitIterationCap) return fail("Research ran out of research rounds", 502, context);
   if (result.stopReason === "max_tokens") return fail("Research truncated: the length limit was reached", 502, context);
+  if (result.stopReason === "model_context_window_exceeded") return fail(DOCUMENT_TOO_LONG, 502, context);
   if (result.stopReason === "refusal") return fail("Research refused by the model", 502, context);
   // Seen once on Sonnet 5.5 (2026-10-30, 1 of the 5 Claude runs): the turn ended on
   // "tool_use" with only server tools declared, after 7 searches and 7 fetches and no JSON.
@@ -194,13 +202,19 @@ async function closeRun(userId: string, run: Run, part: ResearchPart): Promise<N
   if (combined.extract.financials.length === 0) return fail("No financial data found", 502, context);
 
   const skippedWarnings: ReconciliationWarning[] = combined.skipped.map((skipped) => ({ code: "research_part_skipped", severity: "info", fiscalYear: null, detail: skipped }));
-  const research: ResearchMeta = { model: run.model, effort: "high", unverifiedSources: combined.unverified, ...researchPartsSummary(run.records) };
+  const research: ResearchMeta = { model: run.model, effort: "high", profile: combined.extract.meta.profile, unverifiedSources: combined.unverified, ...researchPartsSummary(run.records) };
+
+  // A quote taken now, best-effort as in POST /api/datasets: the run may have started minutes ago,
+  // and a quote that fails costs the market-implied read and the count of shares, not the dataset.
+  // The price never reaches a prompt.
+  const live = await getQuote(run.ticker).catch(() => null);
+  const filled = fillSharesFromQuote(combined.extract, live && { ...live, price: live.regularMarketPrice });
   const datasetId = await saveFinancialDataset(userId, {
     ticker: run.ticker,
     origin: "web",
-    dataset: combined.extract,
+    dataset: filled.dataset,
     blocks: null,
-    warnings: [...combined.warnings.filter((w) => keptCodes.includes(w.code)), ...skippedWarnings],
+    warnings: [...combined.warnings.filter((w) => keptCodes.includes(w.code)), ...skippedWarnings, ...filled.warnings],
     research,
   });
   // Read back what was stored: the answer is the row as every later reader will see it,
@@ -208,17 +222,7 @@ async function closeRun(userId: string, run: Run, part: ResearchPart): Promise<N
   const stored = await getFinancialDataset(userId, datasetId);
   if (!stored) return fail("Research dataset could not be read back", 500, context);
 
-  // The anchors read a quote taken now, best-effort as in POST /api/datasets: the run may have
-  // started minutes ago, and a quote that fails costs the market-implied read, not the dataset.
-  // The price never reaches a prompt.
-  let quote: { price: number; currency: string } | null = null;
-  try {
-    const live = await getQuote(run.ticker);
-    quote = { price: live.regularMarketPrice, currency: live.currency };
-  } catch {
-    quote = null;
-  }
-  const anchors = computeDatasetAnchors(stored.dataset, quote);
+  const anchors = computeDatasetAnchors(stored.dataset, live && { price: live.regularMarketPrice, currency: live.currency });
   await deleteResearchRun(userId, run.id);
 
   const result: ResearchResponse = {
@@ -296,7 +300,7 @@ function thrown(error: unknown, context?: Context, ticker?: string): NextRespons
   const message = error instanceof Error ? error.message : "Research failed";
   const status = routeErrorStatus(error);
   console.warn(`[research] ${ticker ?? "?"} ${context?.part ?? "start"} error ${status}: ${message}`);
-  return fail(message, status, context);
+  return fail(message.includes("prompt is too long") ? DOCUMENT_TOO_LONG : message, status, context);
 }
 
 export async function POST(request: Request) {

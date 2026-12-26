@@ -19,6 +19,7 @@ import {
   type ValuationGrid,
 } from "@/lib/grounding/anchors";
 import { buildMarketImpliedWarnings } from "@/lib/grounding-warnings";
+import { datasetProfile } from "@/lib/grounding/method-rule";
 
 export type DatasetAnchors = {
   basis: BasisReconciliation;
@@ -26,7 +27,8 @@ export type DatasetAnchors = {
   grid: ValuationGrid | null;
   marketImplied: MarketImplied;
   impliedExpectations: ImpliedExpectations | null;
-  // The reconciliation warnings of the extract, then why the market-implied read is missing.
+  // The reconciliation warnings of the extract, then why the market-implied read is missing. All
+  // of them: the preview leaves out those that say nothing of the profile it shows.
   warnings: ReconciliationWarning[];
 };
 

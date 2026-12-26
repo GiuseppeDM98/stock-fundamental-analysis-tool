@@ -29,6 +29,7 @@ export const GATE_CODES = [
   "method_by_profile",
   "implied_return",
   "dividend_payable",
+  "justified_ptbv", // banks and insurers only
   "sections_present", // from the Markdown, via checkReportStructure — never in checkValuationBridges' array
 ] as const;
 

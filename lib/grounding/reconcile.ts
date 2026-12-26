@@ -10,6 +10,7 @@ import { formatBarePrice } from "@/lib/format";
 import type { GroundedFinancials } from "@/types/grounding";
 import { SAME_BASIS_TOLERANCE, EV_BRIDGE_TOLERANCE, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
+import { sharesToday } from "@/lib/grounding/shares";
 
 export type ReconciliationWarning = {
   code:
@@ -45,7 +46,10 @@ export type ReconciliationWarning = {
     | "fcf_derived"
     // The web research skipped an optional part (the user chose "Continue without");
     // detail = the part's name.
-    | "research_part_skipped";
+    | "research_part_skipped"
+    // The research found no share count and the row carries the quote's (lib/grounding/shares.ts);
+    // detail = the source and its day.
+    | "shares_from_quote";
   severity: "warn" | "info";
   fiscalYear: number | null;
   // Numbers/years ONLY — t() has no interpolation, so the component composes
@@ -179,8 +183,9 @@ export function checkReconciliation(extract: GroundedFinancials, basis: BasisRec
   // dividend_not_covered — a high payout funded by debt rather than cash generation is a
   // RISK, never support for the thesis (a real Iren report read a debt-funded payout as support).
   const latestFy = rows[rows.length - 1];
-  if (latestFy?.dividendsPerShare != null && latestFy.sharesDiluted != null) {
-    const dividendTotal = latestFy.dividendsPerShare * latestFy.sharesDiluted;
+  const shares = latestFy ? sharesToday(latestFy) : null;
+  if (latestFy?.dividendsPerShare != null && shares != null) {
+    const dividendTotal = latestFy.dividendsPerShare * shares;
     // Filter BEFORE slicing: a recent year with no FCF line must push the window further
     // back, not shrink it — otherwise one gap turns a 3-year mean into a 1-year read.
     const recentFcf = rows

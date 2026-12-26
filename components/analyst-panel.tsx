@@ -37,24 +37,13 @@ import { lensPhaseOf } from "@/lib/report/lens-progress";
 import { ANALYST_ANGLES } from "@/types/analysis";
 import type { AnalystResult } from "@/components/report/types";
 import { savedIntrinsicTriple, type Triple } from "@/lib/report/valuation";
-import type { GroundedFinancials } from "@/types/grounding";
+import type { GroundedFinancials, ValuationProfile } from "@/types/grounding";
 import type { UpdateFacts } from "@/lib/report/update-facts";
-import { checkValuationBridges, LENS_REPAIRABLE_GATES, withDeclaredKillPrice, type GateCode } from "@/lib/grounding/postcheck";
+import { checkValuationBridges, LENS_REPAIRABLE_GATES, lensUndeclaredGates, withDeclaredKillPrice, type GateCode } from "@/lib/grounding/postcheck";
 import { sameCurrency } from "@/lib/grounding/currency";
 
-// What a lens's JSON never declares (guide § 3.1): a sensitivity grid, a dividend path, a
-// lever basis, a DCF's flows; nor does the company's profile set its method. Their gates would
-// only ever read "unavailable" on a lens, so neither card shows them.
-const LENS_UNDECLARED_GATES: GateCode[] = [
-  "sensitivity_center",
-  "dividend_coverage",
-  "lever_basis",
-  "dcf_recompute",
-  "method_by_profile",
-  "implied_return",
-  "dividend_payable",
-];
-// The final-JSON gates AnalystFinalCard shows: those that read no row of the dataset.
+// The final-JSON gates AnalystFinalCard shows, where the lens declares what they read
+// (lensUndeclaredGates): its own consistency, and the profile's method on a bank or an insurer.
 const FINAL_CARD_GATES: GateCode[] = [
   "kill_price",
   "scenario_order",
@@ -65,6 +54,9 @@ const FINAL_CARD_GATES: GateCode[] = [
   "bear_breaks_price",
   "cost_of_capital",
   "fixed_inputs",
+  "lever_basis",
+  "method_by_profile",
+  "justified_ptbv",
 ];
 
 /** The three values of a lens's JSON on the scale its card compares: intrinsic since 2026-12-25,
@@ -107,6 +99,9 @@ type PanelProps = {
   groundingExtract: GroundedFinancials | null;
   // The facts of the web update's notes, the fixed inputs of every lens's cost of capital.
   updateFacts: UpdateFacts | null;
+  // The profile the analysis was made under (run.profile), null on one saved before profiles: it
+  // says which gates mean something, and whether the rule bound the lens.
+  profile: ValuationProfile | null;
   // The analysis's own currency: a lens that answered in another is not compared with it.
   analysisCurrency: string | null;
   // The row as the panel re-read it after a lens: the page's range of the lenses follows it.
@@ -131,6 +126,7 @@ export default function AnalystPanel({
   initialResult,
   groundingExtract,
   updateFacts,
+  profile,
   analysisCurrency,
   onRow,
   hasDataset,
@@ -196,6 +192,7 @@ export default function AnalystPanel({
             initialResultJson={initialResult[angle] ?? null}
             groundingExtract={groundingExtract}
             updateFacts={updateFacts}
+            profile={profile}
             analysisCurrency={analysisCurrency}
             onRow={passRow}
             hasDataset={hasDataset}
@@ -223,6 +220,7 @@ type SlotProps = {
   initialResultJson: string | null;
   groundingExtract: GroundedFinancials | null;
   updateFacts: UpdateFacts | null;
+  profile: ValuationProfile | null;
   analysisCurrency: string | null;
   onRow?: (row: SavedAnalysis, order: number) => void;
   hasDataset: boolean;
@@ -269,6 +267,7 @@ function AnalystSlot({
   initialResultJson,
   groundingExtract,
   updateFacts,
+  profile,
   analysisCurrency,
   onRow,
   hasDataset,
@@ -372,9 +371,10 @@ function AnalystSlot({
   // reload; without the paste the dataset gates read "no dataset".
   const blindGates = useMemo(() => {
     if (!blindResult || currentPrice == null) return undefined;
-    const postCheck = checkValuationBridges(withDeclaredKillPrice(blindResult, angle), mosPercent, currentPrice, currency, groundingExtract, updateFacts, { isLens: true });
-    return postCheck?.gates.filter((g) => !LENS_UNDECLARED_GATES.includes(g.code));
-  }, [blindResult, angle, groundingExtract, updateFacts, currentPrice, currency, mosPercent]);
+    const postCheck = checkValuationBridges(withDeclaredKillPrice(blindResult, angle), mosPercent, currentPrice, currency, groundingExtract, updateFacts, { isLens: true, profile });
+    const undeclared = lensUndeclaredGates(profile);
+    return postCheck?.gates.filter((g) => !undeclared.includes(g.code));
+  }, [blindResult, angle, groundingExtract, updateFacts, profile, currentPrice, currency, mosPercent]);
 
   // The gates of the FINAL (post-reconciliation) JSON — the blind gates above only ever see
   // the Phase-1 commitment, so a lens that dropped or changed its kill price after reading
@@ -383,8 +383,10 @@ function AnalystSlot({
   // it wrote one, instead of the gate silently disappearing.
   const finalGates = useMemo(() => {
     if (!finalResult || currentPrice == null) return undefined;
-    return checkValuationBridges(withDeclaredKillPrice(finalResult, angle), mosPercent, currentPrice, currency, groundingExtract, updateFacts, { isLens: true })?.gates;
-  }, [finalResult, angle, groundingExtract, updateFacts, currentPrice, currency, mosPercent]);
+    const postCheck = checkValuationBridges(withDeclaredKillPrice(finalResult, angle), mosPercent, currentPrice, currency, groundingExtract, updateFacts, { isLens: true, profile });
+    const undeclared = lensUndeclaredGates(profile);
+    return postCheck?.gates.filter((g) => !undeclared.includes(g.code));
+  }, [finalResult, angle, groundingExtract, updateFacts, profile, currentPrice, currency, mosPercent]);
   // Beside the Phase-1 gates: the kill price, always, and every check the lens was told to
   // repair, or broke since. Without the final line a repaired check would stay red here.
   const finalGatesToShow = finalGates?.filter(

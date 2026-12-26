@@ -143,6 +143,20 @@ describe("parseDeepValueJson — shape sanitization (untrusted model JSON)", () 
   const fence = (obj: unknown) => "```json\n" + JSON.stringify(obj) + "\n```";
   const VALID_BRIDGE = { driver: "EBITDA", driverValue: 1000, driverYear: 2025, multiple: 5, netDebt: 500, minorities: 200, shares: 100, intrinsicPerShare: 43 };
 
+  it("keeps the excess capital of a scenario when it is an amount, and never on the cross-check", () => {
+    const bridgeWith = (excessCapital: unknown) =>
+      sanitizeDeepValueResult({
+        method: "P/B",
+        base: { intrinsicValue: 43, bridge: { ...VALID_BRIDGE, excessCapital } },
+        crossCheck: { method: "P/E", intrinsicPerShare: 40, bridge: { ...VALID_BRIDGE, excessCapital } },
+      })!;
+    expect(bridgeWith(60).base!.bridge!.excessCapital).toBe(60);
+    expect(bridgeWith(0).base!.bridge!.excessCapital).toBe(0);
+    for (const bad of [-5, "60", null, Infinity]) expect(bridgeWith(bad).base!.bridge).toEqual(VALID_BRIDGE);
+    expect(bridgeWith(60).crossCheck!.bridge).not.toHaveProperty("excessCapital");
+  });
+
+
   it("drops malformed optional fields instead of propagating them", () => {
     const parsed = parseDeepValueJson(
       fence({
@@ -351,6 +365,12 @@ describe("the declared levers — kept whole or dropped, never repaired", () => 
   it("drops a lever of an unknown kind, and reads a missing note as empty", () => {
     expect(sanitizeLeverBasis({ ...leverBasis, kind: "median" })).toBeUndefined();
     expect(sanitizeLeverBasis({ kind: "judgment" })).toEqual({ kind: "judgment", anchorValue: null, roe: null, growth: null, note: "" });
+  });
+
+  it("keeps the net income a bank's return stands on, and reads a malformed one as not declared", () => {
+    expect(sanitizeLeverBasis({ ...leverBasis, normalizedNetIncome: 120 })).toMatchObject({ normalizedNetIncome: 120 });
+    expect(sanitizeLeverBasis({ ...leverBasis, normalizedNetIncome: "120" })).toMatchObject({ normalizedNetIncome: null });
+    expect(sanitizeLeverBasis(leverBasis)).not.toHaveProperty("normalizedNetIncome");
   });
 
   it("leaves a rate written as a fraction as it is, and nulls an impossible piece", () => {

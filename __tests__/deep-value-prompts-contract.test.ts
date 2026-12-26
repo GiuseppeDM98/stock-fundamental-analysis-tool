@@ -58,7 +58,7 @@ const REPORT_HEADINGS = [
 ];
 
 describe("Deep Value valuation prompt — no tools, a rationale, the JSON last", () => {
-  const valuation = buildValuationSystemPrompt({ language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
+  const valuation = buildValuationSystemPrompt({ profile: "operating", language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
 
   it("has no tools and sends every search rule to WEB UPDATE", () => {
     expect(valuation).toContain("## No tools in this step");
@@ -203,7 +203,7 @@ describe("Deep Value valuation prompt — no tools, a rationale, the JSON last",
     expect(valuation).toContain("may be 2025 or 2024");
     expect(valuation).toContain("Never assume a different current year than 2026.");
     expect(valuation).not.toContain("current year is 2025");
-    expect(buildValuationSystemPrompt({ currentDate: "", grounding: GROUNDING })).not.toContain("Today's date");
+    expect(buildValuationSystemPrompt({ profile: "operating", currentDate: "", grounding: GROUNDING })).not.toContain("Today's date");
   });
 });
 
@@ -316,8 +316,80 @@ describe("Deep Value web update prompt — facts with sources, never a valuation
   });
 });
 
+describe("Prompts by profile", () => {
+  const valuation = (profile: "operating" | "financial" | "regulated" | "holding") => buildValuationSystemPrompt({ language: "English", currentDate: "October 11, 2026", grounding: GROUNDING, profile });
+  const lensOf = (profile: "operating" | "financial" | "regulated" | "holding", angle: "skeptic" | "optimist" | "quality" = "skeptic") => buildAnalystSystemPrompt({ angle, language: "English", currentDate: "October 11, 2026", grounding: GROUNDING, profile });
+  const BLOCK = "## Financial profile — a bank or an insurer (MANDATORY)";
+
+  it("gives a bank's section to the valuation and the lenses of a bank, and to no other", () => {
+    for (const build of [valuation, lensOf]) {
+      expect(build("financial")).toContain(BLOCK);
+      for (const profile of ["operating", "regulated", "holding"] as const) expect(build(profile)).toBe(build("operating"));
+      expect(build("operating")).not.toContain(BLOCK);
+    }
+    expect(valuation("financial")).toContain("For this company the book value is the TANGIBLE one");
+    // One net income under the return and the cross-check, and the excess capital valued once.
+    for (const prompt of [valuation("financial"), lensOf("financial")]) {
+      expect(prompt).toContain("[(tangible book value − excess capital) × (RoTE − g) / (cost of equity − g) + excess capital] / shares");
+      expect(prompt).toContain('"roe" = normalizedNetIncome / the BASE driverValue');
+      expect(prompt).toContain('"driverYear" is the LAST fiscal year the dataset reports, in all three scenarios');
+      expect(prompt).toContain("today's shares need the book that goes with them");
+    }
+    for (const build of [valuation, lensOf]) expect(build("operating")).not.toContain("normalizedNetIncome");
+  });
+
+  it("declares the premium on the asset base, today's shares and the excess capital in every bridge", () => {
+    for (const prompt of [valuation("operating"), lensOf("operating")]) {
+      expect(prompt).toContain('- EV/RAB: driverValue = the regulated asset base of driverYear, "multiple" = the EV/RAB premium');
+      expect(prompt).toContain("OMIT this whole key for DCF/DDM/NAV/SOTP/Residual Income>");
+      expect(prompt).not.toContain("EV-RAB");
+      expect(prompt).toContain('"shares": <the shares outstanding today — the count FIXED INPUTS gives, else the dataset\'s sharesOutstanding of the latest fiscal year, else its sharesDiluted');
+      // The scenarios' bridges alone: three in each template, none in the cross-check's.
+      const templates = prompt.match(/"excessCapital": <capital above/g)!.length;
+      expect(templates).toBe(prompt === valuation("operating") ? 3 : 6);
+    }
+  });
+
+  it("binds a lens on a bank to METHOD RULE, and asks it where its multiple comes from", () => {
+    for (const angle of ["skeptic", "optimist", "quality"] as const) {
+      const lens = lensOf("financial", angle);
+      expect(lens).toContain("METHOD RULE in the first message binds you too");
+      const templates = [...lens.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+      expect(templates).toHaveLength(2);
+      for (const template of templates) {
+        expect(template).toContain('"method": "<the cross-check METHOD RULE names>"');
+        expect(template.match(/"leverBasis"/g)).toHaveLength(1);
+        // One comma after each key but the last: with the notes beside the values taken out, it parses.
+        const json = template
+          .replace(/"<(?:[^"\\]|\\.)*>"/g, '"x"')
+          .replace(/<[^<>]*(?:<[^<>]*>[^<>]*)*>/g, "1")
+          .replace(/"history" \| "peers" \| "formula" \| "judgment"/, '"formula"')
+          .replace(" — OMIT this key when your method applies no multiple", "");
+        expect(Object.keys(JSON.parse(json).leverBasis)).toEqual(["kind", "anchorValue", "roe", "growth", "normalizedNetIncome", "note"]);
+      }
+    }
+  });
+
+  it("puts the rule after the fixed inputs in the first message of a lens, and in the review that replaces it", () => {
+    const shared = { ticker: "AIRN.MI", language: "English", currentPrice: 14, currency: "EUR", facts: null, grounding: GROUNDING };
+    const rule = "METHOD RULE (computed by the tool from the dataset)\n- Profile: financial";
+    const messages = (methodRuleText?: string) => [
+      buildAnalystBlindUserPrompt({ ...shared, methodRuleText }),
+      buildAnalystUserPrompt({ ...shared, angle: "skeptic", reportMd: "Report.", methodRuleText }),
+    ];
+    for (const message of messages(rule)) {
+      expect(message).toContain(`\n\n${rule}\n\n--- `);
+      expect(message.indexOf("FIXED INPUTS")).toBeLessThan(message.indexOf(rule));
+    }
+    messages().forEach((message, i) => {
+      expect(message).not.toContain("METHOD RULE");
+      expect(message).toBe(messages(rule)[i].replace(`${rule}\n\n`, ""));
+    });
+  });
+});
+
 describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON, no sensitivity", () => {
-  const lens = buildAnalystSystemPrompt({ angle: "skeptic", language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
+  const lens = buildAnalystSystemPrompt({ profile: "operating", angle: "skeptic", language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
 
   it("asks Phase 2 for the critique alone, under the word cap, and Phase 3 for the JSON alone", () => {
     expect(lens).toContain(`open with the exact line \`${CRITIQUE_START_MARKER}\`, keep it under 700 words`);
@@ -359,7 +431,7 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
   });
 
   it("keeps Phase 1 JSON-first and Phase 2 a critique with no JSON", () => {
-    const blind = buildAnalystSystemPrompt({ angle: "optimist", currentDate: "October 11, 2026", grounding: GROUNDING });
+    const blind = buildAnalystSystemPrompt({ profile: "operating", angle: "optimist", currentDate: "October 11, 2026", grounding: GROUNDING });
     expect(blind).toContain("Commit to it from the data and anchors given below plus web search alone, in the JSON block below, followed by a rationale");
     expect(blind).toContain("Emit NO JSON in this phase.");
     expect(blind.split(`"method": "<${METHODS}>"`)).toHaveLength(3);
@@ -367,7 +439,7 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
   });
 
   it("scopes the closing rules per phase, with the disclaimer in the critique's language", () => {
-    const blind = buildAnalystSystemPrompt({ angle: "optimist", currentDate: "October 11, 2026", language: "Italiano", grounding: GROUNDING });
+    const blind = buildAnalystSystemPrompt({ profile: "operating", angle: "optimist", currentDate: "October 11, 2026", language: "Italiano", grounding: GROUNDING });
     expect(blind).toContain("- Phase 1: the JSON block opens your answer and the rationale follows it; no critique marker, no disclaimer.");
     expect(blind).toContain(
       `- Phase 2: close the critique with this disclaimer, written in Italiano: "⚠️ This review is for informational purposes only and does not constitute financial advice.". Do not write anything before the \`${CRITIQUE_START_MARKER}\` line, and no JSON block.`
@@ -399,7 +471,7 @@ describe("Analyst lens prompts — Phase 2 the critique alone, Phase 3 the JSON,
 
   it("writes two JSON templates that parse, for every lens, once the placeholders are figures", () => {
     for (const angle of ["skeptic", "optimist", "quality"] as const) {
-      const system = buildAnalystSystemPrompt({ angle, language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
+      const system = buildAnalystSystemPrompt({ profile: "operating", angle, language: "English", currentDate: "October 11, 2026", grounding: GROUNDING });
       const templates = [...system.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => m[1]);
       expect(templates).toHaveLength(2);
       const parsed = templates.map((template) =>
@@ -472,10 +544,10 @@ describe("the margin of safety is the tool's, not the model's", () => {
     buildAnalystFinalUserPrompt({ language: "English" }),
   ];
   const valuationMessages = [
-    buildValuationSystemPrompt({ language: "English", grounding: EMPTY }),
+    buildValuationSystemPrompt({ profile: "operating", language: "English", grounding: EMPTY }),
     buildValuationUserPrompt({ ticker: "T", currentPrice: 10, currency: "EUR", grounding: EMPTY, updateNotes: "", facts: null, methodRuleText: "" }),
   ];
-  const lensSystems = (["skeptic", "optimist", "quality"] as const).map((angle) => buildAnalystSystemPrompt({ angle, grounding: EMPTY }));
+  const lensSystems = (["skeptic", "optimist", "quality"] as const).map((angle) => buildAnalystSystemPrompt({ profile: "operating", angle, grounding: EMPTY }));
 
   it("names no margin and asks no buy target of the valuation or of a lens", () => {
     for (const text of [...valuationMessages, ...lensSystems, ...lensMessages]) {
