@@ -73,6 +73,16 @@ describe("formatGroundingForPrompt", () => {
     expect(parsed.financials[0].ebitda).toBe(14200);
   });
 
+  it("prints the rows only some companies have where they have a value, and the others always", () => {
+    const printed = (row: object) => {
+      const text = formatGroundingForPrompt(buildContext({ extract: makeExtract({ financials: [makeFinancialsRow({ fiscalYear: 2025, ...row })] }) }));
+      return JSON.parse(text.match(/```json\n([\s\S]*?)\n```/)![1]).financials[0];
+    };
+    expect(printed({ tangibleBookValue: null })).not.toHaveProperty("tangibleBookValue");
+    expect(printed({ tangibleBookValue: 1000 })).toHaveProperty("tangibleBookValue", 1000);
+    expect(printed({})).toHaveProperty("ebitda", null);
+  });
+
   it("states the EV/EBITDA stats (raw only, kE unverifiable here) and the current peer multiple with its fiscal year", () => {
     const text = formatGroundingForPrompt(buildContext());
     expect(text).toContain("EV/EBITDA (n=10)");
@@ -356,7 +366,7 @@ describe("formatLensGatesForPrompt", () => {
     const text = formatLensGatesForPrompt([{ code: "fixed_inputs", status: "fail", detail: "beta 1.20 vs 0.90" }]);
     expect(text).toContain("FAIL fixed_inputs — beta 1.20 vs 0.90\nA repair redoes the sum: ");
     expect(text).not.toContain("horizon_consistent:");
-    expect(text).toContain("comes back.\nfixed_inputs: a beta between 0.3 and 2.5 that your Phase-1 rationale argued for may stay as it is; repair it if you gave no reason or it is outside that range, and never by moving the difference into extraPremium. The premium, and a risk-free rate FIXED INPUTS gives, are never yours to choose.");
+    expect(text).toContain("comes back.\nfixed_inputs: a beta between 0.3 and 2.5 that your Phase-1 rationale argued for may stay as it is; repair it if you gave no reason or it is outside that range, and never by moving the difference into extraPremium. The premium, a risk-free rate FIXED INPUTS gives and the shares (today's count, as the check prints it) are never yours to choose.");
     expect(formatLensGatesForPrompt([{ code: "kill_price", status: "fail", detail: "x" }])).not.toContain("fixed_inputs:");
   });
 

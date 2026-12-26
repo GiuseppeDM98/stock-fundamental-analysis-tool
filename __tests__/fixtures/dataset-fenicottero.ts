@@ -28,13 +28,21 @@ const WEB_MULTIPLES: DataSource = {
   verified: false,
 };
 
+// The rows only a bank, an insurer or a network has, and the period-end shares: this company has
+// none, and the prompts do not name them.
+const NO_PROFILE_ROWS = {
+  sharesOutstanding: null, tangibleBookValue: null, rote: null, cet1Ratio: null, costIncome: null,
+  costOfRisk: null, netInterestIncome: null, combinedRatio: null, solvencyRatio: null, regulatedAssetBase: null,
+} as const;
+
 function year(
   fiscalYear: number,
-  f: Omit<FiscalYearFinancials, "fiscalYear" | "sources" | "depreciationAmortization">
+  f: Omit<FiscalYearFinancials, "fiscalYear" | "sources" | "depreciationAmortization" | keyof typeof NO_PROFILE_ROWS>
 ): FiscalYearFinancials {
   return {
     fiscalYear,
     ...f,
+    ...NO_PROFILE_ROWS,
     depreciationAmortization: null,
     sources: { income: PASTE_INCOME, balance: WEB_REPORT, cashFlow: WEB_REPORT, mixed: { income: false, balance: false, cashFlow: false } },
   };

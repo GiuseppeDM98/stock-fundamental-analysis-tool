@@ -58,6 +58,16 @@ const financialsRowSchema = z.object({
   capex: nullableNumber,
   depreciationAmortization: nullableNumber,
   freeCashFlow: nullableNumber,
+  sharesOutstanding: nullableNumber,
+  tangibleBookValue: nullableNumber,
+  rote: nullableNumber,
+  cet1Ratio: nullableNumber,
+  costIncome: nullableNumber,
+  costOfRisk: nullableNumber,
+  netInterestIncome: nullableNumber,
+  combinedRatio: nullableNumber,
+  solvencyRatio: nullableNumber,
+  regulatedAssetBase: nullableNumber,
   sourceIds: z.object({ income: nullableId, balance: nullableId, cashFlow: nullableId }),
 });
 

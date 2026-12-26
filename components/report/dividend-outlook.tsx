@@ -19,6 +19,7 @@ import { DividendPathTable } from "@/components/report/dividend-path-table";
 import { priceDigits } from "@/lib/format";
 import { buildDividendProjection, type DividendProjection } from "@/lib/dividends/projection";
 import { sameCurrency } from "@/lib/grounding/currency";
+import { GATES_BY_PROFILE } from "@/lib/grounding/gates-by-profile";
 import { impliedReturn, isHighPayout, type RequiredMethods } from "@/lib/grounding/method-rule";
 import type { DeepValueResult } from "@/components/report/types";
 import type { GroundedFinancials } from "@/types/grounding";
@@ -104,7 +105,9 @@ export function DividendOutlook({ result, extract, price, position, required }: 
     ...(required?.payout
       ? [{ label: t("dividendPayoutCumulative").replace("{years}", String(required.payout.years)), value: percent(isHighPayout(required.payout) ? required.payout.ratio : Math.min(required.payout.ratio, 0.499)) }]
       : []),
-    { label: t("dividendCoverage"), value: coverageText, tone: coverageTone },
+    // Not where its gate is left out: a bank's dividend is not paid out of a free cash flow. What
+    // each scenario earns to pay it is in the table under the chart.
+    ...(required && GATES_BY_PROFILE[required.profile].includes("dividend_coverage") ? [] : [{ label: t("dividendCoverage"), value: coverageText, tone: coverageTone }]),
     { label: t("dividendStreak"), value: stats ? String(stats.streakYears) : "—" },
     { label: t("dividendCuts"), value: stats && stats.cutYears.length > 0 ? stats.cutYears.join(", ") : "—" },
   ];

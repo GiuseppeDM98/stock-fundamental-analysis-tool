@@ -54,7 +54,7 @@ describe("parseStoredDataset", () => {
 });
 
 describe("parseStoredDataset — a web dataset", () => {
-  const RESEARCH = { model: "claude-sonnet-5-5", servedBy: "claude-sonnet-5", effort: "high", searches: 7, fetches: 3, durationMs: 95000, unverifiedSources: ["https://data.example/m"], notes: null };
+  const RESEARCH = { model: "claude-sonnet-5-5", servedBy: "claude-sonnet-5", profile: "financial", effort: "high", searches: 7, fetches: 3, durationMs: 95000, unverifiedSources: ["https://data.example/m"], notes: null };
   const webRow = (researchJson: string | null) =>
     row({
       dataJson: JSON.stringify({ ...DATASET, datasetMeta: { ...META, origin: "web" } }),
@@ -84,12 +84,12 @@ describe("parseStoredDataset — a web dataset", () => {
     expect(parseStoredDataset(webRow(JSON.stringify(RESEARCH)))?.research).not.toHaveProperty("parts");
   });
 
-  it("reads a skipped research part as a valid stored warning", () => {
-    const parsed = parseStoredDataset({
-      ...webRow(JSON.stringify(RESEARCH)),
-      warningsJson: JSON.stringify([{ code: "research_part_skipped", severity: "info", fiscalYear: null, detail: "estimates" }]),
-    });
-    expect(parsed?.warnings).toEqual([{ code: "research_part_skipped", severity: "info", fiscalYear: null, detail: "estimates" }]);
+  it("reads a skipped research part, and a count of shares from the quote, as valid stored warnings", () => {
+    const warnings = [
+      { code: "research_part_skipped", severity: "info", fiscalYear: null, detail: "estimates" },
+      { code: "shares_from_quote", severity: "info", fiscalYear: 2025, detail: "Yahoo Finance, 2026-12-26" },
+    ];
+    expect(parseStoredDataset({ ...webRow(JSON.stringify(RESEARCH)), warningsJson: JSON.stringify(warnings) })?.warnings).toEqual(warnings);
   });
 
   it("keeps the row with research null when researchJson is missing or malformed", () => {

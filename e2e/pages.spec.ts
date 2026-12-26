@@ -156,7 +156,7 @@ test("grounded analysis detail renders the report from its stored result and the
   // Twenty-three gates: the sixteen that read the bridges and the report, the four on the
   // declared levers and the three on the profile's methods and the dividends, judged here
   // because the stored result carries the server's contract.
-  expect(JSON.parse(row!.resultJson!).contract).toBe(3);
+  expect(JSON.parse(row!.resultJson!).contract).toBe(4);
   const checks = page.getByRole("heading", { name: "Deterministic checks", exact: true }).locator("xpath=../..");
   // The five valuations the run weighed: (13.7 − 12.1) / 12.9 = 12.4%.
   const margin = page.getByTestId("margin-reliability");
@@ -171,7 +171,7 @@ test("grounded analysis detail renders the report from its stored result and the
   const gates = checks.getByText("Gates", { exact: true }).locator("xpath=following-sibling::div[1]/p");
   await expect(gates).toHaveCount(23);
   await expect(gates.filter({ hasText: "✓ Cost of capital adds up" })).toContainText("WACC 9.00 × 80% + 5.00 × (1 − 20%) × 20% = 8.00 (declared 8.00, used 8.00)");
-  await expect(gates.filter({ hasText: "✓ Inputs match the web update" })).toContainText("not judged, distance from the latest published: net debt 0.0%, shares 0.0%");
+  await expect(gates.filter({ hasText: "✓ Inputs match the web update and today's share count" })).toContainText("0.00% apart (threshold 2%) · not judged, distance from the latest published: net debt 0.0%");
   await expect(gates.filter({ hasText: "✓ Multiple traced to its origin" })).toContainText("anchor 7.8x");
   await expect(gates.filter({ hasText: "— DCF redone from its flows" })).toContainText("not a DCF");
   // 0.40 paid out of 0.80, 0.85 and 0.90 is 47%: the regulated company's own cross-check holds.
@@ -180,10 +180,12 @@ test("grounded analysis detail renders the report from its stored result and the
   );
   await expect(gates.filter({ hasText: "— Implied return agrees with the valuation" })).toContainText("payout 47% over the last 3 years, under the 50% threshold");
   await expect(gates.filter({ hasText: "✓ Each scenario can pay its dividend" })).toContainText("within its EPS");
-  // A lens declares its cost of capital and no other lever: the first two names are on the
+  // A regulated company valued on its EBITDA has no check left out.
+  await expect(checks.getByText(/not relevant to this profile/)).toHaveCount(0);
+  // A lens of this company declares its cost of capital and no other lever: the first two names are on the
   // Skeptic's card too (saved before the check, so not computed), the other two are not.
   await expect(page.getByText(/^— Cost of capital adds up — saved before this check$/)).toHaveCount(1);
-  await expect(page.getByText(/^— Inputs match the web update — saved before this check$/)).toHaveCount(1);
+  await expect(page.getByText(/^— Inputs match the web update and today's share count — saved before this check$/)).toHaveCount(1);
   await expect(page.getByText("Multiple traced to its origin")).toHaveCount(1);
   await expect(page.getByText("DCF redone from its flows")).toHaveCount(1);
   await expect(page.getByText("Methods set by the company's profile")).toHaveCount(1);
@@ -215,6 +217,39 @@ test("grounded analysis detail renders the report from its stored result and the
   await expect(income.getByRole("row").nth(2)).toContainText("1,000");
   await expect(income.getByRole("row").nth(1).getByText("📋 paste")).toHaveCount(5);
   await expect(page.getByTestId("dataset-table-balance").getByRole("row").nth(1).getByText("—")).toHaveCount(5);
+});
+
+test("a bank's analysis shows the checks and the rows of a bank, and what its excess capital weighs", async ({ page }) => {
+  const row = await queryOne<{ datasetId: string; resultJson: string; mosPercent: number }>("SELECT datasetId, resultJson, mosPercent FROM Analysis WHERE id = ?", [IDS.analysisBank]);
+  const result = JSON.parse(row!.resultJson);
+  expect(row).toMatchObject({ datasetId: IDS.datasetBank, mosPercent: 15 });
+  expect(result).toMatchObject({ contract: 4, run: { profile: "financial" } });
+  // (1.5 × 1000 + 60) / 100, and 15% under it.
+  expect(result.base).toMatchObject({ intrinsic: 15.6, fairValue: 13.26, bridge: { excessCapital: 60 } });
+
+  await page.goto(`/analyses/${IDS.analysisBank}`);
+  await expect(page.getByText(DECOY.bankReport)).toBeVisible();
+  const checks = page.getByRole("heading", { name: "Deterministic checks", exact: true }).locator("xpath=../..");
+  const gates = checks.getByText("Gates", { exact: true }).locator("xpath=following-sibling::div[1]/p");
+  await expect(gates).toHaveCount(17);
+  const hidden = checks.getByText("7 checks not relevant to this profile (Bank or insurer)", { exact: true });
+  await expect(hidden).toHaveAttribute("title", /Same EBITDA basis.*Dividend covered by FCF.*DCF redone from its flows/);
+  await expect(gates.filter({ hasText: "✓ Justified multiple against the reported RoTE and tangible book" })).toContainText(
+    "RoTE assumed 12.0% (11.79% on the basis of the reported ones) · reported 9.0–13.0% over 3y · 12.0% × 1000 = 120 vs normalized net income 120 · the P/E cross-check's 125 · driver 1000 + excess 60.00 vs tangible book 1060 (2025)"
+  );
+  await expect(gates.filter({ hasText: "✓ Multiple traced to its origin" })).toContainText("(12.0 − 3.0) / (9.00 − 3.0) = 1.50x · applied 1.50x");
+  await expect(gates.filter({ hasText: "✓ Methods set by the company's profile" })).toContainText("primary P/B (rule: P/B) · cross-check P/E (rule: P/E)");
+  await expect(gates.filter({ hasText: "— Implied return agrees with the valuation" })).toContainText("payout 40% over the last 3 years, under the 50% threshold");
+  // 60 over the 1,560 the base is worth.
+  await expect(page.getByTestId("excess-capital")).toContainText("Base 60, 3.8% of the FV");
+
+  const balance = page.getByTestId("dataset-table-balance");
+  await expect(balance.getByRole("row", { name: /Tangible book value/ })).toContainText("1,060");
+  await expect(balance.getByRole("row", { name: /CET1 ratio/ })).toContainText("15.20");
+  await expect(balance.getByRole("row").nth(1).getByText("🌐 ir.bancaairone.example")).toHaveCount(3);
+  await expect(page.getByTestId("dataset-table-income").getByRole("row", { name: /Cost of risk/ })).toContainText("0.45");
+  await expect(page.getByText("EBITDA", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("dataset-table-cashFlow")).toHaveCount(0);
 });
 
 // The full page, and an analysis with no valuation block, whose report is the plain fallback.
@@ -491,6 +526,28 @@ test("/analyze opens on A's recent dataset for the ticker, and Use confirms it w
   expect(forbiddenCalls).toEqual([]);
 });
 
+test("/analyze says when the profile just chosen has no rows in the dataset, and offers a new research on a web one alone", async ({ page, forbiddenCalls }) => {
+  const metaOf = async (id: string) => JSON.parse((await queryOne<{ dataJson: string }>("SELECT dataJson FROM FinancialDataset WHERE id = ?", [id]))!.dataJson).meta;
+  for (const [ticker, id, hasButton] of [[TICKERS.panel, IDS.datasetOrnt, true], [TICKERS.grounded, IDS.datasetGrounded, false]] as const) {
+    const before = await metaOf(id);
+    await page.goto(`/analyze?ticker=${ticker}`);
+    const profile = page.getByTestId("dataset-section").getByTestId("dataset-profile");
+    const select = profile.getByRole("combobox", { name: "Profile" });
+    await expect(select).toBeVisible();
+    await expect(profile.getByText("This profile's rows are not in the dataset.")).toHaveCount(0);
+    await select.selectOption({ label: "Bank or insurer" });
+    await expect(profile.getByText("This profile's rows are not in the dataset.")).toBeVisible();
+    await expect(profile.getByRole("button", { name: "Run the research again" })).toHaveCount(hasButton ? 1 : 0);
+    await expect.poll(async () => (await metaOf(id)).profile).toBe("financial");
+    // Back to what the seed planted, for the tests after this one: only the one who chose changes.
+    await select.selectOption(before.profile ?? "operating");
+    await expect.poll(async () => (await metaOf(id)).profile).toBe(before.profile ?? "operating");
+    // The network's own rows were never asked for either, and now the user chose that profile.
+    await expect(profile.getByText("This profile's rows are not in the dataset.")).toHaveCount(before.profile === "regulated" ? 1 : 0);
+  }
+  expect(forbiddenCalls).toEqual([]);
+});
+
 test("/analyze reuses A's recent web dataset for the ticker, with each row's web source", async ({ page, forbiddenCalls }) => {
   const row = await queryOne<{ ticker: string; origin: string }>("SELECT ticker, origin FROM FinancialDataset WHERE id = ?", [IDS.datasetOrnt]);
   expect(row).toEqual({ ticker: TICKERS.panel, origin: "web" });
@@ -677,11 +734,12 @@ test("the grounded ticker shows one reliability on every surface, the ones saved
     await page.goto(`/analyses/${IDS.analysisGrounded}`);
     await expect(page.locator(".print-report").filter({ has: page.getByRole("heading", { name: DECOY.groundedCompany }) }).getByText(badge, { exact: true })).toBeVisible();
     await expect(page.getByTestId("margin-reliability").getByRole("heading", { name: `Reliability: ${level}` })).toBeVisible();
-    for (const url of ["/analyses", "/watchlist"]) {
+    // The bank carries a run too: a second badge, on the list alone.
+    for (const [url, count] of [["/analyses", 2], ["/watchlist", 1]] as const) {
       await page.goto(url);
       await expect(page.locator(".card").filter({ hasText: DECOY.groundedCompany }).getByText(badge, { exact: true })).toBeVisible();
       await expect(page.locator(".card").filter({ hasText: DECOY.panelCompany }).getByText(/^WATCH/)).toBeVisible();
-      await expect(page.getByText(/reliability$/)).toHaveCount(1);
+      await expect(page.getByText(/reliability$/)).toHaveCount(count);
     }
     await page.goto("/");
     const strip = page.locator(".card").filter({ hasText: "Recent analyses" });

@@ -48,7 +48,7 @@ describe("computeReliability", () => {
     for (const code of ARITHMETIC_GATES) expect(failing(code)).toEqual(["gate_failed"]);
     for (const code of ["cross_check", "fixed_inputs", "multiple_vs_market", "sections_present", "method_by_profile", "implied_return"] as GateCode[]) expect(failing(code)).toEqual([]);
     expect([...ARITHMETIC_GATES].sort()).toEqual(
-      ["basis_same", "cost_of_capital", "cross_check_basis", "dcf_recompute", "dividend_payable", "lever_basis", "probabilities", "scenario_order", "sensitivity_center", "units_match"]
+      ["basis_same", "cost_of_capital", "cross_check_basis", "dcf_recompute", "dividend_payable", "justified_ptbv", "lever_basis", "probabilities", "scenario_order", "sensitivity_center", "units_match"]
     );
   });
 

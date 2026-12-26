@@ -7,11 +7,14 @@
 // sends an extract it assembled.
 //
 // The rule is per STATEMENT × fiscal year, never per field: when the paste has any figure of
-// a statement in a year, that whole statement comes from the paste, with the paste's source,
+// a statement in a year (the rows of PROFILE_FIELDS apart), that whole statement comes from the paste, with the paste's source,
 // and the web's figures for it are dropped (each named in a `value_ignored_secondary` info
 // warning, a divergence above 1% in a `value_conflict`). A statement the paste lacks comes
 // whole from the web, with the web's source. One statement therefore never mixes the two
-// origins, and its chip names one source.
+// origins, but for the rows of PROFILE_FIELDS (2026-12-25): a pasted balance sheet of a bank has
+// no CET1, and dropping the web's would take away what the bank is valued on. Each of
+// those comes from the paste when it has it, else from the web, whoever the statement belongs to
+// (a pasted table of a bank's ratios keeps the web's income statement), and the chip then says "+1".
 //
 // Units and currency: different known units are rescaled to the primary's (monetary values
 // and shares; per-share values, ratios and percentages do not scale); a different currency,
@@ -28,7 +31,7 @@ import type {
   PeerMultiples,
   ProfileSource,
 } from "@/types/grounding";
-import { STATEMENT_FIELD_KIND, type DataSource, type DatasetMeta, type FinancialDataset, type FinancialField, type StatementKind } from "@/types/dataset";
+import { PROFILE_FIELDS, STATEMENT_FIELD_KIND, type DataSource, type DatasetMeta, type FinancialDataset, type FinancialField, type StatementKind } from "@/types/dataset";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
 import { DATASET_WARNING_DETAIL_MAX } from "@/lib/datasets/parse";
 import { sameCurrency } from "@/lib/grounding/currency";
@@ -57,12 +60,22 @@ const MONETARY_FINANCIAL_FIELDS: readonly FinancialField[] = [
   "capex",
   "depreciationAmortization",
   "freeCashFlow",
+  "sharesOutstanding",
+  "tangibleBookValue",
+  "netInterestIncome",
+  "regulatedAssetBase",
 ];
+const FILLED_FIELDS: readonly FinancialField[] = PROFILE_FIELDS;
 const MONETARY_MULTIPLE_FIELDS = ["marketCap", "enterpriseValue"] as const;
 const MONETARY_ESTIMATE_FIELDS = ["revenue", "ebitda", "ebit", "netIncome"] as const;
 
 const FINANCIAL_FIELDS = Object.keys(STATEMENT_FIELD_KIND) as FinancialField[];
 const STATEMENTS: StatementKind[] = ["income", "balance", "cashFlow"];
+
+/** Whether the row has any figure of that statement but the profile's own rows. */
+function hasStatement(row: FiscalYearFinancials, statement: StatementKind): boolean {
+  return FINANCIAL_FIELDS.some((field) => STATEMENT_FIELD_KIND[field] === statement && !FILLED_FIELDS.includes(field) && row[field] != null);
+}
 
 export type MergeDatasetIds = { pasteDatasetId: string | null; webDatasetId: string | null };
 
@@ -114,8 +127,10 @@ function rescale(dataset: FinancialDataset, factor: number): FinancialDataset {
   };
 }
 
-/** One fiscal year's financials: per statement, from the primary when it has any figure of
- *  it, else from the secondary. */
+/** One fiscal year's financials: per statement, from the primary when it has any figure every
+ *  company reports, else from the secondary. The profile's rows never decide whose statement it
+ *  is (a pasted table of a bank's ratios would throw away the whole income statement of the
+ *  web): each comes from the primary when it has it, else from the secondary. */
 function mergeFinancialsYear(
   primary: FiscalYearFinancials,
   secondary: FiscalYearFinancials,
@@ -126,18 +141,20 @@ function mergeFinancialsYear(
   const year = primary.fiscalYear;
   for (const statement of STATEMENTS) {
     const fields = FINANCIAL_FIELDS.filter((field) => STATEMENT_FIELD_KIND[field] === statement);
-    const primaryHasStatement = fields.some((field) => primary[field] != null);
-    if (!primaryHasStatement) {
-      for (const field of fields) out[field] = secondary[field];
+    const isFromSecondary = !hasStatement(primary, statement) && (hasStatement(secondary, statement) || fields.every((field) => primary[field] == null));
+    if (isFromSecondary) {
       out.sources[statement] = secondary.sources[statement] && { ...secondary.sources[statement]! };
-      out.sources.mixed[statement] = secondary.sources.mixed[statement];
-      continue;
+      out.sources.mixed[statement] = secondary.sources.mixed[statement] || fields.some((field) => primary[field] != null);
+      for (const field of fields) out[field] = primary[field] ?? secondary[field];
     }
     for (const field of fields) {
       const kept = primary[field];
       const other = secondary[field];
-      if (other == null) continue;
-      if (kept == null) {
+      if (other == null || (kept == null && isFromSecondary)) continue;
+      if (kept == null && FILLED_FIELDS.includes(field)) {
+        out[field] = other;
+        out.sources.mixed[statement] = true;
+      } else if (kept == null) {
         warnings.push({ code: "value_ignored_secondary", severity: "info", fiscalYear: year, detail: `${field} FY${year}` });
       } else if (Math.abs(kept - other) / (Math.abs(kept) || 1) > VALUE_CONFLICT_TOLERANCE) {
         warnings.push({ code: "value_conflict", severity: "warn", fiscalYear: year, detail: `${field}: ${kept} (${labels.primary}) vs ${other} (${labels.secondary})` });
@@ -188,20 +205,34 @@ function citedSources(dataset: FinancialDataset): DataSource[] {
   ].filter((source): source is DataSource => source != null);
 }
 
-const INCOME_FIELDS = FINANCIAL_FIELDS.filter((field) => STATEMENT_FIELD_KIND[field] === "income");
-const CASH_FLOW_FIELDS = FINANCIAL_FIELDS.filter((field) => STATEMENT_FIELD_KIND[field] === "cashFlow");
+/** The unverified web URLs behind a profile's row the merge took from the secondary into a
+ *  statement of the primary: the merged row cites the primary's source alone. */
+function filledFromUnverified(primary: FinancialDataset, merged: FinancialDataset, secondary: FinancialDataset, quoteYears: ReadonlySet<number | null>): string[] {
+  const rowOf = (dataset: FinancialDataset, year: number) => dataset.financials.find((row) => row.fiscalYear === year);
+  return merged.financials.flatMap((row) => {
+    const own = rowOf(primary, row.fiscalYear);
+    const other = rowOf(secondary, row.fiscalYear);
+    if (!own || !other) return [];
+    return FILLED_FIELDS.flatMap((field) => {
+      // That count is the quote's, not the page's the statement cites.
+      if (field === "sharesOutstanding" && quoteYears.has(row.fiscalYear)) return [];
+      const source = other.sources[STATEMENT_FIELD_KIND[field]];
+      return own[field] == null && row[field] != null && source?.kind === "web" && !source.verified && source.url ? [source.url] : [];
+    });
+  });
+}
 
 /** The years a derived-figure warning names (researchToDataset writes a comma-separated list)
- *  that the merged row still owes to the secondary: the primary has no figure of that
- *  statement that year, and the merged row still carries the figure. */
+ *  that the merged row still owes to the secondary: the primary does not have that
+ *  statement that year (hasStatement), and the merged row still carries the figure. */
 function derivedYearsKept(
   code: "ebitda_derived" | "fcf_derived",
   primary: FinancialDataset,
   merged: FinancialDataset,
   secondaryWarnings: readonly ReconciliationWarning[]
 ): number[] {
-  const fields = code === "ebitda_derived" ? INCOME_FIELDS : CASH_FLOW_FIELDS;
-  const primaryYears = new Set(primary.financials.filter((row) => fields.some((field) => row[field] != null)).map((row) => row.fiscalYear));
+  const statement = code === "ebitda_derived" ? "income" : "cashFlow";
+  const primaryYears = new Set(primary.financials.filter((row) => hasStatement(row, statement)).map((row) => row.fiscalYear));
   const derivedYears = new Set(secondaryWarnings.filter((w) => w.code === code).flatMap((w) => w.detail.split(",").map((year) => Number(year.trim()))));
   return merged.financials
     .filter((row) => derivedYears.has(row.fiscalYear) && !primaryYears.has(row.fiscalYear) && (code === "ebitda_derived" ? row.ebitda : row.freeCashFlow) != null)
@@ -213,11 +244,12 @@ function derivedYearsKept(
  * dataset without them handed stage 2 an EBITDA computed in code, or a figure from a page the
  * research never opened, with nothing saying so):
  * - `ebitda_derived`, for the years it names whose income statement came from the secondary
- *   (the primary has no income figure that year) and still carries an EBITDA;
+ *   (the primary has none that year, hasStatement) and still carries an EBITDA;
  * - `fcf_derived`, the same for the years whose cash-flow statement came from the secondary
  *   and still carries a free cash flow;
- * - `source_unverified`, one per unverified web URL a merged row still cites, recomputed from
- *   the merged rows: a URL whose rows the primary replaced is gone.
+ * - `shares_from_quote`, when the year it names still has the secondary's count;
+ * - `source_unverified`, one per unverified web URL a merged row still cites or was filled
+ *   from, recomputed from the merged rows: a URL whose rows the primary replaced is gone.
  * The secondary's `source_unknown_id` and `value_conflict` are not carried: neither says
  * which statement it belongs to, so neither can be matched to what the merge kept. Also
  * returns the unverified URLs, the merged row's ResearchMeta.unverifiedSources.
@@ -225,9 +257,12 @@ function derivedYearsKept(
 export function secondaryWarningsKept(
   primary: FinancialDataset,
   merged: FinancialDataset,
+  secondary: FinancialDataset,
   secondaryWarnings: readonly ReconciliationWarning[]
 ): { warnings: ReconciliationWarning[]; unverifiedUrls: string[] } {
-  const unverifiedUrls = [...new Set(citedSources(merged).flatMap((source) => (source.kind === "web" && !source.verified && source.url ? [source.url] : [])))];
+  const quoteYears = new Set(secondaryWarnings.filter((w) => w.code === "shares_from_quote").map((w) => w.fiscalYear));
+  const cited = citedSources(merged).flatMap((source) => (source.kind === "web" && !source.verified && source.url ? [source.url] : []));
+  const unverifiedUrls = [...new Set([...cited, ...filledFromUnverified(primary, merged, secondary, quoteYears)])];
   const warnings: ReconciliationWarning[] = unverifiedUrls.map((url) => ({
     code: "source_unverified",
     severity: "warn",
@@ -238,6 +273,9 @@ export function secondaryWarningsKept(
     const keptYears = derivedYearsKept(code, primary, merged, secondaryWarnings);
     if (keptYears.length > 0) warnings.push({ code, severity: "info", fiscalYear: null, detail: keptYears.join(", ") });
   }
+  const countOf = (dataset: FinancialDataset, year: number | null) => dataset.financials.find((row) => row.fiscalYear === year)?.sharesOutstanding ?? null;
+  const isCountKept = (w: ReconciliationWarning) => countOf(primary, w.fiscalYear) == null && countOf(merged, w.fiscalYear) != null;
+  warnings.push(...secondaryWarnings.filter((w) => w.code === "shares_from_quote" && isCountKept(w)));
   return { warnings, unverifiedUrls };
 }
 

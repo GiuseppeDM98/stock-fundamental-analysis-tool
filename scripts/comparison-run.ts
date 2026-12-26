@@ -4,6 +4,8 @@
  *
  *   npx tsx scripts/comparison-run.ts import <export.json> [--profile <p>]    → the dataset's id
  *   npx tsx --tsconfig <file> scripts/comparison-run.ts profile <ticker> <company name> → JSON on stdout
+ *   npx tsx scripts/comparison-run.ts research <ticker>                       → the dataset's id
+ *   npx tsx scripts/comparison-run.ts export-dataset <datasetId> <out.json>
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> [--lenses]     → the analysis's id
  *   npx tsx scripts/comparison-run.ts run <ticker> <datasetId> --resume <analysisId> [--lenses]
  *   npx tsx scripts/comparison-run.ts lenses <analysisId>                     → the analysis's id
@@ -18,13 +20,15 @@
  * database; it loads a server-only module, so it needs the tsconfig of doc/guide/collaudo.md
  * § 6), and `import --profile` writes that answer on the dataset. The rest
  * only ever touches the isolated `file:` database (e2e/support/env.ts) and the server started
- * by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `run` and `lenses`
- * call PAID models: they start only with the owner's yes. `lenses` runs the three lenses of a
+ * by hand on it (port 3200, WORKFLOW.md § 3), signed in as fixture user A. `research` runs the
+ * three parts of a web research as /analyze does (a profile the user chose on an earlier dataset
+ * of the ticker holds), and `export-dataset` writes a dataset alone, in the shape `import` reads.
+ * `research`, `run` and `lenses` call PAID models: they start only with the owner's yes. `lenses` runs the three lenses of a
  * finished analysis again from their first phase, over the ones it has: export it before. The export goes outside the repository;
  * this file holds no figure and no ticker.
  *
- * `run` and `lenses` leave the durations of their requests in `.e2e/comparison-<analysisId>.json`, which
- * `export` reads back. The tokens and searches of each request are in the server's log
+ * `research`, `run` and `lenses` leave the durations of their requests in `.e2e/comparison-<id>.json`,
+ * which the exports read back. The tokens and searches of each request are in the server's log
  * (`[tool-loop] round N usage`, `sample M round N` inside the valuation), one request at a time
  * because this driver never sends two.
  */
@@ -61,7 +65,8 @@ function openDatabase(url: string, where: string): PrismaClient {
   return new PrismaClient({ adapter: new PrismaLibSql({ url }) });
 }
 
-const telemetryPath = (analysisId: string) => path.join(E2E_DIR, `comparison-${analysisId}.json`);
+/** @param id of the analysis, or of the dataset a research saved. */
+const telemetryPath = (id: string) => path.join(E2E_DIR, `comparison-${id}.json`);
 
 /** Plants the `dataset` of an export as a row of fixture user A, dated now so that it is
  *  neither stale nor confused with the original.
@@ -258,10 +263,61 @@ export async function runComparison(ticker: string, datasetId: string, { lenses 
   return analysisId!;
 }
 
+type ResearchAnswer = { runId?: string; next?: string | null; error?: string; result?: { datasetId: string } };
+
+/** A web research, one part at a time, as /analyze asks for them. Stops at the first part that
+ *  fails, naming it: what the parts before it collected stays on the server for a day.
+ *  @returns the id of the dataset it saved. */
+export async function runResearch(ticker: string): Promise<string> {
+  assertIsolatedDatabaseUrl(E2E_DB_URL, "comparison-run research");
+  const cookie = await signIn();
+  const records: RequestRecord[] = [];
+  let part: string = "statements";
+  let body: Record<string, unknown> = { ticker };
+  for (;;) {
+    const startedAt = new Date();
+    const res = await request("POST", "/api/ai/research", { Cookie: cookie, "Content-Type": "application/json" }, JSON.stringify(body));
+    const answer = JSON.parse(res.body) as ResearchAnswer;
+    const isDone = res.status === 200;
+    const record: RequestRecord = {
+      what: `research ${part}`,
+      startedAt: startedAt.toISOString(),
+      wallMs: Date.now() - startedAt.getTime(),
+      httpStatus: res.status,
+      terminal: isDone ? "done" : "error",
+      ...(answer.error && { error: answer.error }),
+    };
+    records.push(record);
+    logRecord(record);
+    if (!isDone) throw new Error(`stopped at ${record.what} of run ${answer.runId ?? "?"}`);
+    if (answer.result) {
+      fs.writeFileSync(telemetryPath(answer.result.datasetId), JSON.stringify(records, null, 2));
+      return answer.result.datasetId;
+    }
+    if (!answer.next) throw new Error("the research answered neither a next part nor a dataset");
+    part = answer.next;
+    body = { runId: answer.runId, part };
+  }
+}
+
+/** Writes a dataset's row alone, under the key `import` and the earlier exports use, with the
+ *  durations of the research that made it. */
+export async function exportDataset(datasetId: string, outFile: string, url: string = E2E_DB_URL): Promise<void> {
+  const db = openDatabase(url, "comparison-run export-dataset");
+  try {
+    const dataset = await db.financialDataset.findUnique({ where: { id: datasetId } });
+    if (!dataset) throw new Error(`dataset ${datasetId} not found`);
+    fs.writeFileSync(outFile, JSON.stringify({ exportedAt: new Date().toISOString(), ticker: dataset.ticker, dataset, telemetry: { requests: readRecords(datasetId) } }, null, 2));
+  } finally {
+    await db.$disconnect();
+  }
+}
+
 /** What each lens said, blind and final, with the gates on its own numbers at the price of
  *  its first phase: a check that was red on the commitment is repaired when it is green on the
  *  final JSON, whatever the lens says. */
 function lensesOf(analysis: SavedAnalysis, extract: GroundedFinancials | null) {
+  const profile = readSavedResult(analysis.resultJson)?.run?.profile ?? null;
   const facts = parseUpdateFacts(analysis.updateNotesMd);
   return Object.fromEntries(
     ANALYST_ANGLES.map((angle) => {
@@ -271,7 +327,7 @@ function lensesOf(analysis: SavedAnalysis, extract: GroundedFinancials | null) {
       const final = readSavedResult(analysis[columns.result] as string | null | undefined);
       const quote = blind?.phase1Quote ?? (analysis.priceAtAnalysis != null ? { price: analysis.priceAtAnalysis, currency: analysis.priceCurrency ?? "" } : null);
       const gatesOf = (result: ParsedAnalystResult | null) =>
-        quote && hasFullTriple(result) ? checkValuationBridges(withDeclaredKillPrice(result, angle), analysis.mosPercent, quote.price, quote.currency, extract, facts, { isLens: true })?.gates ?? [] : [];
+        quote && hasFullTriple(result) ? checkValuationBridges(withDeclaredKillPrice(result, angle), analysis.mosPercent, quote.price, quote.currency, extract, facts, { isLens: true, profile })?.gates ?? [] : [];
       return [angle, { blind, final, blindGates: gatesOf(blind), finalGates: gatesOf(final) }];
     })
   );
@@ -309,6 +365,7 @@ export async function exportAnalysis(analysisId: string, outFile: string, url: s
       storedIntrinsic: read?.intrinsic ?? null,
       result,
       gates: postCheck ? [...postCheck.gates, checkReportStructure(stripJsonBlock(analysis.reportMd))] : [],
+      hiddenByProfile: postCheck?.hiddenByProfile ?? [],
       scenarios: postCheck?.scenarios ?? [],
       expectedValue: postCheck?.expectedValue ?? null,
       marketImplied: postCheck?.marketImplied ?? null,
@@ -398,7 +455,7 @@ export function reliabilityOfExports(files: string[]): ReliabilityOfRun[] {
   });
 }
 
-const USAGE = "usage: comparison-run.ts import <export.json> [--profile <p>] | profile <ticker> <company name> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | lenses <analysisId> | export <analysisId> <out.json> [--price <n>] | margin <folder> | reliability <export.json>...";
+const USAGE = "usage: comparison-run.ts import <export.json> [--profile <p>] | profile <ticker> <company name> | research <ticker> | export-dataset <datasetId> <out.json> | run <ticker> <datasetId> [--lenses] [--resume <analysisId>] | lenses <analysisId> | export <analysisId> <out.json> [--price <n>] | margin <folder> | reliability <export.json>...";
 
 async function main(argv: string[]): Promise<void> {
   const lenses = argv.includes("--lenses");
@@ -415,6 +472,8 @@ async function main(argv: string[]): Promise<void> {
   const [first, second] = operands;
   if (command === "margin" && first) return console.log(JSON.stringify(marginsOfFolder(first), null, 2));
   if (command === "reliability" && first) return console.log(JSON.stringify(reliabilityOfExports(operands), null, 2));
+  if (command === "research" && first) return console.log(await runResearch(first));
+  if (command === "export-dataset" && first && second) return exportDataset(first, second);
   if (command === "import" && first) return console.log(await importDataset(first, E2E_DB_URL, profile));
   if (command === "profile" && first && second) {
     // Loaded here: its server-only module would stop every other command under plain tsx.

@@ -31,6 +31,11 @@ const incomeStatementRowSchema = z.object({
   eps: nullableNumber,
   sharesDiluted: nullableNumber,
   dividendsPerShare: nullableNumber,
+  rote: nullableNumber,
+  costIncome: nullableNumber,
+  costOfRisk: nullableNumber,
+  netInterestIncome: nullableNumber,
+  combinedRatio: nullableNumber,
 });
 
 const balanceSheetRowSchema = z.object({
@@ -40,6 +45,11 @@ const balanceSheetRowSchema = z.object({
   totalDebt: nullableNumber,
   cashAndEquivalents: nullableNumber,
   netDebt: nullableNumber,
+  sharesOutstanding: nullableNumber,
+  tangibleBookValue: nullableNumber,
+  cet1Ratio: nullableNumber,
+  solvencyRatio: nullableNumber,
+  regulatedAssetBase: nullableNumber,
 });
 
 const cashFlowRowSchema = z.object({
@@ -93,6 +103,16 @@ const fullFinancialsRowSchema = z.object({
   capex: nullableNumber,
   freeCashFlow: nullableNumber,
   dividendsPerShare: nullableNumber,
+  rote: nullableNumber,
+  costIncome: nullableNumber,
+  costOfRisk: nullableNumber,
+  netInterestIncome: nullableNumber,
+  combinedRatio: nullableNumber,
+  sharesOutstanding: nullableNumber,
+  tangibleBookValue: nullableNumber,
+  cet1Ratio: nullableNumber,
+  solvencyRatio: nullableNumber,
+  regulatedAssetBase: nullableNumber,
 });
 
 export const EXTRACTION_SCHEMA_BY_KIND: Record<GroundingBlockKind, z.ZodTypeAny> = {

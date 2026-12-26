@@ -37,13 +37,14 @@ const KIND_CONFIG: Record<GroundingBlockKind, KindConfig> = {
 - eps (diluted, per share)
 - sharesDiluted — the weighted-average diluted share count, on the SAME scale as the monetary values (see UNIT NOTE)
 - dividendsPerShare
+- for a bank or an insurer, only when the table states them: rote (return on TANGIBLE equity, never ROE), costIncome, costOfRisk, combinedRatio — in PERCENTAGE POINTS (14.3 for 14.3%; 45 basis points is 0.45) — and netInterestIncome, a monetary value; null otherwise
 SAME-BASIS PAIRING (critical): some sources show MULTIPLE net income bases for the same year (e.g. "Net Income to Common Incl. Extra/Unusual Items" vs "...Excl. Extra/Unusual Items") but only ONE clearly-labeled "Diluted EPS" row. You MUST pick netIncome and eps from the SAME basis — never pair a net income figure computed on one basis with an EPS figure computed on a different one, even if that means using a less prominent row. When both bases are present, prefer the "Excl. Extra/Unusual/Non-recurring Items" (normalized) basis for BOTH netIncome and eps — it matches this app's other normalized-earnings conventions. If only one basis is shown, use it as given.
 EBITDA BASIS (same principle): if the source shows more than one EBITDA figure for the same year (e.g. an "as reported" line alongside a company-labeled "Adjusted EBITDA" or "Normalized EBITDA"), extract the ADJUSTED/NORMALIZED one, not the "as reported" one — write-offs and impairments baked into a raw "as reported" EBITDA make it a different, non-comparable basis from the figures this app's own downstream analysis uses elsewhere. If the source shows only a single, unlabeled EBITDA line, use it as given — do not invent an adjustment.
 Do NOT extract balance-sheet or cash-flow fields here (no totalEquity, netDebt, cfo, etc.) — those come from other blocks.`,
     example: `{
   "meta": { "reportingCurrency": "EUR", "units": "millions", "latestPeriodLabel": "FY2025", "fiscalYearEnd": "December" },
   "rows": [
-    { "fiscalYear": 2025, "revenue": 93727, "ebitda": 14700, "ebit": 6200, "netIncome": 4765, "eps": 1.51, "sharesDiluted": 3150, "dividendsPerShare": 0.94 }
+    { "fiscalYear": 2025, "revenue": 93727, "ebitda": 14700, "ebit": 6200, "netIncome": 4765, "eps": 1.51, "sharesDiluted": 3150, "dividendsPerShare": 0.94, "rote": null, "costIncome": null, "costOfRisk": null, "netInterestIncome": null, "combinedRatio": null }
   ]
 }`,
   },
@@ -53,11 +54,13 @@ Do NOT extract balance-sheet or cash-flow fields here (no totalEquity, netDebt, 
 - totalEquity (attributable to the parent company)
 - minorityInterest — non-controlling interests (NCI); this is the single most commonly missed field, look carefully
 - totalDebt, cashAndEquivalents, netDebt
+- sharesOutstanding — the shares outstanding at period end, net of treasury shares, on the SAME scale as the monetary values (see UNIT NOTE); never the weighted-average count
+- only when the table states them, null otherwise: tangibleBookValue (equity minus goodwill and intangibles) and regulatedAssetBase (RAB), monetary values; cet1Ratio and solvencyRatio, in PERCENTAGE POINTS (15.2 for 15.2%)
 Do NOT extract income-statement or cash-flow fields here.`,
     example: `{
   "meta": { "reportingCurrency": "EUR", "units": "millions", "latestPeriodLabel": "FY2025", "fiscalYearEnd": "December" },
   "rows": [
-    { "fiscalYear": 2025, "totalEquity": 45200, "minorityInterest": 3200, "totalDebt": 20100, "cashAndEquivalents": 8600, "netDebt": 11500 }
+    { "fiscalYear": 2025, "totalEquity": 45200, "minorityInterest": 3200, "totalDebt": 20100, "cashAndEquivalents": 8600, "netDebt": 11500, "sharesOutstanding": 3100, "tangibleBookValue": null, "cet1Ratio": null, "solvencyRatio": null, "regulatedAssetBase": null }
   ]
 }`,
   },
@@ -117,11 +120,11 @@ The peer's ticker is already known from context — do not try to extract it.`,
   other: {
     label: "financial data",
     hasDividends: true,
-    instructions: `This block didn't fit one of the specific categories. Extract whatever you can find into the appropriate array(s) — "financials" (income/balance/cash-flow fields, full shape below), "multiples" (valuation multiples), "estimates" (forward operating estimates). OMIT an entire array if the text has nothing for it (do not emit an empty array). Every row you DO include must state EVERY field of its shape — null for anything not present, never omit a key. In "multiples", fcfYield/dividendYield are PERCENTAGES (6.2 for 6.2%), and marketCap/enterpriseValue are transcribed only from an explicit Market Cap / Enterprise Value column (same unit as meta.units) — never computed from other columns; null otherwise.`,
+    instructions: `This block didn't fit one of the specific categories. Extract whatever you can find into the appropriate array(s) — "financials" (income/balance/cash-flow fields, full shape below), "multiples" (valuation multiples), "estimates" (forward operating estimates). OMIT an entire array if the text has nothing for it (do not emit an empty array). Every row you DO include must state EVERY field of its shape — null for anything not present, never omit a key. In "financials", rote, costIncome, costOfRisk, combinedRatio, cet1Ratio and solvencyRatio are in PERCENTAGE POINTS (15.2 for 15.2%; 45 basis points is 0.45), and sharesOutstanding is the period-end count net of treasury shares. In "multiples", fcfYield/dividendYield are PERCENTAGES (6.2 for 6.2%), and marketCap/enterpriseValue are transcribed only from an explicit Market Cap / Enterprise Value column (same unit as meta.units) — never computed from other columns; null otherwise.`,
     example: `{
   "meta": { "reportingCurrency": "EUR", "units": "millions", "latestPeriodLabel": "FY2025", "fiscalYearEnd": "December" },
   "financials": [
-    { "fiscalYear": 2025, "revenue": 93727, "ebitda": 14700, "ebit": 6200, "netIncome": 4765, "eps": 1.51, "totalEquity": 45200, "minorityInterest": 3200, "totalDebt": 20100, "cashAndEquivalents": 8600, "netDebt": 11500, "sharesDiluted": 3150, "cfo": 12800, "capex": -8200, "freeCashFlow": 4600, "dividendsPerShare": 0.94 }
+    { "fiscalYear": 2025, "revenue": 93727, "ebitda": 14700, "ebit": 6200, "netIncome": 4765, "eps": 1.51, "totalEquity": 45200, "minorityInterest": 3200, "totalDebt": 20100, "cashAndEquivalents": 8600, "netDebt": 11500, "sharesDiluted": 3150, "cfo": 12800, "capex": -8200, "freeCashFlow": 4600, "dividendsPerShare": 0.94, "rote": null, "costIncome": null, "costOfRisk": null, "netInterestIncome": null, "combinedRatio": null, "sharesOutstanding": 3100, "tangibleBookValue": null, "cet1Ratio": null, "solvencyRatio": null, "regulatedAssetBase": null }
   ],
   "multiples": [
     { "fiscalYear": 2025, "evEbitda": 3.8, "evSales": 0.6, "pe": 9.2, "pb": 0.9, "fcfYield": 8.1, "dividendYield": 6.2, "marketCap": null, "enterpriseValue": null }

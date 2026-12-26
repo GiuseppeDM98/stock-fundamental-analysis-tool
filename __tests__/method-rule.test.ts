@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { datasetProfile, formatMethodRuleForPrompt, formatPayout, impliedReturn, METHODS_BY_PROFILE, payoutRatio, recomputeDdm, requiredMethods, type RequiredMethods } from "@/lib/grounding/method-rule";
+import { datasetProfile, formatMethodRuleForPrompt, formatPayout, impliedReturn, METHODS_BY_PROFILE, payoutRatio, profileRowsMissing, recomputeDdm, requiredMethods, type RequiredMethods } from "@/lib/grounding/method-rule";
 import { methodFamily } from "@/lib/grounding/method-family";
 import { VALUATION_PROFILES, type FiscalYearFinancials } from "@/types/grounding";
 import { makeExtract, makeFinancialsRow, makeMeta } from "./grounding-test-helpers";
@@ -96,11 +96,20 @@ describe("requiredMethods", () => {
 
   it("reads a method spelled in full as the one it is, and a peer's as none", () => {
     expect(["Discounted Cash Flow", "Dividend Discount Model", "Sum-of-the-parts", "Net Asset Value", "Price/Earnings", "Price-to-Earnings", "Price-to-Book", "Justified P/B", "EV to EBITDA"].map(methodFamily)).toEqual(["dcf", "ddm", "sotp", "nav", "pe", "pe", "pb", "pb", "evebitda"]);
+    expect(["P/BV", "Justified P/BV", "P/TBV", "Justified P/TBV", "P/B on tangible book", "Price to tangible book", "P/tangible book value"].map(methodFamily)).toEqual(Array(7).fill("pb"));
     expect(["Peer P/E", "Price target", "EV/Sales", "Discount to NAV"].map(methodFamily)).toEqual([null, null, null, null]);
   });
 
   it("reads no return from a dividend that is suspended", () => {
     expect(impliedReturn(requiredMethods(paying(0.6), "regulated"), { path: [{ base: 0 }, { base: 0.5 }], longTermGrowth: 2 }, 8, 10)).toBeNull();
+  });
+
+  it("values a network on its asset base when one of the last three years has it", () => {
+    const rab = (...years: (number | null)[]) => requiredMethods(dataset(...years.map((regulatedAssetBase) => ({ regulatedAssetBase, dividendsPerShare: 0.3, eps: 1 }))), "regulated");
+    expect(rab(null, 2000, null)).toMatchObject({ primary: ["EV/RAB"], crossCheck: ["DCF"] });
+    expect(rab(2000, null, null, null).primary).toEqual(["EV/EBITDA"]);
+    expect(rab(null).primary).toEqual(["EV/EBITDA"]);
+    expect(requiredMethods(dataset({ regulatedAssetBase: 2000 }), "operating").primary).toEqual(["DCF"]);
   });
 
   it("lets a holding be valued by its assets or by the sum of its parts", () => {
@@ -155,6 +164,48 @@ describe("impliedReturn", () => {
   });
 });
 
+describe("a regulated company's primary method", () => {
+  it("is EV/RAB on an asset base, never on a zero", () => {
+    const primaryOn = (regulatedAssetBase: number) => requiredMethods(dataset({}, { regulatedAssetBase }), "regulated", null).primary[0];
+    expect(primaryOn(2000)).toBe("EV/RAB");
+    expect(primaryOn(0)).toBe("EV/EBITDA");
+  });
+});
+
+describe("profileRowsMissing", () => {
+  const of = (profile: "financial" | "regulated" | "operating" | "holding", row: Row = {}, profileSource: "user" | "decider" | "default" = "user", researchedFor?: "financial" | "regulated" | "operating" | "holding") => {
+    const extract = dataset({}, row);
+    return profileRowsMissing({ ...extract, meta: { ...extract.meta, profile, profileSource } }, researchedFor);
+  };
+  it("is true for a profile the user chose on a dataset without any of its rows", () => {
+    expect(of("financial")).toBe("unasked");
+    expect(of("regulated")).toBe("unasked");
+  });
+  it("is nothing once one is there, for a profile nobody chose, and for one with no rows of its own", () => {
+    expect(of("financial", { tangibleBookValue: 1000 })).toBeNull();
+    expect(of("financial", { rote: 12 })).toBeNull();
+    expect(of("regulated", { regulatedAssetBase: 2000 })).toBeNull();
+    expect(of("financial", {}, "decider")).toBeNull();
+    expect(of("operating")).toBeNull();
+    expect(of("holding")).toBeNull();
+    expect(of("financial", { combinedRatio: 94 })).toBeNull();
+  });
+  it("says not found once the research was run for that profile, whoever chose it", () => {
+    expect(of("regulated", {}, "user", "operating")).toBe("unasked");
+    expect(of("regulated", {}, "user", "regulated")).toBe("notFound");
+    expect(of("financial", {}, "decider", "financial")).toBe("notFound");
+    expect(of("financial", { rote: 12 }, "decider", "financial")).toBeNull();
+    expect(of("operating", {}, "decider", "operating")).toBeNull();
+  });
+  it("is true for a bank corrected to another profile: its research was told to leave EBITDA, debt and cash flow out", () => {
+    const none: Row = { ebitda: null, netDebt: null, freeCashFlow: null };
+    expect(of("operating", none, "user", "financial")).toBe("unasked");
+    expect(of("holding", none, "user", "financial")).toBe("unasked");
+    expect(of("operating", { ...none, ebitda: 300 }, "user", "financial")).toBeNull();
+    expect(of("operating", none, "user", "regulated")).toBeNull();
+  });
+});
+
 describe("formatMethodRuleForPrompt", () => {
   const rule = (overrides: Partial<RequiredMethods>) =>
     formatMethodRuleForPrompt({ profile: "regulated", primary: ["EV/EBITDA"], crossCheck: ["DCF"], payout: null, ...overrides }).split("\n");
@@ -163,11 +214,12 @@ describe("formatMethodRuleForPrompt", () => {
     expect(rule({ crossCheck: ["DDM"], payout: { ratio: 1.314, years: 3 } })).toEqual([
       "METHOD RULE (computed by the tool from the dataset)",
       "- Profile: regulated",
-      "- Primary method: EV/EBITDA",
+      "- Primary method: EV/EBITDA — the dataset has no regulated asset base",
       "- Cross-check: DDM — the company paid out 131% of its earnings over 3 of the last 3 fiscal years (the threshold is 50%)",
     ]);
     expect(rule({ payout: { ratio: 0.37, years: 2 } })[3]).toBe("- Cross-check: DCF — payout 37% on 2 of the last 3 fiscal years, under the 50% threshold");
     expect(rule({})[3]).toBe("- Cross-check: DCF — payout not computable from the dataset");
+    expect(rule({ primary: ["EV/RAB"] })[2]).toBe("- Primary method: EV/RAB — the dataset has the regulated asset base");
     expect(rule({ profile: "holding", primary: ["NAV", "SOTP"] })[2]).toBe("- Primary method: NAV or SOTP");
   });
 

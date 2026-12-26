@@ -565,6 +565,45 @@ describe("DatasetSection — the company's valuation profile", () => {
     expect(onChange.mock.lastCall![0].extract.meta).toMatchObject(META_CHOSEN);
   });
 
+  it("offers to run the research again when the chosen profile's rows are missing, on a web dataset alone", async () => {
+    for (const [origin, hasButton] of [["web", true], ["paste", false], ["merged", false]] as const) {
+      fetchLatestMock.mockResolvedValue(stored("FNCT.MI", origin));
+      setProfileMock.mockResolvedValue(undefined);
+      const { unmount } = render(createElement(DatasetSection, { ticker: "FNCT.MI", quote: null, value: null, onChange: vi.fn() }));
+      await screen.findByRole("combobox", { name: "Profile" });
+      expect(screen.queryByText("This profile's rows are not in the dataset.")).not.toBeInTheDocument();
+      choose("financial");
+      expect(await screen.findByText("This profile's rows are not in the dataset.")).toBeInTheDocument();
+      expect(screen.queryAllByRole("button", { name: "Run the research again" })).toHaveLength(hasButton ? 1 : 0);
+      if (hasButton) {
+        researchMock.mockReset().mockReturnValue(new Promise(() => {}));
+        fireEvent.click(screen.getByRole("button", { name: "Run the research again" }));
+        await waitFor(() => expect(researchMock).toHaveBeenCalledTimes(1));
+        // The profile is already on the dataset: nothing travels with the request.
+        expect(researchMock.mock.calls[0][0]).toBe("FNCT.MI");
+      }
+      unmount();
+    }
+  });
+
+  it("does not offer it again once the research was run for that profile", async () => {
+    const found = stored("FNCT.MI", "web");
+    fetchLatestMock.mockResolvedValue({ ...found, dataset: { ...found.dataset, meta: { ...found.dataset.meta, ...META_CHOSEN } }, research: { ...RESEARCH_META, profile: "financial" } });
+    const note = "This profile's rows are not in the dataset.";
+    const { unmount } = renderSection("FNCT.MI");
+    await screen.findByRole("combobox", { name: "Profile" });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    unmount();
+    // On the preview of a research just run, too.
+    const bundle = webBundle("AAA.MI");
+    fetchLatestMock.mockResolvedValue(null);
+    researchMock.mockResolvedValue({ ...bundle, dataset: { ...bundle.dataset, meta: { ...bundle.dataset.meta, ...META_CHOSEN } }, research: { ...bundle.research, profile: "financial" } });
+    renderSection("AAA.MI");
+    fireEvent.click(await screen.findByRole("button", { name: "Search the web for the data" }));
+    await screen.findByRole("combobox", { name: "Profile" });
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+  });
+
   it("confirms the profile already shown, which a select cannot pick again, and gives the focus back to it", async () => {
     fetchLatestMock.mockResolvedValue(stored("AAA.MI"));
     setProfileMock.mockResolvedValue(undefined);

@@ -170,7 +170,9 @@ describe("checkFixedInputs", () => {
     expect(equity).not.toContain("net debt");
     expect(equity).toContain("shares 0.0%");
     const zero = { ...FACTS, netDebt: { ...FACTS.netDebt!, value: 0 }, sharesOutstanding: { ...FACTS.sharesOutstanding!, value: 0 } };
-    expect(checkFixedInputs(EQUITY, zero, bridge, NEW).detail).not.toMatch(/net debt|shares/);
+    expect(checkFixedInputs(EQUITY, zero, bridge, NEW).detail).not.toContain("net debt");
+    // A published count of zero is one nobody found.
+    expect(checkFixedInputs(EQUITY, zero, bridge, NEW).detail).toContain("shares not found by the web update");
   });
 });
 

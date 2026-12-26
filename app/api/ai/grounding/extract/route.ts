@@ -125,6 +125,16 @@ function toFullFinancialsRow(row: Record<string, unknown> & { fiscalYear: number
     depreciationAmortization: (row.depreciationAmortization as number | null) ?? null,
     freeCashFlow: (row.freeCashFlow as number | null) ?? null,
     dividendsPerShare: (row.dividendsPerShare as number | null) ?? null,
+    sharesOutstanding: (row.sharesOutstanding as number | null) ?? null,
+    tangibleBookValue: (row.tangibleBookValue as number | null) ?? null,
+    rote: (row.rote as number | null) ?? null,
+    cet1Ratio: (row.cet1Ratio as number | null) ?? null,
+    costIncome: (row.costIncome as number | null) ?? null,
+    costOfRisk: (row.costOfRisk as number | null) ?? null,
+    netInterestIncome: (row.netInterestIncome as number | null) ?? null,
+    combinedRatio: (row.combinedRatio as number | null) ?? null,
+    solvencyRatio: (row.solvencyRatio as number | null) ?? null,
+    regulatedAssetBase: (row.regulatedAssetBase as number | null) ?? null,
   };
 }
 

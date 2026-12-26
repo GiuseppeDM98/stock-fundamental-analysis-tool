@@ -64,6 +64,63 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("mergeDatasets — the rows by profile", () => {
+  const row = (overrides: object, source: DataSource) => makeFinancialsRow({ fiscalYear: 2025, sources: { ...emptyRowSources(), balance: { ...source }, income: { ...source } }, ...overrides });
+  const bankPaste = (overrides: object) => paste({ ...makeExtract({ meta: makeMeta({ reportingCurrency: "USD", units: "thousands" }), financials: [row(overrides, pasteSource("blk-1"))] }), datasetMeta: meta("paste") });
+  const bankWeb = (overrides: object) => web({ ...makeExtract({ meta: makeMeta({ reportingCurrency: "USD", units: "millions" }), financials: [row(overrides, WEB)] }), datasetMeta: meta("web") });
+
+  it("rescales the amounts and the period-end shares, never the ratios", () => {
+    const amounts = { tangibleBookValue: 1000, netInterestIncome: 350, regulatedAssetBase: 2000, sharesOutstanding: 100 };
+    const ratios = { rote: 13, cet1Ratio: 15.2, costIncome: 48.5, costOfRisk: 0.45, combinedRatio: 94.1, solvencyRatio: 212 };
+    const merged = mergeDatasets(bankPaste({}), bankWeb({ ...amounts, ...ratios })).dataset.financials[0];
+    expect(merged).toMatchObject({ tangibleBookValue: 1_000_000, netInterestIncome: 350_000, regulatedAssetBase: 2_000_000, sharesOutstanding: 100_000, ...ratios });
+  });
+
+  it("fills from the web the ones a pasted statement lacks, and marks the statement as mixed", () => {
+    const { dataset, warnings } = mergeDatasets(bankPaste({ totalEquity: 1_100_000 }), bankWeb({ totalEquity: 1100, cet1Ratio: 15.2, netDebt: 5 }));
+    const merged = dataset.financials[0];
+    expect(merged).toMatchObject({ totalEquity: 1_100_000, cet1Ratio: 15.2 });
+    expect(merged.sources.balance).toMatchObject({ kind: "paste" });
+    expect(merged.sources.mixed.balance).toBe(true);
+    // The rows every company has keep the rule of the whole statement.
+    expect(merged.netDebt).toBeNull();
+    expect(warnings).toEqual([{ code: "value_ignored_secondary", severity: "info", fiscalYear: 2025, detail: "netDebt FY2025" }]);
+  });
+
+  it("keeps the web's statement beside a paste that has only the profile's rows of it", () => {
+    const { dataset, warnings } = mergeDatasets(bankPaste({ rote: 12, sharesOutstanding: 99_000 }), bankWeb({ rote: 13, revenue: 700, netIncome: 200, eps: 2, totalEquity: 1100, cet1Ratio: 15 }));
+    const merged = dataset.financials[0];
+    expect(merged).toMatchObject({ rote: 12, sharesOutstanding: 99_000, revenue: 700_000, netIncome: 200_000, eps: 2, totalEquity: 1_100_000, cet1Ratio: 15 });
+    expect(merged.sources).toMatchObject({ income: { kind: "web" }, balance: { kind: "web" }, mixed: { income: true, balance: true } });
+    expect(warnings.map((w) => w.detail)).toEqual(["rote: 12 (paste) vs 13 (web)"]);
+    // The web's EBITDA is still the one the server derived.
+    const derived = [{ code: "ebitda_derived" as const, severity: "info" as const, fiscalYear: null, detail: "2025" }];
+    const p = bankPaste({ rote: 12 });
+    const w = bankWeb({ revenue: 700, ebitda: 300 });
+    expect(secondaryWarningsKept(p, mergeDatasets(p, w).dataset, w, derived).warnings).toEqual([{ ...derived[0] }]);
+  });
+
+  it("joins two sides that have only the profile's rows, under the paste's source", () => {
+    const merged = mergeDatasets(bankPaste({ cet1Ratio: 14 }), bankWeb({ tangibleBookValue: 1000 })).dataset.financials[0];
+    expect(merged).toMatchObject({ cet1Ratio: 14, tangibleBookValue: 1_000_000, sources: { balance: { kind: "paste" }, mixed: { balance: true } } });
+  });
+
+  it("still names the page the research never opened, behind a row it filled", () => {
+    const unopened = bankWeb({ tangibleBookValue: 1000 });
+    unopened.financials[0].sources.balance = { ...WEB, verified: false };
+    const p = bankPaste({ totalEquity: 1_100_000 });
+    const kept = (from: FinancialDataset) => secondaryWarningsKept(p, mergeDatasets(p, from).dataset, from, []);
+    expect(kept(unopened)).toEqual({ warnings: [{ code: "source_unverified", severity: "warn", fiscalYear: null, detail: WEB.url }], unverifiedUrls: [WEB.url] });
+    expect(kept(bankWeb({ tangibleBookValue: 1000 })).unverifiedUrls).toEqual([]);
+  });
+
+  it("keeps the paste's own, and names a divergence", () => {
+    const { dataset, warnings } = mergeDatasets(bankPaste({ cet1Ratio: 14 }), bankWeb({ cet1Ratio: 15.2 }));
+    expect(dataset.financials[0].cet1Ratio).toBe(14);
+    expect(warnings.map((w) => w.code)).toEqual(["value_conflict"]);
+  });
+});
+
 describe("mergeDatasets", () => {
   it("takes a whole statement from the paste when it has any figure of it", () => {
     const { dataset } = mergeDatasets(paste(), web());
@@ -164,10 +221,31 @@ describe("mergeDatasets", () => {
       { code: "ebitda_derived" as const, severity: "info" as const, fiscalYear: null, detail: "2024, 2025" },
       { code: "fcf_derived" as const, severity: "info" as const, fiscalYear: null, detail: "2024, 2025" },
     ];
-    expect(secondaryWarningsKept(paste(), dataset, webWarnings).warnings).toEqual([
+    expect(secondaryWarningsKept(paste(), dataset, web(), webWarnings).warnings).toEqual([
       { code: "ebitda_derived", severity: "info", fiscalYear: null, detail: "2024" },
       { code: "fcf_derived", severity: "info", fiscalYear: null, detail: "2024, 2025" },
     ]);
+  });
+
+  it("keeps shares_from_quote while the row still carries the web's count, and drops it for the paste's own", () => {
+    const fromQuote = [{ code: "shares_from_quote" as const, severity: "info" as const, fiscalYear: 2025, detail: "Yahoo Finance, 2026-12-26" }];
+    const w = web();
+    w.financials = w.financials.map((row) => (row.fiscalYear === 2025 ? { ...row, sharesOutstanding: 52 } : row));
+    const kept = (sharesOutstanding: number | null) => {
+      const p = paste();
+      p.financials = p.financials.map((row) => (row.fiscalYear === 2025 ? { ...row, sharesOutstanding } : row));
+      return secondaryWarningsKept(p, mergeDatasets(p, w).dataset, w, fromQuote).warnings;
+    };
+    expect(kept(null)).toEqual(fromQuote);
+    expect(kept(50)).toEqual([]);
+
+    // The balance sheet is the paste's and the count the quote's: a web page nobody opened gave neither.
+    const p = paste();
+    p.financials = p.financials.map((row) => (row.fiscalYear === 2025 ? { ...row, totalEquity: 900, sharesOutstanding: null } : row));
+    w.financials = w.financials.map((row) => (row.fiscalYear === 2025 ? { ...row, sources: { ...row.sources, balance: { ...WEB, url: "https://never.example/opened", verified: false } } } : row));
+    const urls = (warnings: Parameters<typeof secondaryWarningsKept>[3]) => secondaryWarningsKept(p, mergeDatasets(p, w).dataset, w, warnings).unverifiedUrls;
+    expect(urls(fromQuote)).toEqual([]);
+    expect(urls([])).toEqual(["https://never.example/opened"]);
   });
 
   it("carries none of the web's warnings when the merge kept the paste alone", () => {
@@ -179,7 +257,7 @@ describe("mergeDatasets", () => {
     eur.financials[0].sources.income = { ...WEB, verified: false };
     const { dataset } = mergeDatasets(p, eur);
     const webWarnings = [{ code: "ebitda_derived" as const, severity: "info" as const, fiscalYear: null, detail: "2024, 2025" }];
-    expect(secondaryWarningsKept(p, dataset, webWarnings)).toEqual({ warnings: [], unverifiedUrls: [] });
+    expect(secondaryWarningsKept(p, dataset, eur, webWarnings)).toEqual({ warnings: [], unverifiedUrls: [] });
   });
 
   it("keeps the user's own profile over a decided one and that over none, on a merge and when the paste stays alone", () => {

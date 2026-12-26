@@ -59,6 +59,7 @@ export function parseUpdateFacts(notesMd: string | null | undefined): UpdateFact
   const beta = fact(r.beta);
   const netDebt = fact(r.netDebt);
   const rf = fact(r.riskFree);
+  const shares = fact(r.sharesOutstanding);
   return {
     // Under 0.1 in absolute value it is a fraction written for percentage points (0.0345
     // for 3.45): dropped, never multiplied. A real yield under 0.10% is lost with it, and
@@ -69,7 +70,8 @@ export function parseUpdateFacts(notesMd: string | null | undefined): UpdateFact
       ? { ...beta, kind: r.beta?.kind === "sector" ? "sector" : "company" } : null,
     netDebt: netDebt
       ? { ...netDebt, perimeter: typeof r.netDebt?.perimeter === "string" ? r.netDebt.perimeter.slice(0, 160) : null } : null,
-    sharesOutstanding: fact(r.sharesOutstanding),
+    // A zero is a count nobody found: printed as a fixed input, it would divide the bridge.
+    sharesOutstanding: shares && shares.value > 0 ? shares : null,
   };
 }
 

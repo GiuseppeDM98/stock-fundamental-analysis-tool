@@ -256,6 +256,19 @@ describe("POST /api/datasets — merged", () => {
     expect(json.warnings.map((w: { code: string }) => w.code)).toContain("ebitda_derived");
   });
 
+  it("keeps the profile the research ran for, but not when nothing of the web came in", async () => {
+    const web = ROWS["ds-web"];
+    const researchedFor = async (currency: string) => {
+      const data = JSON.parse(web.dataJson);
+      ROWS["ds-web-bank"] = { ...web, id: "ds-web-bank", researchJson: JSON.stringify({ ...RESEARCH, profile: "financial" }), dataJson: JSON.stringify({ ...data, meta: { ...data.meta, reportingCurrency: currency } }) };
+      createMock.mockClear();
+      await merged({ webDatasetId: "ds-web-bank" });
+      return JSON.parse(createMock.mock.calls[0][0].data.researchJson).profile;
+    };
+    expect(await researchedFor("USD")).toBe("financial");
+    expect(await researchedFor("EUR")).toBeUndefined();
+  });
+
   it("answers 404 for a dataset that is not the user's, and saves nothing", async () => {
     findFirstMock.mockImplementation(async ({ where }: { where: { id: string } }) => (where.id === "ds-web" ? null : ROWS[where.id]));
     const res = await merged({});

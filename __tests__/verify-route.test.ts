@@ -706,7 +706,7 @@ describe("POST /api/ai/deep-value/verify — the lens's own numbers, checked bef
 
   it("stamps the contract on both saved JSONs, and never sends it back to the model", async () => {
     const { saved, row } = await rowAfterBlind();
-    expect(saved.contract).toBe(3);
+    expect(saved.contract).toBe(4);
     expect(saved.costOfCapital.beta).toBe(1);
     analysisFindFirst.mockResolvedValue(row);
     finalTurn(fence({ ...DECLARED, revisions: [{ scenario: "base", from: 110, to: 108, reason: "gate: horizon_consistent" }] }));
@@ -714,7 +714,7 @@ describe("POST /api/ai/deep-value/verify — the lens's own numbers, checked bef
     expect(paramsOf(1).messages[1].content).not.toContain('"contract"');
     expect(paramsOf(1).messages[1].content).toContain('"costOfCapital"');
     const final = saveLensResult.mock.calls[0][4];
-    expect(final.contract).toBe(3);
+    expect(final.contract).toBe(4);
     // A repair's reason is text like any other: kept as written.
     expect(final.revisions).toEqual([{ scenario: "base", from: 110, to: 108, reason: "gate: horizon_consistent" }]);
   });
@@ -754,6 +754,47 @@ describe("POST /api/ai/deep-value/verify — the lens's own numbers, checked bef
     finalTurn(fence(DECLARED));
     await events(await POST(finalPhase()));
     expect(paramsOf(runStreamMock.mock.calls.length - 1).messages[2].content).toContain("method_by_profile: financial · payout not computable · primary EV/EBITDA (rule: P/B)");
+  });
+
+  it("binds a lens to the methods of a bank, and leaves any other lens free", async () => {
+    const valuedAs = (profile: string) => JSON.stringify({ ...JSON.parse(BASE_RESULT_JSON), contract: 4, run: { samples: [{ method: "P/B", bear: 1, base: 2, bull: 3 }], failedGates: [], profile } });
+    for (const [profile, isBound] of [["financial", true], ["operating", false], ["regulated", false]] as const) {
+      runStreamMock.mockClear();
+      analysisFindFirst.mockResolvedValue(analysisRow({ updateNotesMd: NOTES, resultJson: valuedAs(profile) }));
+      blindTurn(`${fence(DECLARED)}\nrationale`);
+      await events(await POST(blindPhase()));
+      const { system } = paramsOf(0);
+      expect(system.includes("## Financial profile — a bank or an insurer")).toBe(isBound);
+      expect(system.includes("binds you too")).toBe(isBound);
+      expect(system.includes('"leverBasis"')).toBe(isBound);
+      expect(userPromptOf(0).includes("Basis reconciliation: not applicable")).toBe(isBound);
+      expect(userPromptOf(0).includes("METHOD RULE (computed by the tool from the dataset)\n- Profile: financial\n- Primary method: P/B")).toBe(isBound);
+    }
+  });
+
+  it("asks a lens on a bank to redo a justified multiple that does not add up, and counts no check it cannot have", async () => {
+    const run = { samples: [{ method: "P/B", bear: 1, base: 2, bull: 3 }], failedGates: [], profile: "financial" };
+    const resultJson = JSON.stringify({ ...JSON.parse(BASE_RESULT_JSON), contract: 4, run });
+    const { saved } = await rowAfterBlind();
+    const scenario = (value: number) => ({ ...saved.base, fairValue: value, intrinsic: value, bridge: { ...saved.base.bridge, multiple: value / 10, driverValue: 1000, intrinsicPerShare: value } });
+    const lens = { ...saved, method: "P/B", bull: scenario(20), base: scenario(18), bear: scenario(12), leverBasis: { kind: "formula", anchorValue: null, roe: 12, growth: 3, note: "" } };
+    const blockOf = async (result: string | undefined) => {
+      runStreamMock.mockClear();
+      analysisFindFirst.mockResolvedValue(analysisRow({ updateNotesMd: NOTES, reviewMd: CRITIQUE_COLUMN, reviewBlindJson: JSON.stringify(lens), ...(result && { resultJson: result }) }));
+      finalTurn(fence(DECLARED));
+      await events(await POST(finalPhase()));
+      const prompt = userPromptOf(0);
+      return prompt.slice(prompt.indexOf(OWN_GATES));
+    };
+    // (12 − 3) / (9.5 − 3) = 1.38, not 1.80.
+    const bank = await blockOf(resultJson);
+    expect(bank).toContain("FAIL lever_basis — (12.0 − 3.0) / (9.50 − 3.0) = 1.38x · applied 1.80x");
+    // The same lens on another company: the check is neither failed nor counted as lost.
+    const operating = await blockOf(undefined);
+    expect(operating).not.toContain("lever_basis");
+    const unavailable = (block: string) => Number(/(\d+) could not be computed/.exec(block)![1]);
+    // units_match and the two on the EBITDA basis: what a lens on that company always had.
+    expect(unavailable(operating)).toBe(2);
   });
 
   it("tells a Skeptic that left its kill price out, and asks none of another lens", async () => {

@@ -85,14 +85,17 @@ async function createMergedDataset(userId: string, body: z.infer<typeof mergedSc
 
   const ids = { pasteDatasetId: paste.id, webDatasetId: web.id };
   const merged = mergeDatasets(paste.dataset, web.dataset, ids);
-  const webKept = secondaryWarningsKept(paste.dataset, merged.dataset, web.warnings);
+  const isPasteAlone = merged.warnings.some((w) => w.code === "meta_currency_conflict" || w.code === "meta_units_conflict");
+  const webKept = secondaryWarningsKept(paste.dataset, merged.dataset, web.dataset, web.warnings);
   const datasetId = await saveFinancialDataset(userId, {
     ticker,
     origin: "merged",
     dataset: merged.dataset,
     blocks: paste.blocks,
     warnings: [...paste.warnings, ...merged.warnings, ...webKept.warnings],
-    research: web.research && { ...web.research, unverifiedSources: webKept.unverifiedUrls },
+    // Between two currencies or units nothing of the web came in: what its research was asked for
+    // says nothing of the rows this dataset lacks.
+    research: web.research && { ...web.research, unverifiedSources: webKept.unverifiedUrls, ...(isPasteAlone && { profile: undefined }) },
     ...ids,
   });
   const stored = await getFinancialDataset(userId, datasetId);

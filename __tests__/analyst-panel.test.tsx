@@ -88,6 +88,8 @@ function renderPanel(
     // null: a row whose lens has no final numbers yet.
     initialFinal?: { bull: number; base: number; bear: number } | null;
     hasDataset?: boolean;
+    profile?: "financial" | "operating" | null;
+    extract?: ReturnType<typeof makeExtract> | null;
   } = {}
 ) {
   const initialFinal = overrides.initialFinal === undefined ? { bull: 98, base: 87, bear: 76 } : overrides.initialFinal;
@@ -100,7 +102,8 @@ function renderPanel(
       initialBlind={{ skeptic: overrides.initialBlind === undefined ? OLD_BLIND : overrides.initialBlind }}
       initialFinal={initialFinal ? { skeptic: initialFinal } : {}}
       initialResult={{ skeptic: overrides.initialResult ?? null }}
-      groundingExtract={null}
+      groundingExtract={overrides.extract ?? null}
+      profile={overrides.profile ?? null}
       updateFacts={null}
       analysisCurrency="EUR"
       hasDataset={overrides.hasDataset ?? true}
@@ -110,6 +113,33 @@ function renderPanel(
     />
   );
 }
+
+describe("AnalystPanel — the profile's checks on a lens", () => {
+  const extract = makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }), financials: [makeFinancialsRow({ fiscalYear: 2025, rote: 13, tangibleBookValue: 1000 })] });
+  const scenario = (multiple: number) => ({ fairValue: multiple * 10, intrinsic: multiple * 10, bridge: { driver: "TBV", driverValue: 1000, driverYear: 2025, multiple, netDebt: 0, minorities: 0, shares: 100, intrinsicPerShare: multiple * 10 } });
+  const lens = JSON.stringify({
+    method: "P/B", sector: "Banks", currency: "EUR", units: "millions", contract: 4,
+    bull: scenario(1.7), base: scenario(1.5), bear: scenario(1.2),
+    crossCheck: { method: "P/E", intrinsicPerShare: 14, reconciliation: "" },
+    costOfCapital: { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9 },
+    leverBasis: { kind: "formula", anchorValue: null, roe: 12, growth: 3, note: "" },
+  });
+  const KEYS = ["groundingGateMethodByProfile", "groundingGateLeverBasis", "groundingGateJustifiedPtbv"] as const;
+  const shown = () => KEYS.map((key) => screen.queryAllByText(en[key], { exact: false }).length > 0);
+
+  it.each([
+    ["the blind card", lens, null],
+    ["the final card, with no commitment", null, lens],
+  ])("%s holds a lens on a bank to the rule, and shows none of it on another company", (_name, initialBlind, initialResult) => {
+    const props = { initialBlind, initialResult, currentPrice: 14, extract };
+    const { unmount } = renderPanel({ ...props, profile: "financial" });
+    expect(shown()).toEqual([true, true, true]);
+    expect(screen.queryByText(en.groundingGateBasisSame, { exact: false })).not.toBeInTheDocument();
+    unmount();
+    renderPanel({ ...props, profile: "operating" });
+    expect(shown()).toEqual([false, false, false]);
+  });
+});
 
 describe("AnalystPanel — a lens in three phases written by the server", () => {
   const fetchMock = vi.fn();
@@ -208,6 +238,7 @@ describe("AnalystPanel — a lens in three phases written by the server", () => 
         initialFinal={{}}
         initialResult={{}}
         groundingExtract={extract}
+        profile={null}
         updateFacts={null}
         analysisCurrency="EUR"
         hasDataset
@@ -448,7 +479,8 @@ describe("AnalystPanel — two lenses that end together", () => {
       <AnalystPanel
         analysisId="a1" ticker="IRE.MI" mosPercent={0}
         initialCritiques={{ skeptic: "c", optimist: "c" }} initialBlind={{ skeptic: OLD_BLIND, optimist: OLD_BLIND }} initialFinal={{}} initialResult={{}}
-        groundingExtract={null} updateFacts={null} analysisCurrency="EUR" onRow={onRow} hasDataset currentPrice={null} currency="EUR" priceSource="live"
+        groundingExtract={null} profile={null}
+        updateFacts={null} analysisCurrency="EUR" onRow={onRow} hasDataset currentPrice={null} currency="EUR" priceSource="live"
       />
     );
     for (const button of screen.getAllByText(retryPhase(3))) fireEvent.click(button);
@@ -505,6 +537,7 @@ describe("AnalystPanel after a reload reads the FINAL JSON from *ResultJson", ()
         initialFinal={{ skeptic: { bull: 98, base: 87, bear: 76 } }}
         initialResult={{ skeptic: JSON.stringify(FINAL) }}
         groundingExtract={null}
+        profile={null}
         updateFacts={null}
         analysisCurrency="EUR"
         hasDataset
@@ -569,6 +602,7 @@ describe("AnalystPanel — a lens that declares intrinsic values", () => {
         initialFinal={{ skeptic: { bull: 105, base: 84, bear: 56 } }}
         initialResult={{ skeptic: JSON.stringify(final) }}
         groundingExtract={null}
+        profile={null}
         updateFacts={null}
         analysisCurrency="EUR"
         hasDataset
@@ -628,7 +662,8 @@ describe("AnalystPanel — the gates on a lens's own cost of capital", () => {
         analysisId="a1" ticker="IRE.MI" mosPercent={0}
         initialCritiques={{ skeptic: "critique" }} initialBlind={{ skeptic: blind }} initialResult={{ skeptic: final }}
         initialFinal={{ skeptic: { bull: 150, base: 120, bear: 80 } }}
-        groundingExtract={null} updateFacts={FACTS} analysisCurrency={analysisCurrency}
+        groundingExtract={null} profile={null}
+        updateFacts={FACTS} analysisCurrency={analysisCurrency}
         hasDataset currentPrice={100} currency="EUR" priceSource="live"
       />
     );

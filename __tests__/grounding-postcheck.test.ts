@@ -981,9 +981,8 @@ describe("a lens's own gates (opts.isLens)", () => {
     checkValuationBridges(input, 0, 14.18, "EUR", EXTRACT, facts, opts)!.gates.find((g) => g.code === code)!;
 
   it("never asks a lens for the levers it does not declare", () => {
-    for (const code of ["lever_basis", "dcf_recompute"] as const) {
-      expect(gate(code, lens(), FACTS, { isLens: true })).toEqual({ code, status: "unavailable", detail: "a lens declares no lever or flows" });
-    }
+    expect(gate("lever_basis", lens(), FACTS, { isLens: true })).toEqual({ code: "lever_basis", status: "unavailable", detail: "a lens declares no basis for its multiple" });
+    expect(gate("dcf_recompute", lens(), FACTS, { isLens: true })).toEqual({ code: "dcf_recompute", status: "unavailable", detail: "a lens declares no DCF flows" });
     // The same JSON on the report: a DCF with no flows is a failure.
     expect(gate("dcf_recompute", lens(), FACTS).status).toBe("fail");
   });
@@ -1003,10 +1002,10 @@ describe("a lens's own gates (opts.isLens)", () => {
   });
 
   it("asks a lens to repair no gate that reads the price, the market or a judgment", () => {
-    for (const code of ["bear_breaks_price", "multiple_vs_market", "trailing_forward", "roic_vs_wacc", "netdebt_trajectory", "cross_check", "method_distinct", "lever_basis", "dcf_recompute", "sensitivity_center", "dividend_coverage"] as const) {
+    for (const code of ["bear_breaks_price", "multiple_vs_market", "trailing_forward", "roic_vs_wacc", "netdebt_trajectory", "cross_check", "method_distinct", "method_by_profile", "justified_ptbv", "dcf_recompute", "sensitivity_center", "dividend_coverage"] as const) {
       expect(LENS_REPAIRABLE_GATES).not.toContain(code);
     }
-    expect(LENS_REPAIRABLE_GATES).toHaveLength(9);
+    expect(LENS_REPAIRABLE_GATES).toHaveLength(10);
   });
 });
 

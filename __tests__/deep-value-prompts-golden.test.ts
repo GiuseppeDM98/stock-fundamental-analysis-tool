@@ -2,7 +2,7 @@
 // path (every report and lens is built on a financial dataset since 2026-11-09). It pins
 // the whole text the model reads, on one invented dataset (fixtures/dataset-fenicottero.ts).
 // Since 2026-11-22 a Deep Value run is four requests: the web update (7), the valuation
-// (1, 2, and 9 on a regulated company that pays out most of what it earns) and the report in two
+// (1, 2, 9 on a regulated company that pays out most of what it earns, 10 on a bank) and the report in two
 // halves (8).
 //
 // Regenerated only when a spec declares it, with `-u` and the diff read section by section
@@ -30,6 +30,7 @@ import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
 import type { UpdateFacts } from "@/lib/report/update-facts";
 import { ANALYST_ANGLES } from "@/types/analysis";
 import type { GroundingBlock } from "@/types/grounding";
+import { DATASET_AIRONE } from "./fixtures/dataset-airone";
 import { DATASET_FENICOTTERO } from "./fixtures/dataset-fenicottero";
 
 const CURRENT_DATE = "November 9, 2026";
@@ -87,7 +88,7 @@ const MEMO = "EV/EBITDA on the FY2025 EBITDA, anchored to the median of the data
 
 describe("Deep Value prompts on a dataset — golden", () => {
   it("(1) valuation: system and user prompt, no paste block", () => {
-    expect(buildValuationSystemPrompt({ language: "Italiano", currentDate: CURRENT_DATE, grounding: CONTEXT })).toMatchSnapshot();
+    expect(buildValuationSystemPrompt({ profile: "operating", language: "Italiano", currentDate: CURRENT_DATE, grounding: CONTEXT })).toMatchSnapshot();
     expect(
       buildValuationUserPrompt({ ticker: "FNCT.MI", currentPrice: PRICE, currency: "EUR", currentDate: CURRENT_DATE, grounding: CONTEXT, updateNotes: UPDATE_NOTES, facts: FACTS, methodRuleText: METHOD_RULE })
     ).toMatchSnapshot();
@@ -121,6 +122,25 @@ describe("Deep Value prompts on a dataset — golden", () => {
     });
     expect(prompt).toContain("- Cross-check: DDM");
     expect(prompt).toMatchSnapshot();
+  });
+
+  it("(10) valuation: system and user prompt of a bank", () => {
+    const grounding = buildGroundingPromptContext([], DATASET_AIRONE, 14, "EUR", [], null, "financial");
+    const system = buildValuationSystemPrompt({ language: "Italiano", currentDate: CURRENT_DATE, grounding, profile: "financial" });
+    expect(system).toContain("## Financial profile — a bank or an insurer (MANDATORY)");
+    expect(system).toMatchSnapshot();
+    const user = buildValuationUserPrompt({
+      ticker: "AIRN.MI",
+      currentPrice: 14,
+      currency: "EUR",
+      currentDate: CURRENT_DATE,
+      grounding,
+      updateNotes: UPDATE_NOTES,
+      facts: FACTS,
+      methodRuleText: formatMethodRuleForPrompt(requiredMethods(DATASET_AIRONE, "financial")),
+    });
+    expect(user).toContain("- Primary method: P/B\n- Cross-check: P/E — payout 40% on 3 of the last 3 fiscal years");
+    expect(user).toMatchSnapshot();
   });
 
   it("(7) web update: system and user prompt", () => {
@@ -161,7 +181,7 @@ describe("Deep Value prompts on a dataset — golden", () => {
 
 describe("Analyst lens prompts on a dataset — golden", () => {
   it.each(ANALYST_ANGLES)("(3) %s system prompt, blind-first", (angle) => {
-    expect(buildAnalystSystemPrompt({ angle, language: "Italiano", currentDate: CURRENT_DATE, grounding: CONTEXT })).toMatchSnapshot();
+    expect(buildAnalystSystemPrompt({ profile: "operating", angle, language: "Italiano", currentDate: CURRENT_DATE, grounding: CONTEXT })).toMatchSnapshot();
   });
 
   it("(4) Phase 1 user prompt (no report)", () => {

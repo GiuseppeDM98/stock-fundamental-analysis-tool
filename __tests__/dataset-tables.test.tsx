@@ -65,6 +65,35 @@ describe("DatasetTables", () => {
     expect(within(header).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "2023", "2024", "2025"]);
   });
 
+  it("shows the rows of a bank with their values, and no empty row that does not describe one", () => {
+    const bank = { fiscalYear: 2025, revenue: 640, tangibleBookValue: 1000, rote: 13, costOfRisk: 0.45, cet1Ratio: 15.2, sharesOutstanding: 100, totalEquity: 1120 };
+    const extract = (profile: "financial" | "operating") => makeExtract({ meta: makeMeta({ units: "millions", profile }), financials: [makeFinancialsRow(bank)] });
+    const { unmount } = render(createElement(DatasetTables, { extract: extract("financial") }));
+    const valueOf = (label: string) => screen.getByText(label).closest("tr")!.lastElementChild!.textContent;
+    expect(valueOf("Tangible book value")).toBe("1,000");
+    expect(valueOf("RoTE (%)")).toBe("13.00");
+    expect(valueOf("Cost of risk (%)")).toBe("0.45");
+    expect(valueOf("Shares outstanding")).toBe("100");
+    expect(within(screen.getByTestId("dataset-table-balance")).getByText("CET1 ratio (%)")).toBeInTheDocument();
+    for (const label of ["Combined ratio (%)", "Regulated asset base (RAB)", "EBITDA", "Net debt", "Total debt"]) expect(screen.queryByText(label)).not.toBeInTheDocument();
+    // A figure every company has, not found, still says so.
+    expect(valueOf("Net income")).toBe("—");
+    unmount();
+    render(createElement(DatasetTables, { extract: extract("operating") }));
+    expect(valueOf("EBITDA")).toBe("—");
+    expect(screen.queryByText("Combined ratio (%)")).not.toBeInTheDocument();
+  });
+
+  it("still shows a bank's EBITDA when an older dataset has one, and in a compact table reads the years on screen", () => {
+    const rows = [2021, 2022, 2023, 2024].map((fiscalYear) => makeFinancialsRow({ fiscalYear, revenue: 600, ebitda: fiscalYear === 2021 ? 200 : null }));
+    const extract = makeExtract({ meta: makeMeta({ profile: "financial" }), financials: rows });
+    const { unmount } = render(createElement(DatasetTables, { extract }));
+    expect(screen.getByText("EBITDA")).toBeInTheDocument();
+    unmount();
+    render(createElement(DatasetTables, { extract, compact: true }));
+    expect(screen.queryByText("EBITDA")).not.toBeInTheDocument();
+  });
+
   it("shows a web source by its host, and an unverified one as such", () => {
     const opened = { kind: "web" as const, url: "https://www.ir.ornitorinco.example/annual-report-2025.pdf", title: "Annual report 2025", asOf: "2026-03", blockId: null, verified: true };
     const notOpened = { kind: "web" as const, url: "https://data.example/ORNT/multiples", title: "ORNT multiples", asOf: "2026-09", blockId: null, verified: false };

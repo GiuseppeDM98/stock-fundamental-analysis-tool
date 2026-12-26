@@ -273,6 +273,9 @@ export type Translations = {
 
   // ─── Deep value recap table ─────────────────────────────────────────────────
   recapTableTitle: string;
+  bridgeExcessCapital: string;
+  bridgeExcessCapitalPart: string;
+  bridgeExcessCapitalNote: string;
   recapCurrentPrice: string;
   recapPriceAtAnalysis: string;
 
@@ -575,6 +578,16 @@ export type Translations = {
   datasetFieldCapex: string;
   datasetFieldDepreciationAmortization: string;
   datasetFieldFreeCashFlow: string;
+  datasetFieldSharesOutstanding: string;
+  datasetFieldTangibleBookValue: string;
+  datasetFieldRote: string;
+  datasetFieldCet1Ratio: string;
+  datasetFieldCostIncome: string;
+  datasetFieldCostOfRisk: string;
+  datasetFieldNetInterestIncome: string;
+  datasetFieldCombinedRatio: string;
+  datasetFieldSolvencyRatio: string;
+  datasetFieldRegulatedAssetBase: string;
   datasetFieldEvEbitda: string;
   datasetFieldEvSales: string;
   datasetFieldPe: string;
@@ -613,6 +626,9 @@ export type Translations = {
   datasetProfileConfirm: string;
   datasetProfileConfirmBtn: string;
   datasetProfileError: string;
+  datasetProfileRowsMissing: string;
+  datasetProfileRowsNotFound: string;
+  datasetRedoResearch: string;
   datasetResearchError: string;
   datasetRetryResearch: string;
   datasetUnverifiedSources: string;
@@ -653,6 +669,8 @@ export type Translations = {
   groundingGateMethodByProfile: string;
   groundingGateImpliedReturn: string;
   groundingGateDividendPayable: string;
+  groundingGateJustifiedPtbv: string;
+  gatesHiddenByProfile: string;
   groundingGateSectionsPresent: string;
   valuationChecksTitle: string;
   valuationChecksGatesSubtitle: string;
@@ -736,6 +754,7 @@ export type Translations = {
   warningValueIgnoredSecondary: string;
   warningEbitdaDerived: string;
   warningFcfDerived: string;
+  warningSharesFromQuote: string;
   warningResearchPartSkipped: string;
   // The three requests of a web research, shown as rows while it runs.
   researchPartStatements: string;
@@ -1042,6 +1061,9 @@ const en: Translations = {
 
   // Deep value recap table
   recapTableTitle: "Valuation Summary",
+  bridgeExcessCapital: "Excess capital",
+  bridgeExcessCapitalPart: "{scenario} {amount}, {share} of the FV",
+  bridgeExcessCapitalNote: "The valuation adds it to the multiple; its amount is not verified.",
   recapCurrentPrice: "Current Price",
   recapPriceAtAnalysis: "Price at analysis",
 
@@ -1344,6 +1366,16 @@ const en: Translations = {
   datasetFieldCapex: "Capex",
   datasetFieldDepreciationAmortization: "D&A",
   datasetFieldFreeCashFlow: "Free cash flow",
+  datasetFieldSharesOutstanding: "Shares outstanding",
+  datasetFieldTangibleBookValue: "Tangible book value",
+  datasetFieldRote: "RoTE (%)",
+  datasetFieldCet1Ratio: "CET1 ratio (%)",
+  datasetFieldCostIncome: "Cost/income (%)",
+  datasetFieldCostOfRisk: "Cost of risk (%)",
+  datasetFieldNetInterestIncome: "Net interest income",
+  datasetFieldCombinedRatio: "Combined ratio (%)",
+  datasetFieldSolvencyRatio: "Solvency II ratio (%)",
+  datasetFieldRegulatedAssetBase: "Regulated asset base (RAB)",
   datasetFieldEvEbitda: "EV/EBITDA",
   datasetFieldEvSales: "EV/Sales",
   datasetFieldPe: "P/E",
@@ -1382,6 +1414,9 @@ const en: Translations = {
   datasetProfileConfirm: "Not decided: confirm the profile before running.",
   datasetProfileConfirmBtn: "Confirm",
   datasetProfileError: "The profile could not be saved. Try again.",
+  datasetProfileRowsMissing: "This profile's rows are not in the dataset.",
+  datasetProfileRowsNotFound: "The research looked for this profile's own figures and found none: the valuation goes on without them.",
+  datasetRedoResearch: "Run the research again",
   datasetResearchError: "Research failed",
   datasetRetryResearch: "Retry the research",
   datasetUnverifiedSources: "Sources not opened during research",
@@ -1416,12 +1451,14 @@ const en: Translations = {
   groundingGateDividendCoverage: "Dividend covered by FCF",
   groundingGateUnitsMatch: "Declared units match the dataset",
   groundingGateCostOfCapital: "Cost of capital adds up",
-  groundingGateFixedInputs: "Inputs match the web update",
+  groundingGateFixedInputs: "Inputs match the web update and today's share count",
   groundingGateLeverBasis: "Multiple traced to its origin",
   groundingGateDcfRecompute: "DCF redone from its flows",
   groundingGateMethodByProfile: "Methods set by the company's profile",
   groundingGateImpliedReturn: "Implied return agrees with the valuation",
   groundingGateDividendPayable: "Each scenario can pay its dividend",
+  groundingGateJustifiedPtbv: "Justified multiple against the reported RoTE and tangible book",
+  gatesHiddenByProfile: "{count} checks not relevant to this profile ({profile})",
   groundingGateSectionsPresent: "All 10 report sections present",
   valuationChecksTitle: "Deterministic checks",
   valuationChecksGatesSubtitle: "Gates",
@@ -1503,6 +1540,7 @@ const en: Translations = {
   warningValueIgnoredSecondary: "Web value ignored: the pasted statement wins",
   warningEbitdaDerived: "EBITDA computed as EBIT + D&A: the company publishes none",
   warningFcfDerived: "Free cash flow computed as operating cash flow − capex: the company publishes none",
+  warningSharesFromQuote: "The research found no year-end share count: this is today's",
   warningResearchPartSkipped: "Section not collected: the research step was skipped",
   researchPartStatements: "Statements",
   researchPartMarket: "Multiples and peers",
@@ -1807,6 +1845,9 @@ const it: Translations = {
 
   // Deep value recap table
   recapTableTitle: "Riepilogo Valutazione",
+  bridgeExcessCapital: "Capitale in eccesso",
+  bridgeExcessCapitalPart: "{scenario} {amount}, {share} dell'FV",
+  bridgeExcessCapitalNote: "La valutazione lo somma al multiplo; il suo ammontare non è verificato.",
   recapCurrentPrice: "Prezzo Attuale",
   recapPriceAtAnalysis: "Prezzo all'analisi",
 
@@ -2110,6 +2151,16 @@ const it: Translations = {
   datasetFieldCapex: "Capex",
   datasetFieldDepreciationAmortization: "Ammortamenti",
   datasetFieldFreeCashFlow: "Free cash flow",
+  datasetFieldSharesOutstanding: "Azioni in circolazione",
+  datasetFieldTangibleBookValue: "Patrimonio tangibile",
+  datasetFieldRote: "RoTE (%)",
+  datasetFieldCet1Ratio: "CET1 ratio (%)",
+  datasetFieldCostIncome: "Cost/income (%)",
+  datasetFieldCostOfRisk: "Costo del rischio (%)",
+  datasetFieldNetInterestIncome: "Margine d'interesse",
+  datasetFieldCombinedRatio: "Combined ratio (%)",
+  datasetFieldSolvencyRatio: "Solvency II ratio (%)",
+  datasetFieldRegulatedAssetBase: "Capitale investito regolatorio (RAB)",
   datasetFieldEvEbitda: "EV/EBITDA",
   datasetFieldEvSales: "EV/Sales",
   datasetFieldPe: "P/E",
@@ -2148,6 +2199,9 @@ const it: Translations = {
   datasetProfileConfirm: "Non deciso: conferma il profilo prima di lanciare.",
   datasetProfileConfirmBtn: "Conferma",
   datasetProfileError: "Il profilo non è stato salvato. Riprova.",
+  datasetProfileRowsMissing: "Le righe di questo profilo non sono nel dataset.",
+  datasetProfileRowsNotFound: "La ricerca ha cercato i dati propri di questo profilo e non li ha trovati: la valutazione prosegue senza.",
+  datasetRedoResearch: "Rifai la ricerca",
   datasetResearchError: "Ricerca fallita",
   datasetRetryResearch: "Riprova la ricerca",
   datasetUnverifiedSources: "Fonti non aperte durante la ricerca",
@@ -2182,12 +2236,14 @@ const it: Translations = {
   groundingGateDividendCoverage: "Dividendo coperto dal FCF",
   groundingGateUnitsMatch: "Unità dichiarate coerenti col dataset",
   groundingGateCostOfCapital: "Costo del capitale: il conto torna",
-  groundingGateFixedInputs: "Dati fissati dall'aggiornamento web rispettati",
+  groundingGateFixedInputs: "Dati fissati dall'aggiornamento web e azioni di oggi rispettati",
   groundingGateLeverBasis: "Origine del multiplo verificata",
   groundingGateDcfRecompute: "DCF rifatto dai suoi flussi",
   groundingGateMethodByProfile: "Metodi fissati dal profilo della società",
   groundingGateImpliedReturn: "Rendimento implicito coerente con la valutazione",
   groundingGateDividendPayable: "Ogni scenario può pagare il suo dividendo",
+  groundingGateJustifiedPtbv: "Multiplo giustificato, contro RoTE e patrimonio tangibile pubblicati",
+  gatesHiddenByProfile: "{count} controlli non pertinenti a questo profilo ({profile})",
   groundingGateSectionsPresent: "Tutte le 10 sezioni del report presenti",
   valuationChecksTitle: "Verifiche deterministiche",
   valuationChecksGatesSubtitle: "Gate",
@@ -2269,6 +2325,7 @@ const it: Translations = {
   warningValueIgnoredSecondary: "Valore web ignorato: vince il prospetto incollato",
   warningEbitdaDerived: "EBITDA calcolato come EBIT + ammortamenti: la società non lo pubblica",
   warningFcfDerived: "Free cash flow calcolato come flusso di cassa operativo − capex: la società non lo pubblica",
+  warningSharesFromQuote: "La ricerca non ha trovato le azioni di fine esercizio: sono quelle di oggi",
   warningResearchPartSkipped: "Sezione non raccolta: il passo della ricerca è stato saltato",
   researchPartStatements: "Bilanci",
   researchPartMarket: "Multipli e peer",

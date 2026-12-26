@@ -9,15 +9,16 @@ import type { ValuationSample } from "@/lib/report/valuation-samples";
 
 /**
  * A scenario's declared value bridge. The prompt asks for it in every mode and for every
- * method (2026-10: equity-value methods declare netDebt = minorities = 0, SOTP/NAV/EV-RAB
+ * method (2026-10: equity-value methods declare netDebt = minorities = 0, SOTP and NAV
  * omit the multiple); it stays optional here because reports saved before then have none.
  * `fairValue` on `Scenario` is a MoS-adjusted buy target; `intrinsicPerShare` here is the
  * PRE-MoS value the bridge arithmetic produces — never the same number as `fairValue`
  * unless MoS is 0 (comparing them directly would fail every check:
  * lib/grounding/postcheck.ts grosses `fairValue` up via `grossUpToIntrinsic` before
  * comparing it against this field, precisely because they are NOT interchangeable).
- * `multiple` is absent for DCF/DDM/NAV/SOTP/EV-RAB/Residual Income, where no single
- * multiple applies to the driver.
+ * `multiple` is absent for DCF/DDM/NAV/SOTP/Residual Income, where no single
+ * multiple applies to the driver; on EV/RAB it is the premium on the asset base, declared since
+ * 2026-12-25 and omitted before.
  */
 export type ValuationBridge = {
   driver: string;
@@ -30,6 +31,10 @@ export type ValuationBridge = {
   netDebt: number;
   minorities: number;
   shares: number;
+  /** Banks and insurers: capital above the company's own target that management has said it will
+   *  return or deploy, added to the equity value before dividing by the shares. Declared by the
+   *  model and shown; the code cannot verify its amount. On a scenario's bridge only. */
+  excessCapital?: number;
   intrinsicPerShare: number;
 };
 
@@ -75,7 +80,7 @@ export type CrossCheck = {
    *  all (DCF/DDM) while the cross-check is exactly where an unverified basis mismatch
    *  surfaces (the basis_same gate is "unavailable" in that case — this bridge is what
    *  the cross_check_basis gate checks instead). */
-  bridge?: Omit<ValuationBridge, "intrinsicPerShare">;
+  bridge?: Omit<ValuationBridge, "intrinsicPerShare" | "excessCapital">;
 };
 
 export type SensitivityLever = { name: string; values: [number, number, number] };
@@ -139,6 +144,8 @@ export type LeverBasis = {
   anchorValue: number | null;
   roe: number | null;
   growth: number | null;
+  // A bank or an insurer alone: the net income `roe` stands on, in the unit of `units`.
+  normalizedNetIncome?: number | null;
   note: string;
 };
 
@@ -176,8 +183,8 @@ export type DeepValueResult = {
   /** null = the model declared a non-payer; undefined = not declared (older reports, the
    *  analyst lenses, or a malformed block). */
   dividends?: DividendPath | null;
-  /** The declared levers (2026-12-24). A lens declares its cost of capital (2026-12-25), never
-   *  a lever basis or a DCF's flows. */
+  /** The declared levers (2026-12-24). A lens declares its cost of capital (2026-12-25), the
+   *  basis of its multiple on a bank or an insurer alone, and never a DCF's flows. */
   costOfCapital?: CostOfCapital;
   leverBasis?: LeverBasis;
   dcf?: DcfDeclaration;

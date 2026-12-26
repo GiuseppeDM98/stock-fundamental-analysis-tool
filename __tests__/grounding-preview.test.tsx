@@ -63,6 +63,48 @@ function renderPreview(result: GroundingExtractResponse = buildResult()) {
   return render(createElement(GroundingPreview, { ticker: "ENI.MI", result, confirmed: false, onEdit: () => {}, onConfirm: () => {} }));
 }
 
+describe("GroundingPreview — a profile the dataset was never asked about", () => {
+  const chosen = (row: object = {}) => ({ ...EXTRACT, meta: { ...EXTRACT.meta, profile: "financial" as const, profileSource: "user" as const }, financials: EXTRACT.financials.map((r) => ({ ...r, ...row })) });
+  const show = (extract: typeof EXTRACT, onRedoResearch?: () => void) =>
+    render(createElement(GroundingPreview, { ticker: "ENI.MI", result: buildResult(extract), confirmed: false, onConfirm: () => {}, onProfileChange: () => {}, onRedoResearch }));
+  const NOTE = "Le righe di questo profilo non sono nel dataset.";
+
+  it("says its rows are missing, and runs the research again on a click", () => {
+    const redo = vi.fn();
+    show(chosen(), redo);
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Rifai la ricerca" }));
+    expect(redo).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the note alone where there is no research to run, and none once a row is there", () => {
+    const { unmount } = show(chosen());
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rifai la ricerca" })).not.toBeInTheDocument();
+    unmount();
+    show(chosen({ tangibleBookValue: 1000 }), vi.fn()).unmount();
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    // Asked for and not found: a new research, paid again, would not find them either.
+    render(createElement(GroundingPreview, { ticker: "ENI.MI", result: buildResult(chosen()), confirmed: false, onConfirm: () => {}, onProfileChange: () => {}, researchedFor: "financial", onRedoResearch: vi.fn() }));
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+    expect(screen.getByText(/ha cercato i dati propri di questo profilo e non li ha trovati/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rifai la ricerca" })).not.toBeInTheDocument();
+  });
+
+  it("drops the caveats on an EBITDA a bank does not have", () => {
+    const bare = { ...EXTRACT, multiples: [], financials: EXTRACT.financials.map((r) => ({ ...r, ebitda: null })) };
+    const warnings = [{ code: "basis_unverifiable" as const, severity: "warn" as const, fiscalYear: null, detail: "statement EBITDA absent" }];
+    const preview = (extract: typeof EXTRACT) => render(createElement(GroundingPreview, { ticker: "ENI.MI", result: { ...buildResult(extract), warnings }, confirmed: false, onConfirm: () => {} }));
+    const { unmount } = preview(bare);
+    expect(screen.getByText(translations.it.groundingNoMarketImplied)).toBeInTheDocument();
+    expect(screen.getByText(/statement EBITDA absent/)).toBeInTheDocument();
+    unmount();
+    preview({ ...bare, meta: { ...bare.meta, profile: "financial" } } as typeof EXTRACT);
+    for (const text of [translations.it.groundingNoMarketImplied, translations.it.groundingBasisRowTitle]) expect(screen.queryByText(text)).not.toBeInTheDocument();
+    expect(screen.queryByText(/statement EBITDA absent/)).not.toBeInTheDocument();
+  });
+});
+
 describe("GroundingPreview", () => {
   it("translates the grid row labels and tags each row with its horizon", () => {
     renderPreview();

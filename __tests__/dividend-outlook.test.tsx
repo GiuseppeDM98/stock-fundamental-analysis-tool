@@ -116,6 +116,15 @@ describe("DividendOutlook", () => {
     expect(tile("FCF coverage")).toBe("0.40 (trailing)");
   });
 
+  it("has no cash-flow coverage on a bank, whose dividend no free cash flow pays", () => {
+    const required = (profile: "financial" | "regulated") => ({ profile, primary: ["P/B"], crossCheck: ["P/E"], payout: null });
+    const { unmount } = renderCard({ required: required("financial") });
+    expect(screen.queryByText("FCF coverage")).toBeNull();
+    unmount();
+    renderCard({ required: required("regulated") });
+    expect(tile("FCF coverage")).toBe("0.42 ✓");
+  });
+
   it("the coverage reads unavailable when the dataset reports in another currency, as the gate does", () => {
     renderCard({ extract: extract("USD") });
     expect(tile("FCF coverage")).toBe("unavailable");

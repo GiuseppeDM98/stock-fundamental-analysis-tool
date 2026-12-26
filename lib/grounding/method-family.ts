@@ -17,7 +17,8 @@ const METHOD_FAMILIES = [
   ["sotp", /^(sotp|sum[\s\-_]*of[\s\-_]*(the[\s\-_]*)?parts)\b/],
   ["nav", /^(nav|net[\s\-_]*asset[\s\-_]*value)\b/],
   ["pe", /^(p|price)\s*[/\-_.]?\s*(to[\s\-_]*)?(e|earnings)\b/],
-  ["pb", /^(justified\s+)?(p|price)\s*[/\-_.]?\s*(to[\s\-_]*)?(b|book)\b/],
+  // A bank's is on the tangible book, and gets written so.
+  ["pb", /^(justified\s+)?(p|price)\s*[/\-_.]?\s*(to[\s\-_]*)?(tangible[\s\-_]*)?(t?bv?|book)\b/],
 ] as const;
 
 export type MethodFamily = (typeof METHOD_FAMILIES)[number][0];

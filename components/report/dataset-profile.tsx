@@ -2,7 +2,8 @@
 
 // The valuation profile of a dataset, before a run is spent on it: what kind of company this
 // is decides which two methods the valuation uses, so whoever previews the numbers can read
-// why it was chosen and correct it. Where nobody chose it yet, it says so in amber. Shown by
+// why it was chosen and correct it. Where nobody chose it yet, it says so in amber, and so when the
+// user chose one whose own rows (a bank's tangible book) the dataset was never asked for. Shown by
 // every view that offers a dataset: the preview and the reuse view.
 import { useEffect, useRef } from "react";
 
@@ -22,10 +23,15 @@ type Props = {
   meta: GroundingMeta;
   // Without it the profile is text.
   onChange?: (profile: ValuationProfile) => void;
+  // Why the profile's own rows are not in the dataset (profileRowsMissing).
+  rowsMissing?: "unasked" | "notFound" | null;
+  // Runs the web research again, which starts from the profile just chosen; without it (a paste)
+  // the note stands alone.
+  onRedoResearch?: () => void;
   busy?: boolean;
 };
 
-export function DatasetProfile({ meta, onChange, busy = false }: Props) {
+export function DatasetProfile({ meta, onChange, rowsMissing = null, onRedoResearch, busy = false }: Props) {
   const { t } = useLanguage();
   const selectRef = useRef<HTMLSelectElement>(null);
   // Disabled while the choice is saved, the select loses the focus, and Confirm goes away with
@@ -85,6 +91,21 @@ export function DatasetProfile({ meta, onChange, busy = false }: Props) {
         </span>
       ) : (
         <span className="text-xs text-muted">{source === "user" ? t("datasetProfileUserChosen") : meta.profileReason}</span>
+      )}
+      {rowsMissing === "notFound" && <span className="text-xs text-muted sm:basis-full">{t("datasetProfileRowsNotFound")}</span>}
+      {rowsMissing === "unasked" && (
+        <span className="flex flex-wrap items-center gap-2 text-xs text-warning sm:basis-full">
+          {t("datasetProfileRowsMissing")}
+          {onRedoResearch && (
+            <button
+              onClick={onRedoResearch}
+              disabled={busy}
+              className="tap rounded-lg border border-slate-600 px-3 py-1.5 text-xs text-slate-200 transition hover:border-slate-400 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {t("datasetRedoResearch")}
+            </button>
+          )}
+        </span>
       )}
     </div>
   );

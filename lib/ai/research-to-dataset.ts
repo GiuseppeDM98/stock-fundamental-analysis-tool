@@ -19,12 +19,15 @@
 //   ENEL states cfo and capex, no FCF) is computed the same way, as cfo − |capex| (capex is
 //   stored "sign as reported"), and named in an `fcf_derived` warning; the dividend coverage
 //   and the net-debt trajectory read it.
+// - Neither is computed for a bank or an insurer (2026-12-25): EBIT plus D&A of a bank describes
+//   nothing, and was read as its EBITDA all the same.
 import type {
   FiscalYearFinancials,
   FiscalYearMultiples,
   ForwardEstimate,
   GroundedFinancials,
   PeerMultiples,
+  ValuationProfile,
 } from "@/types/grounding";
 import { STATEMENT_FIELD_KIND, emptyRowSources, type DataSource, type FinancialField, type StatementKind } from "@/types/dataset";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
@@ -225,16 +228,18 @@ function deriveMissingFcf(rows: FiscalYearFinancials[]): ReconciliationWarning[]
  * the conversion (`source_unverified`, `source_unknown_id`, `value_conflict`, `ebitda_derived`, `fcf_derived`). The model's
  * `meta.notes` is not part of the extract: the route stores it in ResearchMeta.
  * @param seenUrls The normalized URLs of the run's transcript (collectSeenUrls).
+ * @param profile The company's, decided before the search: on a financial one nothing is derived.
  */
 export function researchToDataset(
   output: ResearchOutput,
-  seenUrls: Set<string>
+  seenUrls: Set<string>,
+  profile: ValuationProfile = "operating"
 ): { extract: GroundedFinancials; unverified: string[]; warnings: ReconciliationWarning[] } {
   const resolver = new SourceResolver(output.sources, seenUrls);
   const fused: ReconciliationWarning[] = [];
 
   const financials = toFinancialsRows(output.financials.map(positiveDepreciation), resolver, fused);
-  const derived = [...deriveMissingEbitda(financials), ...deriveMissingFcf(financials)];
+  const derived = profile === "financial" ? [] : [...deriveMissingEbitda(financials), ...deriveMissingFcf(financials)];
   const multiples = toSourcedRows<(typeof MULTIPLE_FIELDS)[number], FiscalYearMultiples>(output.multiples as MultiplesRowOut[], MULTIPLE_FIELDS, resolver, fused);
   const estimates = toSourcedRows<(typeof ESTIMATE_FIELDS)[number], ForwardEstimate>(output.estimates as EstimateRowOut[], ESTIMATE_FIELDS, resolver, fused);
 

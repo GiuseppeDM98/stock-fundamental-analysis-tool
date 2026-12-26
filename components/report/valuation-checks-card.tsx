@@ -5,8 +5,8 @@
 // into an arithmetic check, on EVERY analysis with a complete valuation block and a price,
 // with or without pasted data. Recomputes the model's own declared valuation bridge
 // (checkValuationBridges) and shows: the basis reconciliation (kE, confidence, kB), a
-// gate-by-gate dashboard (every gate of postcheck.ts plus sections_present, read from the
-// Markdown), the market-implied multiple with its percentile and its explicit gap to the
+// gate-by-gate dashboard (every gate that means something for the company's profile, with a line
+// counting the others, plus sections_present, read from the Markdown), the market-implied multiple with its percentile and its explicit gap to the
 // base multiple (a CONTROL, never an input), the model's own implied multiple in BOTH
 // statement and provider space, the probability-weighted expected value, and any
 // reconciliation warnings on the extract (including why a price-implied read is missing).
@@ -29,10 +29,12 @@ import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { checkReconciliation, type ReconciliationWarning } from "@/lib/grounding/reconcile";
 import { computeBaseVsMarketGap } from "@/lib/grounding-display";
 import { buildMarketImpliedWarnings } from "@/lib/grounding-warnings";
+import { warningsForProfile } from "@/lib/grounding/gates-by-profile";
+import { PROFILE_LABEL_KEY } from "@/components/report/dataset-profile";
 import { warningLabelKey } from "@/components/report/grounding-preview";
 import { BasisReconciliationLine } from "@/components/report/basis-reconciliation-line";
 import type { DeepValueResult } from "@/components/report/types";
-import type { GroundedFinancials } from "@/types/grounding";
+import type { GroundedFinancials, ValuationProfile } from "@/types/grounding";
 
 type Props = {
   result: DeepValueResult;
@@ -54,9 +56,10 @@ type Props = {
 const SCENARIOS = ["bear", "base", "bull"] as const;
 
 // Red rather than the standard amber "fail". A fail on any of the first three would, on its
-// own, have invalidated the Iren report; the others are sums the code redid, and a fail means
-// the numbers contradict themselves. fixed_inputs stays amber: it compares a declared input
-// with a fact found on the web, and the model may have a reason to use another. So do
+// own, have invalidated the Iren report; the others are sums the code redid, or a multiple the
+// company's own history does not support, and a fail means the numbers contradict themselves.
+// fixed_inputs stays amber: it compares a declared input with a fact found on the web or with
+// the dataset's share count, and the model may have a reason to use another. So do
 // method_by_profile (the rule's method may not apply to the company) and implied_return (it
 // weighs the valuation against the market's price).
 const SEVERE_FAIL_GATES: GateCode[] = [
@@ -69,6 +72,7 @@ const SEVERE_FAIL_GATES: GateCode[] = [
   "lever_basis",
   "dcf_recompute",
   "dividend_payable",
+  "justified_ptbv",
 ];
 
 // The reader-facing name of each gate; the codes are for the prompts and the tests. The
@@ -98,6 +102,7 @@ export const GATE_LABEL_KEY: Record<GateCode, keyof Translations> = {
   method_by_profile: "groundingGateMethodByProfile",
   implied_return: "groundingGateImpliedReturn",
   dividend_payable: "groundingGateDividendPayable",
+  justified_ptbv: "groundingGateJustifiedPtbv",
   sections_present: "groundingGateSectionsPresent",
 };
 
@@ -119,7 +124,7 @@ function GateRow({ gate, t }: { gate: Gate; t: (key: keyof Translations) => stri
   );
 }
 
-type CardData = { postCheck: PostCheck; gates: Gate[]; warnings: ReconciliationWarning[]; hasDataset: boolean };
+type CardData = { postCheck: PostCheck; gates: Gate[]; warnings: ReconciliationWarning[]; hasDataset: boolean; profile: ValuationProfile };
 
 /**
  * Runs the post-check and gathers every gate and warning the card shows. The model's JSON
@@ -145,10 +150,11 @@ function computeCardData(
     // The market-implied warnings explain a missing price-implied read (currency mismatch,
     // missing bridge inputs, no history) — the same explanation the pre-run preview gave.
     // Without a dataset there is no extract to warn about.
+    const profile = result.run?.profile ?? "operating";
     const warnings = dataset
-      ? [...checkReconciliation(dataset, postCheck.basis), ...buildMarketImpliedWarnings(dataset, currency, postCheck.marketImplied)]
+      ? warningsForProfile([...checkReconciliation(dataset, postCheck.basis), ...buildMarketImpliedWarnings(dataset, currency, postCheck.marketImplied)], profile)
       : [];
-    return { postCheck, gates, warnings, hasDataset: dataset != null };
+    return { postCheck, gates, warnings, hasDataset: dataset != null, profile };
   } catch (err) {
     console.warn("ValuationChecksCard: deterministic post-check failed on this valuation block", err);
     return "failed";
@@ -172,7 +178,10 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
     );
   }
 
-  const { postCheck, gates, warnings, hasDataset } = data;
+  const { postCheck, gates, warnings, hasDataset, profile } = data;
+  // A bank has no EBITDA to be on a basis of, nor one the price implies a multiple of: their
+  // absence is no caveat on its valuation. Old datasets of a bank that carry one still show both.
+  const hasNoEbitdaRead = profile === "financial" && postCheck.basis.kE == null;
   const base = postCheck.scenarios.find((s) => s.scenario === "base");
   const marketGap = computeBaseVsMarketGap(base, postCheck.marketImplied);
   const sortedGates = [...gates].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]);
@@ -189,7 +198,11 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
           </p>
         </div>
 
-        {hasDataset ? <BasisReconciliationLine basis={postCheck.basis} /> : <p className="text-sm text-muted">{t("valuationChecksNoDataset")}</p>}
+        {!hasDataset ? (
+          <p className="text-sm text-muted">{t("valuationChecksNoDataset")}</p>
+        ) : hasNoEbitdaRead ? null : (
+          <BasisReconciliationLine basis={postCheck.basis} />
+        )}
 
         <div className="space-y-1">
           {SCENARIOS.map((s) => {
@@ -226,6 +239,11 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
               <GateRow key={gate.code} gate={gate} t={t} />
             ))}
           </div>
+          {postCheck.hiddenByProfile.length > 0 && (
+            <p className="mt-2 text-xs text-muted" title={postCheck.hiddenByProfile.map((code) => t(GATE_LABEL_KEY[code])).join(" · ")}>
+              {t("gatesHiddenByProfile").replace("{count}", String(postCheck.hiddenByProfile.length)).replace("{profile}", t(PROFILE_LABEL_KEY[profile]))}
+            </p>
+          )}
         </div>
 
         {/* The market-implied multiple is a CONTROL, never an input: its percentile and its
@@ -251,7 +269,7 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
               </p>
             )}
           </div>
-        ) : (
+        ) : hasNoEbitdaRead ? null : (
           <p className="text-sm text-muted">{t("groundingNoMarketImplied")}</p>
         )}
 

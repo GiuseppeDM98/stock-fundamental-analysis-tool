@@ -14,6 +14,8 @@ import type { FiscalYearMultiples, GroundingMeta, ValuationProfile } from "@/typ
 import { BasisReconciliationLine } from "@/components/report/basis-reconciliation-line";
 import { DatasetProfile } from "@/components/report/dataset-profile";
 import { DatasetTables } from "@/components/report/dataset-tables";
+import { warningsForProfile } from "@/lib/grounding/gates-by-profile";
+import { datasetProfile, profileRowsMissing } from "@/lib/grounding/method-rule";
 
 /** The dataset's scale in words, shared with the web update's facts. */
 export const UNIT_KEY: Record<NonNullable<GroundingMeta["units"]>, keyof Translations> = {
@@ -55,6 +57,7 @@ const WARNING_KEY: Partial<Record<ReconciliationWarning["code"], keyof Translati
   ebitda_derived: "warningEbitdaDerived",
   fcf_derived: "warningFcfDerived",
   research_part_skipped: "warningResearchPartSkipped",
+  shares_from_quote: "warningSharesFromQuote",
 };
 
 // Exported — reused by valuation-checks-card.tsx so the two surfaces that render
@@ -97,6 +100,10 @@ type Props = {
   onRetry?: (blockId: string) => void;
   // Corrects the company's valuation profile; without it the profile is text.
   onProfileChange?: (profile: ValuationProfile) => void;
+  // The profile the dataset's web research ran for: its rows were asked for.
+  researchedFor?: ValuationProfile;
+  // Runs the web research again with the profile the user chose, on a web dataset alone.
+  onRedoResearch?: () => void;
   // A save or a retry is in flight: the actions wait for it.
   busy?: boolean;
   // The paste editor's own preview: the EV-columns hint names a column to add to the
@@ -225,9 +232,13 @@ function ImpliedExpectationsBlock({
   );
 }
 
-export function GroundingPreview({ ticker, result, confirmed, onEdit, onConfirm, failedBlocks = [], onRetry, onProfileChange, busy = false, showPasteHint = false }: Props) {
+export function GroundingPreview({ ticker, result, confirmed, onEdit, onConfirm, failedBlocks = [], onRetry, onProfileChange, researchedFor, onRedoResearch, busy = false, showPasteHint = false }: Props) {
   const { t, locale } = useLanguage();
-  const { extract, basis, stats, grid, marketImplied, impliedExpectations, warnings } = result;
+  const { extract, basis, stats, grid, marketImplied, impliedExpectations } = result;
+  // Filtered here and not on the server: the profile can be corrected on this very preview.
+  const profile = datasetProfile(extract);
+  const warnings = warningsForProfile(result.warnings, profile);
+  const hasNoEbitdaRead = profile === "financial" && basis.kE == null;
 
   const years = extract.financials.map((f) => f.fiscalYear);
   const yearRange = years.length > 0 ? `${Math.min(...years)}-${Math.max(...years)}` : null;
@@ -267,13 +278,14 @@ export function GroundingPreview({ ticker, result, confirmed, onEdit, onConfirm,
         )}
       </div>
 
-      <DatasetProfile meta={extract.meta} onChange={onProfileChange} busy={busy} />
+      <DatasetProfile meta={extract.meta} onChange={onProfileChange} rowsMissing={profileRowsMissing(extract, researchedFor)} onRedoResearch={onRedoResearch} busy={busy} />
 
       <DatasetTables extract={extract} />
 
       {/* Basis reconciliation — a property of the DATASET, so it's shown here, before any
-          AI run is spent: the cheapest possible moment to catch a basis mismatch. */}
-      <BasisReconciliationLine basis={basis} showPasteHint={showPasteHint} />
+          AI run is spent: the cheapest possible moment to catch a basis mismatch. Not on a bank
+          or an insurer, which has no EBITDA to be on a basis of. */}
+      {!hasNoEbitdaRead && <BasisReconciliationLine basis={basis} showPasteHint={showPasteHint} />}
 
       {evEbitdaStats && (
         <div>
@@ -325,7 +337,7 @@ export function GroundingPreview({ ticker, result, confirmed, onEdit, onConfirm,
             <span className="text-muted"> — {t("groundingBasisUnverifiableLabel").toLowerCase()}</span>
           )}
         </p>
-      ) : (
+      ) : hasNoEbitdaRead ? null : (
         <p className="text-sm text-muted">{t("groundingNoMarketImplied")}</p>
       )}
 

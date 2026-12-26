@@ -10,7 +10,7 @@ import { RESEARCH_PARTS, type ResearchPart } from "@/types/dataset";
 // but the example omits is a field the model is never shown, and a key the example shows but
 // the schema lacks is stripped on parse. Both directions, every level.
 
-const system = (part: ResearchPart) => buildResearchSystemPrompt({ currentDate: "October 30, 2026", part });
+const system = (part: ResearchPart) => buildResearchSystemPrompt({ profile: "operating", currentDate: "October 30, 2026", part });
 const SYSTEM = system("statements");
 
 function example(part: ResearchPart = "statements"): unknown {
@@ -85,6 +85,7 @@ describe("research prompt ↔ schema contract, per part", () => {
 
   it("lets the statements fetch at most 2 PDFs, with its own budget, and no longer asks it for multiples", () => {
     expect(SYSTEM).toContain("Fetch at most 2 PDF documents in this step");
+    expect(SYSTEM).toContain("Never fetch an INTEGRATED report");
     expect(SYSTEM).toContain("You have 10 searches and 5 fetches in this step");
     expect(SYSTEM).not.toContain("at most 3 PDF");
     expect(taskOf("statements")).not.toContain("valuation multiples");
@@ -111,6 +112,33 @@ describe("research prompt ↔ schema contract, per part", () => {
     }
     expect(system("estimates")).toContain("you collect the published ones");
     expect(system("estimates")).toContain("never a target price");
+  });
+});
+
+describe("the statements by profile", () => {
+  const of = (profile: "operating" | "financial" | "regulated" | "holding", part: ResearchPart = "statements") => buildResearchSystemPrompt({ currentDate: "October 30, 2026", part, profile });
+
+  it("asks a bank for a bank's rows, over the last three years, and for no EBITDA", () => {
+    expect(of("financial")).toContain("THIS COMPANY IS A BANK OR AN INSURER");
+    expect(of("financial")).toContain("leave ebitda, totalDebt, netDebt, capex and freeCashFlow null without searching for them,\nand collect instead, for the last 3 fiscal years");
+    for (const field of ["tangibleBookValue", "rote", "netInterestIncome", "costIncome", "costOfRisk", "cet1Ratio", "combinedRatio", "solvencyRatio"]) expect(of("financial")).toMatch(new RegExp(`(- |: |; )${field}\\b`));
+    for (const profile of ["operating", "regulated", "holding"] as const) expect(of(profile)).not.toContain("BANK OR AN INSURER");
+  });
+
+  it("asks a network for its asset base, or which base it is regulated on", () => {
+    expect(of("regulated")).toContain("THIS COMPANY IS A REGULATED NETWORK");
+    expect(of("regulated")).toContain("meta.notes says which base the regulation uses");
+    for (const profile of ["operating", "financial", "holding"] as const) expect(of(profile)).not.toContain("REGULATED NETWORK");
+  });
+
+  it("asks everyone for the period-end shares, apart from the diluted average", () => {
+    for (const profile of ["operating", "financial", "regulated", "holding"] as const) expect(of(profile)).toContain("- share count today: sharesOutstanding");
+  });
+
+  it("changes nothing in the other two parts", () => {
+    for (const part of ["market", "estimates"] as const) {
+      for (const profile of ["financial", "regulated", "holding"] as const) expect(of(profile, part)).toBe(of("operating", part));
+    }
   });
 });
 

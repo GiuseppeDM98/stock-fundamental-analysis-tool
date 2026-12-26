@@ -6,6 +6,7 @@
 import type { GroundedFinancials, GroundingBlock, GroundingBlockKind } from "@/types/grounding";
 import type { MarketImplied } from "@/lib/grounding/anchors";
 import { checkCurrencyMismatch, type ReconciliationWarning } from "@/lib/grounding/reconcile";
+import { sharesToday } from "@/lib/grounding/shares";
 
 // The detail of a `block_extract_failed` warning: "<kind> #<position>", e.g.
 // "balance_sheet #2" — language-invariant tokens, since `t()` has no interpolation and
@@ -74,7 +75,7 @@ export function buildMarketImpliedWarnings(
     latestFy.ebitda != null &&
     latestFy.netDebt != null &&
     latestFy.minorityInterest != null &&
-    latestFy.sharesDiluted != null;
+    sharesToday(latestFy) != null;
   if (!hasBridgeInputs) {
     return [{ code: "missing_bridge_inputs", severity: "info", fiscalYear: latestFy?.fiscalYear ?? null, detail: "" }];
   }

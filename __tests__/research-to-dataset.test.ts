@@ -42,6 +42,27 @@ describe("normalizeUrl", () => {
   });
 });
 
+describe("researchToDataset — by profile", () => {
+  const bank = output({ financials: [{ fiscalYear: 2025, revenue: 640, ebit: 180, depreciationAmortization: 20, cfo: 90, capex: -10, tangibleBookValue: 1000, sharesOutstanding: 100, rote: 13, sourceIds: { income: "pr", balance: "ar", cashFlow: "ar" } }] });
+
+  it("carries the rows of a bank with the source of their statement", () => {
+    const row = researchToDataset(bank, SEEN, "financial").extract.financials[0];
+    expect(row).toMatchObject({ tangibleBookValue: 1000, sharesOutstanding: 100, rote: 13, cet1Ratio: null });
+    expect(row.sources.balance).toMatchObject({ url: AR });
+    expect(row.sources.income).toMatchObject({ url: PR });
+  });
+
+  it("computes neither an EBITDA nor a free cash flow for a bank, and both for the others", () => {
+    const financial = researchToDataset(bank, SEEN, "financial");
+    expect(financial.extract.financials[0]).toMatchObject({ ebitda: null, freeCashFlow: null });
+    expect(financial.warnings.map((w) => w.code)).not.toEqual(expect.arrayContaining(["ebitda_derived"]));
+    expect(financial.warnings.map((w) => w.code)).not.toEqual(expect.arrayContaining(["fcf_derived"]));
+    const operating = researchToDataset(bank, SEEN, "operating");
+    expect(operating.extract.financials[0]).toMatchObject({ ebitda: 200, freeCashFlow: 80 });
+    expect(operating.warnings.map((w) => w.code)).toEqual(expect.arrayContaining(["ebitda_derived", "fcf_derived"]));
+  });
+});
+
 describe("researchToDataset", () => {
   it("marks a cited source the run never opened unverified, with a warning naming its URL, and keeps the row", () => {
     const { extract, unverified, warnings } = researchToDataset(output(), SEEN);

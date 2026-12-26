@@ -11,6 +11,7 @@
 import type { FiscalYearFinancials, FiscalYearMultiples, GroundedFinancials } from "@/types/grounding";
 import { bridgeToProviderMultiple, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
+import { sharesToday } from "@/lib/grounding/shares";
 
 /**
  * The p-th quantile of `sorted` (ascending), via linear interpolation between the two
@@ -166,10 +167,11 @@ export function computeValuationGrid(extract: GroundedFinancials, basis: BasisRe
 
   const financials = extract.financials; // ascending by fiscalYear
   const latestFy = financials[financials.length - 1];
-  if (!latestFy || latestFy.netDebt == null || latestFy.minorityInterest == null || latestFy.sharesDiluted == null) {
+  const shares = latestFy ? sharesToday(latestFy) : null;
+  if (!latestFy || latestFy.netDebt == null || latestFy.minorityInterest == null || shares == null) {
     return null;
   }
-  const bridge = { netDebt: latestFy.netDebt, minorities: latestFy.minorityInterest, shares: latestFy.sharesDiluted };
+  const bridge = { netDebt: latestFy.netDebt, minorities: latestFy.minorityInterest, shares };
   const kB = basis.kB ?? 1;
 
   // basis.adjustedEvEbitda is null exactly when kE is null (basis.ts) — degrade to the raw
@@ -261,12 +263,13 @@ export function computeMarketImplied(
   }
 
   const latestFy: FiscalYearFinancials | undefined = extract.financials[extract.financials.length - 1];
+  const shares = latestFy ? sharesToday(latestFy) : null;
   if (
     !latestFy ||
     latestFy.ebitda == null ||
     latestFy.netDebt == null ||
     latestFy.minorityInterest == null ||
-    latestFy.sharesDiluted == null
+    shares == null
   ) {
     return null;
   }
@@ -274,7 +277,7 @@ export function computeMarketImplied(
   const series = extract.multiples.map((m) => m.evEbitda).filter((v): v is number => v != null);
   if (series.length === 0) return null;
 
-  const equityAtPrice = price * latestFy.sharesDiluted;
+  const equityAtPrice = price * shares;
   const evBridgeStatement = latestFy.netDebt + latestFy.minorityInterest;
   const impliedOnStatement = (equityAtPrice + evBridgeStatement) / latestFy.ebitda;
   const impliedOnProvider = bridgeToProviderMultiple(equityAtPrice, evBridgeStatement, latestFy.ebitda, basis);
@@ -326,14 +329,15 @@ export function computeImpliedExpectations(
   if (!sameCurrency(extract.meta.reportingCurrency, quoteCurrency)) return null;
 
   const latestFy = extract.financials[extract.financials.length - 1];
-  if (!latestFy || latestFy.netDebt == null || latestFy.minorityInterest == null || latestFy.sharesDiluted == null) return null;
+  const shares = latestFy ? sharesToday(latestFy) : null;
+  if (!latestFy || latestFy.netDebt == null || latestFy.minorityInterest == null || shares == null) return null;
 
   const evEbitdaStats = computeMultipleStats(extract.multiples).find((s) => s.key === "evEbitda");
   if (!evEbitdaStats) return null;
 
   const kE = basis.kE;
   const kB = basis.kB ?? 1;
-  const bridgeAtPrice = price * latestFy.sharesDiluted + kB * (latestFy.netDebt + latestFy.minorityInterest);
+  const bridgeAtPrice = price * shares + kB * (latestFy.netDebt + latestFy.minorityInterest);
 
   let requiredEbitdaAtMedian: number | null = null;
   let vsLatestFyPct: number | null = null;
@@ -359,7 +363,7 @@ export function computeImpliedExpectations(
     // provider space (bridge × kB, EBITDA × kE) — so it's rankable against the raw
     // historical series alongside impliedOnProvider above.
     const provider = bridgeToProviderMultiple(
-      price * latestFy.sharesDiluted,
+      price * shares,
       latestFy.netDebt + latestFy.minorityInterest,
       nextEstimate.ebitda,
       basis

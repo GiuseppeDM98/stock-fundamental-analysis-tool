@@ -12,8 +12,9 @@ import { withoutFloatNoise } from "@/lib/report/valuation";
 import type { Reliability, ReliabilityReason } from "@/lib/report/valuation-read";
 import { samplesSpread, type ValuationSample } from "@/lib/report/valuation-samples";
 
-/** The gates that redo a sum: a failure means the numbers contradict themselves. A gate that
- *  compares with the market, or with a fact from outside, is not here; nor is cross_check,
+/** The gates that redo a sum, and the one that holds a bank's multiple to its own history: a
+ *  failure means the numbers contradict themselves. A gate that compares with the market, or with
+ *  a fact found on the web, is not here; nor is cross_check,
  *  whose distance is a signal of its own. */
 export const ARITHMETIC_GATES: GateCode[] = [
   "units_match",
@@ -26,6 +27,7 @@ export const ARITHMETIC_GATES: GateCode[] = [
   "lever_basis",
   "dcf_recompute",
   "dividend_payable",
+  "justified_ptbv",
 ];
 
 // One method under two names, the sum of what a company owns: a holding's rule offers either,

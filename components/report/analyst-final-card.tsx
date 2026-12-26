@@ -12,7 +12,7 @@ import { GateLine, RevisionList, formatKillPrice, type Revision } from "@/compon
 
 type Props = {
   final: AnalystResult;
-  // The final JSON's gates that make sense without a dataset; empty when no price exists.
+  // The final JSON's gates a lens answers for; empty when no price exists.
   gates: Gate[];
   revisions?: Revision[];
   // Which price the gates were checked against: "analysis" adds a line saying so.

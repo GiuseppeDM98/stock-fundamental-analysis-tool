@@ -83,6 +83,17 @@ export const financialsRowSchema = z.object({
   depreciationAmortization: nullableNumber.default(null),
   freeCashFlow: nullableNumber,
   dividendsPerShare: nullableNumber,
+  // Added 2026-12-25 (rows by profile, period-end shares): defaulted for the same reason.
+  sharesOutstanding: nullableNumber.default(null),
+  tangibleBookValue: nullableNumber.default(null),
+  rote: nullableNumber.default(null),
+  cet1Ratio: nullableNumber.default(null),
+  costIncome: nullableNumber.default(null),
+  costOfRisk: nullableNumber.default(null),
+  netInterestIncome: nullableNumber.default(null),
+  combinedRatio: nullableNumber.default(null),
+  solvencyRatio: nullableNumber.default(null),
+  regulatedAssetBase: nullableNumber.default(null),
   sources: rowSourcesSchema.default(() => emptyRowSources()),
 });
 

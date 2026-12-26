@@ -26,7 +26,7 @@ import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { getQuote } from "@/lib/yahoo-client";
 import { ANALYST_ANGLES, type AnalystAngle } from "@/types/analysis";
-import type { GroundedFinancials } from "@/types/grounding";
+import type { GroundedFinancials, ValuationProfile } from "@/types/grounding";
 import { LENS_PHASES, type LensPhase } from "@/types/ai-run";
 import { readAnalysisGrounding } from "@/lib/datasets/store";
 import {
@@ -66,7 +66,8 @@ import { applyMarginOfSafety } from "@/lib/report/margin-of-safety";
 import { savedIntrinsicTriple } from "@/lib/report/valuation";
 import { parseUpdateFacts, type UpdateFacts } from "@/lib/report/update-facts";
 import { VALUATION_CONTRACT } from "@/lib/ai/valuation-constants";
-import { checkValuationBridges, withDeclaredKillPrice } from "@/lib/grounding/postcheck";
+import { checkValuationBridges, lensUndeclaredGates, withDeclaredKillPrice } from "@/lib/grounding/postcheck";
+import { formatMethodRuleForPrompt, requiredMethods } from "@/lib/grounding/method-rule";
 import { createSseChannel, sseResponse } from "@/lib/ai/sse";
 import { readLensRow, saveLensBlind, saveLensCritique, saveLensResult, type LensRow } from "@/lib/analyses-store";
 import { AnalysisRunGone } from "@/lib/analysis-run-errors";
@@ -143,8 +144,10 @@ function buildOwnGatesText(lens: LensContext, blind: StoredBlind | null): string
   const { priceAtAnalysis, priceCurrency, mosPercent } = lens.row;
   const quote = blind.phase1Quote ?? (priceAtAnalysis != null ? { price: priceAtAnalysis, currency: priceCurrency ?? "" } : null);
   if (!quote) return undefined;
-  const postCheck = checkValuationBridges(withDeclaredKillPrice(blind, lens.angle), mosPercent, quote.price, quote.currency, lens.groundingContext.extract, lens.facts, { isLens: true });
-  return postCheck ? formatLensGatesForPrompt(postCheck.gates) : undefined;
+  const postCheck = checkValuationBridges(withDeclaredKillPrice(blind, lens.angle), mosPercent, quote.price, quote.currency, lens.groundingContext.extract, lens.facts, { isLens: true, profile: lens.profile });
+  // Without the gates on what this lens never declares: counted, they would read as checks lost.
+  const undeclared = lensUndeclaredGates(lens.profile);
+  return postCheck ? formatLensGatesForPrompt(postCheck.gates.filter((g) => !undeclared.includes(g.code))) : undefined;
 }
 
 /** What the phases of one lens read, prepared before the stream opens. */
@@ -168,6 +171,10 @@ type LensContext = {
   groundingContext: GroundingPromptContext;
   // The web update's facts: the fixed inputs of the lens's cost of capital.
   facts: UpdateFacts | null;
+  // The one the analysis was made under; "operating" on an analysis saved before profiles.
+  profile: ValuationProfile;
+  // The methods it sets, given to a lens on a bank or an insurer alone.
+  methodRuleText: string | undefined;
   baseGatesText: string | undefined;
 };
 
@@ -247,13 +254,14 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
     }
   }
 
+  const profile = readSavedResult(row.resultJson)?.run?.profile ?? "operating";
   const grounding = await readAnalysisGrounding(userId, row);
   let groundingContext: GroundingPromptContext | null = null;
   if (grounding) {
     try {
       // Lenses get extract + anchors + warnings + the research notes, never the raw paste
       // — see the doc comment on buildAnalystUserPrompt's `grounding` param for why.
-      groundingContext = buildGroundingPromptContext([], grounding.extract, currentPrice ?? null, currency, grounding.warnings, grounding.researchNotes);
+      groundingContext = buildGroundingPromptContext([], grounding.extract, currentPrice ?? null, currency, grounding.warnings, grounding.researchNotes, profile);
     } catch {
       // Anchors that cannot be built on this extract: answered below, like a missing one.
     }
@@ -279,6 +287,8 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
     DEFAULT_SETTINGS
   );
   const facts = parseUpdateFacts(row.updateNotesMd);
+  const methodRuleText =
+    profile === "financial" ? formatMethodRuleForPrompt(requiredMethods(groundingContext.extract, profile, facts?.sharesOutstanding?.value ?? null)) : undefined;
   const aiSettings = {
     ...resolved,
     effort: callSiteDefaultEffort(resolved.model, capEffort(resolved.effort, LENS_PHASE_EFFORT_CEILING[body.phase])),
@@ -294,7 +304,7 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
     isItalian: body.language === "Italiano" || body.language === "Italian",
     aiSettings,
     // Always blind-first: the system prompt describes every phase, the same in each request.
-    systemPrompt: buildAnalystSystemPrompt({ angle, language: body.language, currentDate, grounding: groundingContext }),
+    systemPrompt: buildAnalystSystemPrompt({ angle, language: body.language, currentDate, grounding: groundingContext, profile }),
     blindUserPrompt: buildAnalystBlindUserPrompt({
       ticker: body.ticker,
       language: body.language,
@@ -302,6 +312,7 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
       currentPrice,
       currency,
       facts,
+      methodRuleText,
       grounding: groundingContext,
     }),
     reportMd: stripJsonBlock(row.reportMd),
@@ -310,6 +321,8 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
     currency,
     groundingContext,
     facts,
+    profile,
+    methodRuleText,
     // Deterministic gates on the BASE report's own declared bridge, for Phase 2's user
     // message. Undefined without a full triple or any price — the prompts then omit them.
     baseGatesText: buildBaseGatesText(row, groundingContext.extract, currentPrice, currency),
@@ -426,6 +439,7 @@ function reconcileMessages(lens: LensContext, blind: StoredBlind | null): Anthro
           currentPrice: lens.currentPrice,
           currency: lens.currency,
           facts: lens.facts,
+          methodRuleText: lens.methodRuleText,
           grounding: lens.groundingContext,
           gatesText: lens.baseGatesText,
         }),

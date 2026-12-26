@@ -4,6 +4,7 @@ import { z } from "zod";
 import { groundedFinancialsSchema, groundingBlockSchema } from "@/lib/grounding/schema";
 import { AI_EFFORT_LEVELS, AI_MODEL_IDS } from "@/types/ai-settings";
 import { RESEARCH_PARTS, type ResearchMeta, type StoredDataset } from "@/types/dataset";
+import { VALUATION_PROFILES } from "@/types/grounding";
 
 export const datasetMetaSchema = z.object({
   ticker: z.string(),
@@ -29,6 +30,7 @@ export const DATASET_WARNING_CODES = [
   "ebitda_derived",
   "fcf_derived",
   "research_part_skipped",
+  "shares_from_quote",
 ] as const;
 
 /** The longest detail a stored warning may carry: a writer slices to it, since a stored
@@ -69,6 +71,7 @@ export const researchMetaSchema = z.object({
       })
     )
     .optional(),
+  profile: z.enum(VALUATION_PROFILES).optional(),
 }) satisfies z.ZodType<ResearchMeta>;
 
 function parseJson(raw: string): unknown {
