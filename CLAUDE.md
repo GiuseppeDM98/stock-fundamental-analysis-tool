@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: December 26, 2026 — **Banks, insurers and networks get their own figures**: a research asks for the rows the company's profile needs (tangible book, RoTE, CET1, combined ratio, RAB) and for the shares at year end, else today's from the quote, which now price every value of today (dataset.md § 5.3); a bank is valued on its tangible book, on the one net income it declares, and binds its lenses to it, a network on its RAB when it has one (valutazione.md § 1.5); checks that mean nothing on a company are not shown, and a new one holds a bank's multiple to its own history (dataset.md § 5.1). On the comparison run the research found neither the year-end shares nor the tangible book (doc/evoluzioni/00-INDICE.md § 5, row 23; T-203…T-212). Open, at the first new analyses in production: the profile proposed, the margin and its JSON, the badge and the card, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (rows 18, 19, 20a, 20b, 22); DeepSeek's are not measured. Next: a planning session rewrites 07b, 08a and 08b.
+**Last Updated**: December 26, 2026 — **Series two is planned, no code changed**: seven new points of the owner (the consultant, the «Not yet present» list, quarterly results, currencies, superseded analyses, themes, the quality of the analyses) became 72 decisions (D-221 to D-292) and an order in three blocks, in `doc/evoluzioni/00-INDICE.md` § 1.2, § 3.24 and § 5. All 32 specs are written, 10 to 25, and read once by independent readers (findings applied); 07b is rewritten and split (07b, 07b2), 08a and 08b became 08a1, 08a2, 08b1, 08b2, 08b3. Still open, at the first new analyses in production: the profile proposed, the margin and its JSON, the badge and the card, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (index § 5, rows 18, 19, 20a, 20b, 22). Next: the reading that tries to disprove them (`/pianifica rileggi doc/evoluzioni/`), then spec 10.
 
 ---
 
@@ -143,7 +143,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 - No dividend card on the live Deep Value panel of /analyze: only on the saved detail page (spec 06, 2026-11-23).
 - `WatchlistItem.mosPercent` is still a column, no longer read (spec 09d1, 2026-12-25).
 - No three-figure rule for the report's own prose: the model may write «12.90» beside a card that says 12.9 (spec 09d2, 2026-12-25).
-- No note beside the thinking toggle on Opus 5.5, where it is inert (the model has no off): spec 08b writes it (2026-11-28).
+- No note beside the thinking toggle on Opus 5.5, where it is inert (the model has no off): spec 15 takes the toggle out of the settings (2026-11-28; series two, 2026-12-26).
 - No page at `/stocks/[ticker]`: every ticker link answers 404 until spec 07b, and no page reads `/api/history` yet (spec 07a, 2026-11-28).
 - No notification (email) when a run ends after its tab was closed: the status line on /analyses is the only signal (spec 05c, 2026-10-27).
 - No web-search cap on the Advisor or the earnings lookup (`buildWebSearchTools(model)` without `maxUses`): a lens request has one, 5 searches, and the Deep Value's web update 8; on DeepSeek a cap binds the loop's rounds, not the searches (spec 05d and 05e, 2026-11-22).
@@ -151,9 +151,9 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 07b, 08a, 08b, which a planning session rewrites first (the model review, 09a to 09g, was merged between 2026-12-24 and 2026-12-25); after 08b, one `/deep-value` realignment pass (D-76).
-1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready).
-2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page).
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 10, 11, 12a, 12b, 13a, 13b, 14, 15, 16a, 16b, 17, 18, 07b, 07b2, 19a, 19b, 19c, 20, 21, 22, 23a, 23b, 23c, 23d, 24, 08a1, 08a2, 08b1, 08b2, 08b3, 08c, 25 (series two, all written 2026-12-26). Series two (index § 3.24, § 5) runs in three blocks: the quality of the analyses (10 to 18, with a round of 33 tickers run through `/deep-value`, which spec 10 realigns first), product (07b, 07b2, 19a to 24), redesign and themes (08a1 to 08c, then 25, which closes the series). At its end § Not yet present is empty.
+1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready): spec 24.
+2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page): spec 22.
 
 ---
 

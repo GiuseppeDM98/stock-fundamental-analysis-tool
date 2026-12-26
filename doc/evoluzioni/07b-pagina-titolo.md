@@ -1,151 +1,183 @@
-# 07b — Pagina titolo `/stocks/[ticker]`: loader, grafici dei fondamentali, storia delle stime, storico prezzo, dataset e dividendi
+# 07b — La pagina del titolo `/stocks/[ticker]`: riepilogo, valutazione, storico del prezzo, analisi
 
-> **Stato**: scritta 2026-10-11 (nata dalla divisione della 07, D-23); riletta in modo adversariale il 2026-10-11: 22 rilievi (la metà «pagina» dei 42 della 07), 6 decisioni (D-21, D-23, D-24, D-25, D-48, D-49; T-29). Da riscrivere in una sessione di pianificazione dopo la 09g (00-INDICE § 8); la 07a è ritirata il 2026-11-28.
-> **Branch**: `feature/stock-page` da `develop`. **Dipende da**: 01 ritirata il 2026-10-29 (C-3 `loadDividendTotals`/`sumDividendsByTicker`), 02 ritirata il 2026-10-29 (`resultJson`, `ANALYSIS_SUMMARY_SELECT`), 03 ritirata il 2026-10-29 (`sameCurrency`, C-24), 04 ritirata il 2026-10-30 (`latestFinancialDataset`, `readAnalysisExtract`, `DatasetTables`, `SourceChip`), 05a ritirata il 2026-10-30 (dataset web nel seed), 05c ritirata il 2026-11-20 (C-23: `runStatus`/`runStartedAt`/`runError` nelle select, `isDone`, la riga di stato `components/analysis-run-status.tsx`, D-87), 05e ritirata il 2026-11-22 (C-26: la riga di stato legge `runPhase` e `createdAt` e nomina la fase e il piano di Riprova con `retryPlanOf`), 06 ritirata il 2026-11-23 (C-11 in `lib/dividends/projection.ts`, `DividendOutlook`, `DividendChart`, `SourceLegend` in `components/report/`, token `--chart-*` in `app/globals.css`), 09d2 unita il 2026-12-25 (`ReliabilityBadge`, `formatEstimate`: C-31; `samplesRange` di C-28), 07a ritirata il 2026-11-28 (C-12: `TickerSummary` porta anche `price`, `currency` e `currencyMismatch`; C-13: la cache unisce due richieste contemporanee della stessa serie; i link verso `/stocks/`, lo stub history), 09a unita il 2026-12-24 (C-28: `readValuation`/`readLatestValuation` in `lib/report/valuation-read.ts`, su cui poggia `buildTickerSummary`), 09e unita il 2026-12-25 (C-32: `lensRange`, `LensRangeLine`, nessun consenso), 09g unita il 2026-12-25 (C-34: `sharesToday`, i campi per profilo, `hiddenByProfile`).
-> **Indice**: [00-INDICE.md](00-INDICE.md) — decisioni D-3, D-17, D-18, D-21, D-23, D-24, D-25, D-48, D-49, D-104; scelte T-17, T-20, T-29; contratti C-12 (`StockPageData`, `loadStockPageData`), C-13, C-16, C-17.
+> **Stato**: da implementare (riscritta il 2026-12-26 sul metodo nuovo; il file di prima è in `git log -- doc/evoluzioni/07b-pagina-titolo.md`). Numeri di riga al commit `7a351fb`.
+> **Dipende da**: 11 unita (`readLatest`, l'esito «non so valutarla», C-36). **La usano**: 07b2 (i grafici), 19 (l'avviso «analisi superata» accanto al verdetto), 20 (lo storico dei dati), 23b, 24.
 
-## 1. Il problema oggi (prove, commit `17e54b6`, 2026-10-11)
+Sei superfici dell'app portano già un collegamento alla pagina di un titolo, e tutti rispondono 404.
 
-1. **Nessuna route per ticker**: i dati di un titolo sono sparsi su card di `/analyses`, card della watchlist, righe del portfolio e dettaglio del singolo report; la 07a crea i link verso `/stocks/[ticker]`, che ancora non esiste.
-2. **Nessun grafico dei fondamentali**; l'unico Recharts è il P&L (`components/portfolio-history-chart.tsx`). `computeMarketImplied` (`lib/grounding/anchors.ts:252-257`) vuole 4 argomenti (compresa la `BasisReconciliation`), restituisce `impliedOnStatement` e `impliedOnProvider` e calcola SOLO l'EV/EBITDA.
-3. **Il dataset non ha «dividendi totali»** (solo `dividendsPerShare`, `types/grounding.ts:53-70`); il capex ha il segno della fonte (`grounding-extract-prompt.ts:61`); `dividendCoverageRatio` (`lib/grounding/postcheck.ts`) calcola già `dividendsPerShare × sharesToday(row)` (`lib/grounding/shares.ts`: le azioni di fine periodo, altrimenti le diluite; C-34, 2026-12-25).
-4. **Le analisi Grounded salvate prima della 04** hanno l'extract solo in `groundingJson` (nessun backfill): `latestFinancialDataset` non le vede.
-5. **`EarningsBadge`** con `onRefresh` chiama `POST /api/earnings` (modello di default + web search, `components/earnings-badge.tsx:26-53`); senza `onRefresh` un ticker mai cercato non mostra il badge.
+## 1. Il problema oggi
 
-## 2. Obiettivo e criteri di accettazione
+1. **La pagina non esiste.** `app/` non ha `stocks/`. I collegamenti sì, tutti con un cast `as Route` che aspetta la route: `components/analyses-list.tsx:393`, `analysis-detail-chrome.tsx:24`, `hub-client.tsx:194`, `portfolio-list.tsx:252` e `:1395`, `watchlist-client.tsx:242`; più l'email del digest (`stockPageUrl`, `lib/email.ts:209-212`). La barra di navigazione la considera già sua (`isNavActive`, `components/nav-bar.tsx:44-46`). `CLAUDE.md § Not yet present` la elenca.
+2. **Il riepilogo per titolo c'è e nessuna pagina lo mostra intero**: `buildTickerSummary` (`lib/stocks/ticker-summary.ts:79`) lo leggono il prompt dell'Advisor e la striscia della home. Non porta l'intervallo dei campioni né il margine: quelli stanno nella lettura (`readLatestValuation`, `lib/report/valuation-read.ts:142`; dalla 11 `readLatest`).
+3. **Lo storico del prezzo ha una route e nessun lettore**: `GET /api/history/[ticker]?range=1y|5y` (`app/api/history/[ticker]/route.ts`), cache di un'ora (`lib/price-history.ts`).
+4. **I parametri di una pagina arrivano codificati.** In Next 15.5 un segmento dinamico passa da `encodeURIComponent` (`node_modules/next/dist/shared/lib/router/utils/get-dynamic-param.js:37-38`): `^GSPC` arriva `%5EGSPC`. `lib/ticker.ts` ammette quei simboli e `__tests__/email-digest-link.test.ts:90` fissa il collegamento `/stocks/%5EGSPC`. La decodifica oggi è una funzione locale della route dello storico (`safeDecode`, `route.ts:12-18`).
+5. **`latestFinancialDataset` legge una riga sola** (`lib/datasets/store.ts:61-71`): se la più recente è illeggibile (un avviso fuori lista annulla l'intera riga, `lib/datasets/parse.ts:18-21`) risponde `null`, non la precedente.
+6. **Il montaggio del righello è copiato in due pagine.** `ValuationRuler`, `ComparisonTable` e `LensRangeLine` sono già condivisi (`components/report/valuation-ruler.tsx`); chi li mette insieme no: segni, selettore del livello, tabella e riga delle lenti stanno in `components/analyses-list.tsx:368-382` e `:518-563` e, uguali, in `components/watchlist-client.tsx` (`markers`, righello, selettore, tabella). La pagina del titolo sarebbe la terza copia.
+
+## 2. Obiettivo e criteri
 
 | # | Criterio | Prova |
 |---|---|---|
-| A1 | `lib/stocks/stock-page-data.ts` (server-only, C-12): `loadStockPageData(userId, ticker): Promise<StockPageData \| null>` — `null` SOLO se mancano analisi `done` (le righe `running`/`failed` non contano: 05c, D-87), posizioni (aperte o chiuse), voce watchlist E dataset (D-49). | test con `db` mockato. |
-| A2 | Pagina `app/stocks/[ticker]/page.tsx` (server): `auth()` → senza sessione `redirect("/login")`; `tickerSchema.safeParse(safeDecode(param))` → non valido → `notFound()`; `loadStockPageData`; `null` → pagina «empty state» con prezzo live (client) e CTA «Analizza» (non 404: il ticker può essere nuovo); `generateMetadata` con `${ticker} – Stock Analysis`. Client `components/stock/stock-page.tsx` con sezioni: header, `ValuationRuler` + `ComparisonTable` (estratti in `components/report/valuation-section.tsx`, riusato da /analyses), storia delle stime, grafici fondamentali (D-17 a/b/d), per-azione + dividendi (D-17 c), storico prezzo (D-18) con marker delle analisi, `DatasetTables compact` con chip, timeline delle analisi, azioni. | e2e `pages.spec.ts` + visual `stock-fnct`, `stock-ornt`, `stock-empty`. |
-| A3 | Ogni grafico dal dataset espone la fonte: tooltip con `SourceChip` della riga/prospetto; `SourceLegend` sotto ogni grafico; serie forward tratteggiate; `figure` con `role="img"` sul solo chart e tabella `sr-only` sorella; etichetta degli assi con `${meta.reportingCurrency} ${meta.units}`; un grafico con tutte le serie null non si monta. | test componente. |
-| A4 | `PriceHistoryChart`: asse X numerico (epoch), `ReferenceDot` per ogni analisi con `priceAtAnalysis` dentro il dominio (senza label inline), toggle 1y/5y. | test componente (tabella sr-only con una riga per analisi). |
-| A5 | La pagina NON lancia AI: `EarningsBadge` senza `onRefresh` (D-48); «Analizza» e «+ Posizione» sono link. | grep `onRefresh` in `components/stock/`: vuoto; e2e: `forbiddenCalls` vuoto su tutte le pagine stock. |
-| A6 | `ci:local` verde; visual aggiornato; run reale (D-24): stadio 1 + stadio 2 su un ticker scelto dall'owner + un lotto inserito a mano nell'isolato → visita di `/stocks/<ticker>` con quote live (desktop e 390 px). | SESSION_NOTES. |
+| T1 | `/stocks/<ticker>` risponde per ogni titolo che ha almeno una cosa fra analisi finite, lotti (aperti o chiusi), voce di watchlist, dataset; senza niente mostra lo stato vuoto col prezzo, lo storico e l'invito ad analizzare (non un 404) | `__tests__/stock-page-data.test.ts`; e2e |
+| T2 | Un simbolo non valido è 404; `%5EGSPC` apre `^GSPC`; senza sessione si va a `/login`; i dati di un altro utente non compaiono | e2e (`pages.spec.ts`, la coppia A/B) |
+| T3 | L'intestazione mostra prezzo, verdetto con l'affidabilità accanto, prezzo d'acquisto e distanza, tutti dalla lettura unica (`readLatest`); su un titolo «non so valutarla» mostra quell'esito e nessun righello; finché il prezzo non è arrivato, o senza un prezzo confrontabile, non mostra né verdetto né affidabilità; con quotazione e analisi in valute diverse lo dice | `__tests__/stock-header.test.tsx`; e2e sul titolo `NVAL` del seed |
+| T4 | Il montaggio del righello e della tabella di confronto è lo stesso componente su `/analyses`, sulla watchlist e sulla pagina, con gli stessi valori | `__tests__/valuation-section.test.tsx` (regressione sui valori del righello) |
+| T5 | Lo storico del prezzo ha l'asse fino a oggi, un segno per ogni analisi dentro l'intervallo al suo prezzo di allora, il selettore 1 anno / 5 anni; se il prezzo di allora e lo storico sono in valute diverse il segno non c'è; se lo storico non arriva la pagina lo dice e il selettore resta usabile | `__tests__/price-history-chart.test.tsx` (la tabella per lettori di schermo) |
+| T6 | L'elenco delle analisi porta data, metodo, valore base, prezzo d'acquisto, l'esito, le lenti fatte e il collegamento al report; un'analisi finita senza valori lo dice; una corsa non finita mostra la riga di stato di `/analyses`, coi suoi pulsanti, anche quando il titolo non ha altro | componente; e2e sui titoli `NSCA` e `PNGL.MI` |
+| T7 | La pagina non lancia AI | `git grep -n "onRefresh" -- components/stock` vuoto; e2e: nessuna chiamata a `/api/ai/**` né a `POST /api/earnings` |
+| T8 | I sei cast `as Route` verso `/stocks/` non ci sono più, e ogni collegamento del seed risponde 200 | `git grep -n "as Route" -- components` vuoto; e2e |
+| T9 | A 390 px nessuno scorrimento orizzontale | visual |
 
 ## 3. Decisioni
 
-- **D-3, D-17, D-18** (owner). **D-25**: valute diverse → P&L e marker omessi. **D-48**: nessuna AI sulla pagina. **D-49**: pagina vuota solo senza alcun dato.
-- **T-17**, **T-20**.
-- **T-29** (adottate, ribaltabili, registrate nell'indice): (f) i grafici fondamentali leggono il DATASET PIÙ RECENTE del ticker (qualunque età; `latestFinancialDataset(userId, ticker)` senza limite), con l'età mostrata («Dati del …») e «Aggiorna» → `/analyze?ticker=`; se non c'è nessun dataset, l'extract legacy di `readAnalysisExtract` dell'ultima analisi Grounded, etichettato «(legacy paste)»; `DividendOutlook` riceve i bilanci del dataset DELL'ANALISI (`readAnalysisExtract(latest)`) quando esiste, così la copertura coincide con il gate del dettaglio, altrimenti quelli del dataset più recente; (g) la «storia delle stime» è un `ComposedChart` con X = data del salvataggio (asse numerico, due analisi nello stesso giorno sono due punti distinti): punti intrinseco base (analisi), lenti (tick, col loro `lensRange`: C-32), e `priceAtAnalysis`; `connectNulls={false}`; (h) lo storico prezzo copre `1y` di default con toggle `5y`; i marker usano `priceAtAnalysis`, non il close del giorno; (i) marker «corrente» nei grafici dei multipli: EV/EBITDA = `computeMarketImplied(price, quote.currency, dataset, computeBasisReconciliation(dataset)).impliedOnProvider` (nessun marker se null); P/E = `price / eps` e P/B = `price / (totalEquity / sharesToday(row))` dell'ultimo FY, solo se `sameCurrency(meta.reportingCurrency, quote.currency)`; le bande p25/mediana/p75 da `computeMultipleStats` (provider basis; la basis line sopra il grafico dice kE); (j) formule dei grafici: margini = `ebitda/revenue × 100` e `netIncome/revenue × 100` (null se `revenue ≤ 0`); dividendi totali = `dividendsPerShare × sharesToday(row)` (null se uno manca; etichetta «dividends (computed)»); capex mostrato come `Math.abs(capex)`; ND/EBITDA = `netDebt / ebitda` (null se `ebitda ≤ 0`); (k) la per-share section disegna le barre EPS; le barre DPS sono quelle di `DividendChart` dentro `DividendOutlook` (D-17 c, nessun duplicato); (l) «Add to Watchlist» manda `{ ticker, companyName }`, senza margine (09d1, 2026-12-25), e, nell'empty state, `companyName` = `shortName` del quote o il ticker; (m) il payload verso il client non contiene blob: `latestDataset` senza `blocks`/`warnings`, analisi con `reportMd: ""` e critiche `null` (la timeline linka il dettaglio).
+- **Dell'owner**: D-3 (la route per titolo; `/analyses/[id]` resta il singolo report), D-18 (lo storico del prezzo), D-25 (valute diverse: niente guadagno né segni), D-48 e D-271 (la pagina non lancia AI, nemmeno la ricerca delle date), D-49 (vuota solo senza alcun dato), D-87 (contano le sole analisi finite; le altre hanno la riga di stato), D-246 (l'avviso «analisi superata» anche qui: lo porta la 19), D-270 (niente pagina di confronto fra titoli).
+- **Adottate, ribaltabili**: T-20 (il nome e la decodifica), T-245 (niente ripiego sulle analisi senza dataset; la riga di stato; l'asse fino a oggi; badge dell'affidabilità e intervallo, non la scheda del margine; l'analisi vera del collaudo col comando).
+- **Adottate qui, ribaltabili** (T-262):
+  - **La 07b si divide** (regola 15): questa è la pagina; i grafici dei fondamentali, dei multipli e della storia delle stime sono la **07b2**.
+  - **La decodifica sta in un posto solo**, `decodeTicker` in `lib/ticker.ts`: `null` su una sequenza malformata; la usano la pagina e la route dello storico.
+  - **Il prezzo è quello di oggi o niente**: come sulle liste, senza il ripiego sul prezzo dell'analisi che ha la pagina del report (D-201 resta lì).
+  - **Il dataset mostrato è l'ultimo leggibile**: qui è una riga in fondo alla pagina, «Dati del … (origine)»; se uno più recente non si legge, o se non se ne legge nessuno, la riga lo dice. La 07b2 la sostituisce con la sezione compatta.
+  - **Il caricatore risponde sempre coi dati, più `isEmpty`** (la sostanza di D-49 non cambia: le corse non finite da sole non bastano): lo stato vuoto disegna comunque le loro righe di stato (T-245).
+  - **Gli anni calcolati dal codice si leggono in un posto solo**, `derivedYearsOf` (`lib/datasets/derived-years.ts`), che nasce qui e serve alla 07b2 e alla 20.
+  - **La watchlist adotta qui il montaggio condiviso del righello**: è la stessa copia, con in più la valuta accanto ai valori.
+  - **Le analisi sul grafico del prezzo sono punti di una seconda serie**, non `ReferenceDot`: solo una serie alimenta il tooltip.
+  - **Dopo «Elimina» su una corsa non finita si resta sulla pagina**, che si rilegge.
+  - **Lo stato vuoto mostra prezzo e storico**: chi arriva da una ricerca vede comunque qualcosa del titolo.
+  - **Un prezzo in pence si scrive col codice della valuta accanto al numero**, non col formato di valuta di `Intl` (che legge `GBp` come sterline): il difetto è scritto in `doc/guide/yahoo.md`, e la 21 lo chiude per il portafoglio.
 
 ## 4. La soluzione
 
-### 4.1 `lib/stocks/stock-page-data.ts` (server-only, C-12)
+### 4.1 Il caricatore (`lib/stocks/stock-page-data.ts`, `server-only`)
 
 ```ts
+export type StockPageDataset = {
+  id: string;
+  createdAt: string;
+  origin: DatasetOrigin;
+  dataset: FinancialDataset;                 // no pasted blocks, no research notes: they never cross to the client
+  derivedYears: DerivedYears;                // from the stored warnings (lib/datasets/derived-years.ts)
+};
+
 export type StockPageData = {
   ticker: string;
   companyName: string;
-  analyses: SavedAnalysis[];                       // newest first, ANALYSIS_SUMMARY_SELECT (its eleven text blobs come back undefined)
-  latestDataset: { id: string; dataset: FinancialDataset; createdAt: string; ebitdaDerivedYears: number[] } | null;   // blocks/warnings stripped; ebitdaDerivedYears from the stored ebitda_derived warning (D-104)
-  analysisExtract: GroundedFinancials | null;      // readAnalysisExtract(latest analysis with values)
-  latestAnalysisResult: DeepValueResult | null;    // readSavedResult(resultJson) (keeps the server's `contract`, never throws) or parseDeepValueJson(reportMd) of the latest analysis with values, then hasFullTriple
-  positions: Position[];                           // open AND closed lots
-  onWatchlist: boolean;                            // the row has no margin since 2026-12-25 (T-125)
+  analyses: SavedAnalysis[];                 // finished, newest first, ANALYSIS_SUMMARY_SELECT (resultJson kept, no text blobs)
+  unfinished: Pick<SavedAnalysis, "id" | "ticker" | "runStatus" | "runStartedAt" | "runError" | "runPhase" | "createdAt" | "datasetId">[];
+  dataset: StockPageDataset | null;
+  hasUnreadableNewer: boolean;               // a row newer than `dataset` did not parse; with `dataset` null, none did
+  positions: Position[];                     // open and closed lots
+  onWatchlist: boolean;
   earnings: TickerSummaryInput["earnings"];
   dividendsReceivedEur: number | null;
+  isEmpty: boolean;                          // no finished analysis, lot, watchlist item or dataset row: unfinished runs do not count
 };
-export async function loadStockPageData(userId: string, ticker: string): Promise<StockPageData | null>;
+
+/** Everything the page of one ticker shows; `isEmpty` when the user has nothing on it. */
+export async function loadStockPageData(userId: string, ticker: string): Promise<StockPageData>;
 ```
 
-Query in `Promise.all`: `db.analysis.findMany({ where: { userId, ticker, runStatus: "done" }, orderBy createdAt desc, select: ANALYSIS_SUMMARY_SELECT })` (05c, D-87), una seconda `findMany` delle righe non `done` del ticker (`select: { id, ticker, runStatus, runStartedAt, runError, datasetId, runPhase, createdAt }`) per la riga di stato della pagina (C-23, C-26: la stessa riga di /analyses, che dalla 05e nomina la fase e sceglie fra ripresa e ripartenza con `retryPlanOf`; «Riprova»/«Rilancia»/«Elimina»; non conta per D-49 né per `analysisCount`) più, SOLO per `latestAnalysisWithValues`, una `findUnique` con `resultJson`, `reportMd`, `datasetId`, `groundingJson`; `latestFinancialDataset(userId, ticker)` (dai suoi `warnings` il loader tiene solo gli anni dell'avviso `ebitda_derived`, il cui `detail` è la lista di anni separati da virgola scritta da `researchToDataset`, in `ebitdaDerivedYears`; nessun avviso → `[]`); `db.position.findMany({ where: { userId, ticker } })` (aperte e chiuse); `db.watchlistItem.findFirst`; `db.earningsEstimate.findFirst`; `loadDividendTotals(userId)` (T-24: con `where: { userId }` e parse tollerante) → `.byTicker[ticker] ?? null`. `latestAnalysisResult` come in `app/analyses/[id]/page.tsx` (guida § 2.4): `readSavedResult(resultJson)` (tiene `contract`, `run` e `marginOfSafety`, che il sanificatore perderebbe), fallback `parseDeepValueJson(reportMd)`, poi `hasFullTriple`, con `resultJson` e `reportMd` letti dalla `findUnique` qui sopra, mai dalle righe di `ANALYSIS_SUMMARY_SELECT`, dove `reportMd` è `undefined` (owner, 2026-10-29, al ritiro della 02): un'analisi salvata prima del 2026-10-29 non ha `resultJson`, e il suo risultato vive solo nel `reportMd`. `companyName` = dall'analisi più recente, altrimenti dalla posizione, altrimenti dal watchlist item, altrimenti il ticker.
+Le letture, in un `Promise.all`, ognuna con `userId` nel `where`: le analisi finite (`runStatus: "done"`, `ANALYSIS_SUMMARY_SELECT`, `lib/analyses-select.ts:74`); le non finite (i soli campi sopra); `latestReadableDataset(userId, ticker)` (nuova in `lib/datasets/store.ts`: le cinque righe più recenti del titolo, la prima che `parseStoredDataset` legge, e se ne ha saltata una); lotti; voce di watchlist; `EarningsEstimate`; `loadDividendTotals(userId)` → il totale del titolo. Le righe diventano `SavedAnalysis` come nella route dell'Advisor (`app/api/ai/advisor/route.ts:108-113`: date in ISO), non come nel digest. `companyName`: dall'analisi più recente, poi da un lotto, poi dalla watchlist, poi il simbolo. `isEmpty` è vero solo se mancano analisi finite, lotti, voce di watchlist e dataset (D-49: le non finite da sole non bastano, ma restano in `unfinished`); una riga di dataset illeggibile conta come un dataset, quindi con sole righe illeggibili `isEmpty` è falso.
 
-### 4.2 Pagina e componenti (`components/stock/*`, tutti client; `valuation-section.tsx` in `components/report/`)
+`lib/datasets/derived-years.ts` (puro):
 
-- `app/stocks/[ticker]/page.tsx`: `safeDecode(raw)` restituisce `decodeURIComponent(raw)` o `raw` se lancia `URIError` (un `%` letterale); poi `tickerSchema.safeParse` → `notFound()` se non valido (le route dinamiche di Next 15 consegnano `params` già decodificati nella maggior parte dei casi: `safeDecode` è idempotente su un ticker senza `%`).
-- `stock-page.tsx`: contenitore; `useEffect` quote (`/api/quote/<t>`) + history (`/api/history/<t>?range=1y`) + `mounted`; `buildTickerSummary` lato client con `positions` aperte, `positionCurrency`, prezzo e valuta del quote → header + sezioni. Ogni stima per azione si scrive con `formatEstimate` (`lib/format-estimate.ts`, tre cifre, D-195), i prezzi e l'EPS e il DPS pubblicati con `priceDigits` (`lib/format.ts`, D-219); l'intervallo dei campioni (`samplesRange`, da `readLatestValuation`: il riepilogo non lo porta, C-28) sta solo accanto alla base intrinseca. Verdetto, prezzo d'acquisto, distanza e affidabilità vengono dal riepilogo, che dal 2026-12-24 li legge da `readLatestValuation` (C-28): la pagina e i suoi componenti non chiamano `getVerdict`, `getSignalStrength`, `verdictBasis` né il gross-up, e un righello riceve le zone dalla stessa lettura che ha dato il verdetto. Empty state: `t("stockPageEmptyTitle")` + prezzo live + CTA.
-- `stock-header.tsx`: nome, ticker, prezzo (`font-display`, accent), Δ giorno, `VERDICT_BADGE`, `<ReliabilityBadge reliability={summary.reliability} />` (09d2: ha preso il posto della pill «segnale debole»), badge posizione (azioni, PMC, P&L % solo se `holding.pnlPct != null`), P&L realizzato se ci sono solo lotti chiusi (`realizedPnlNative`), badge watchlist, `EarningsBadge` senza `onRefresh` (FUORI dai bottoni), dividendi ricevuti (`t("stockDividendsReceived")`).
-- `components/report/valuation-section.tsx`: `ValuationRuler` + `ComparisonTable` + `LensRangeLine` (l'intervallo delle lenti, che segue il livello) con `level` toggle, estratti da `analyses-list.tsx` (rifattorizzazione dichiarata, test di regressione sui valori del righello) e riusati da `/analyses` e dalla pagina titolo.
-- `estimates-history-chart.tsx` (T-29 g), `fundamentals-charts.tsx` (a: `ComposedChart` ricavi/EBITDA/utile barre + margini linee asse destro %, stime forward tratteggiate; la barra EBITDA di un anno in `latestDataset.ebitdaDerivedYears` è a contorno, con la legenda `t("stockEbitdaDerived")`: è un EBITDA calcolato dal codice come EBIT + D&A, D-104; su una banca o un'assicurazione EBITDA, debito netto e flusso libero sono nulli per scelta (C-34, 2026-12-25): il grafico va per profilo, coi campi nuovi (RoTE, patrimonio tangibile, CET1 o combined ratio; la RAB su una rete) — scelta adottata al ritiro della 05a, ribaltabile; b: FCF/|capex|/dividendi calcolati barre + ND/EBITDA linea; d: una `LineChart` per EV/EBITDA, P/E, P/B con `ReferenceArea` p25–p75, `ReferenceLine` mediana senza label, marker corrente di T-29 i), `per-share-section.tsx` (EPS barre + `<DividendOutlook result extract price position required />` di `components/report/dividend-outlook.tsx`: `required` è `requiredMethods(extract, result.run.profile, <azioni dei fatti dell'analisi>)` come in `components/analysis-detail-body.tsx`, sul dataset dell'analisi e non sul più recente, `null` senza `run.profile`; `result` è il `DeepValueResult` dell'ultima analisi, `position.currency` `string | null` come sul dettaglio; il grafico dei dividendi ci sta già dentro, una volta sola), `price-history-chart.tsx` (XAxis `type="number"`, `dataKey="t"` epoch ms, `scale="time"`, `domain={["dataMin","dataMax"]}`; `ReferenceDot x = Date.parse(createdAt.slice(0,10))`, `y = priceAtAnalysis`, solo se non null e dentro il dominio; tooltip: data, intrinseco base, verdetto all'epoca; toggle 1y/5y), `dataset-section-compact.tsx` («Dati del … (origine)» + `DatasetTables compact` + «Aggiorna»), `analyses-timeline.tsx` (data, metodo, MoS, buy target/intrinseco, lenti ✓, link `/analyses/[id]`), `stock-actions.tsx` («Analizza» → `window.location.href=/analyze?ticker=`; «Add to Watchlist»/«In Watchlist» → `POST /api/watchlist` con T-29 l, 409 → «In Watchlist»; «+ Posizione» → link a `/portfolio`). Ogni grafico: `<figure>` con `<div role="img" aria-label>` e tabella `sr-only` sorella, `SourceLegend`, tooltip con `SourceChip`, `isAnimationActive={false}`, token `--chart-*`.
-- Chiavi i18n EN/IT (§ 4.7): `stockPageEmptyTitle` («No saved data for this ticker yet»/«Nessun dato salvato per questo titolo»), `stockAnalyzeCta` («Analyze»/«Analizza»), `stockAddPositionCta` («+ Position»/«+ Posizione»), `stockDatasetAsOf` («Data as of»/«Dati del»), `stockDatasetLegacy` («legacy paste»/«paste precedente»), `stockDatasetRefresh` («Refresh data»/«Aggiorna dati»), `stockSectionValuation` («Valuation»/«Valutazione»), `stockSectionEstimates` («Estimate history»/«Storia delle stime»), `stockSectionFundamentals` («Fundamentals»/«Fondamentali»), `stockSectionPerShare` («Per share & dividends»/«Per azione e dividendi»), `stockSectionPrice` («Price history»/«Storico prezzo»), `stockSectionDataset` («Dataset»/«Dataset»), `stockSectionAnalyses` («Saved analyses»/«Analisi salvate»), `stockRange1y` («1y»), `stockRange5y` («5y»), `stockFundamentalsAria` («Revenue, EBITDA, net income and margins by fiscal year»/«Ricavi, EBITDA, utile netto e margini per esercizio»), `stockCashAria` («Free cash flow, capex, dividends and net debt to EBITDA»/«Free cash flow, capex, dividendi e debito netto su EBITDA»), `stockMultiplesAria` («Historical multiples with current marker»/«Multipli storici con marker corrente»), `stockPriceHistoryAria` («Daily close with analysis markers»/«Chiusure giornaliere con i marker delle analisi»), `stockEstimatesAria` («Saved estimates over time»/«Stime salvate nel tempo»), `stockDividendsReceived` («Dividends received»/«Dividendi ricevuti»), `stockDividendsComputed` («dividends (computed)»/«dividendi (calcolati)»), `stockEbitdaDerived` («EBITDA computed as EBIT + D&A»/«EBITDA calcolato come EBIT + D&A»), `stockRealizedPnl` («Realized P&L»/«P&L realizzato»).
+```ts
+/** The fiscal years of a stored dataset whose figure the company did not publish: computed by
+ *  the code, or the quote's share count. The first three keys are the dataset's own fields. */
+export type DerivedYears = { ebitda: number[]; freeCashFlow: number[]; tangibleBookValue: number[]; sharesFromQuote: number[] };
+export function derivedYearsOf(warnings: ReconciliationWarning[]): DerivedYears;
+```
 
-### 4.3 Seed e e2e
+`derivedYearsOf` legge gli anni dal `detail` (`"2023, 2024"`) per `ebitda_derived`, `fcf_derived` e `tbv_derived`, e da `fiscalYear` per `shares_from_quote`, il cui `detail` è «Yahoo Finance, 2026-12-01» (`lib/grounding/shares.ts:75`). Confronta il codice come `string` (`const code: string = w.code`): `tbv_derived` entra nell'unione dei codici con la 13a, e così il modulo compila anche prima di lei, con `tangibleBookValue` vuoto.
 
-- Banca Airone, `AIRN.MI` (seed della 09g, 2026-12-25: `e2e_ds_bank`, `e2e_an_bank`, profilo finanziario) → la pagina di una banca, coi suoi grafici.
-- Dataset web ORNT (05a, collegato a `e2e_an_panel_older`) + analisi panel (lenti) + posizione aperta ORNT → `/stocks/ORNT` completa (dividendi ricevuti 7,50 € dal seed della 01); `/stocks/FNCT.MI` (dataset paste con DPS 0.36…0.40, 2 lotti aperti, analisi legacy: nessun dividendo ricevuto); `/stocks/OKPI` (solo watchlist: ruler assente, header con badge watchlist, grafici assenti, CTA); `/stocks/PNGL.MI` (analisi legacy senza JSON + lotto chiuso: header con P&L realizzato, nessun ruler, nessun grafico); `/stocks/BQKA` come A → empty state (nessun dato di A) e NON i dati di B (decoy «Beta Quokka» assente); come B la mostra (coppia). `pages.spec.ts`: 5 test con query DB (conteggio analisi, PMC, dividendi ricevuti) vs testi; `page.waitForResponse(/\/api\/history\/ORNT/)` → `points.length === 250`; ogni link della 07a → `page.request.get(href)` → 200; su `/stocks/ORNT` la voce di nav «Saved Analyses» ha la classe attiva. `visual.spec.ts`: `stock-ornt` (ready `DECOY.panelCompany`), `stock-fnct` (ready `DECOY.groundedCompany`), `stock-empty` (ready = testo EN di `stockPageEmptyTitle`).
-- Stub `/api/history/*` già in `e2e/support/test.ts` (07a).
+`lib/ticker.ts`:
+
+```ts
+/** A ticker as a page or a route receives it in the URL, decoded; null when the escape is malformed. */
+export function decodeTicker(raw: string): string | null {
+  try { return decodeURIComponent(raw); } catch { return null; }
+}
+```
+
+### 4.2 La pagina (`app/stocks/[ticker]/page.tsx`, server)
+
+`auth()` → senza sessione `redirect("/login")`; `decodeTicker((await params).ticker)` → `null` o `tickerSchema` non valido → `notFound()`; `loadStockPageData`; `generateMetadata`: `${ticker} – Stock`. La pagina non chiama Yahoo dal server: prezzo e storico li chiede il client (`/api/quote`, `/api/history`), così gli stub dell'e2e li vedono.
+
+### 4.3 I componenti (`components/stock/`, client)
+
+- **`stock-page.tsx`**: lo stato `quote: "loading" | { price, currency, changePct } | "unavailable"` e lo storico; `readLatest(data.analyses, quote)` (C-36) e `buildTickerSummary` coi lotti aperti. Lo stato vuoto (`data.isEmpty`): `t("stockPageEmptyTitle")`, prezzo, storico, azioni e, se ce ne sono, le righe di stato di `unfinished` (lo stesso `analyses-timeline.tsx`).
+- **`stock-header.tsx`**: nome e simbolo; prezzo (`priceDigits`, col codice della valuta) e variazione del giorno; secondo `LatestRead.kind`: `valued` → badge del verdetto (`VERDICT_BADGE`) e `<ReliabilityBadge>`, tutti e due solo se `read.verdict != null` (`readValuation` calcola l'affidabilità anche senza un prezzo confrontabile, e da sola non dice niente: la regola di `lib/stocks/ticker-summary.ts:122`); con `read.currencyMismatch`, al loro posto, `t("verdictCurrencyMismatch")` con le due valute, come in `analyses-list.tsx:512-516`; prezzo d'acquisto e valore base con `formatEstimate`, l'intervallo dei campioni accanto alla base (`samplesRange`), la distanza; `unvaluable` → `<UnvaluableBadge>` (11) coi motivi; `none` → niente. Con `quote === "loading"` o `"unavailable"` niente verdetto né affidabilità. Poi: il badge della posizione (azioni, costo medio, guadagno % solo a valute uguali), il guadagno realizzato se ci sono solo lotti chiusi, il badge «in watchlist», `<EarningsBadge>` senza `onRefresh` e solo per una data futura (`isFutureEarnings`), i dividendi incassati. Nessun avviso sull'età dell'analisi: lo porta la 19.
+- **`components/report/valuation-section.tsx`** (estratto da `analyses-list.tsx`; lo usano `/analyses`, la watchlist e la pagina): `<ValuationSection read level onLevelChange currency? />` = `ValuationRuler` esteso coi segni (analisi e lenti, proiettati sul livello) + il selettore del livello, solo con un margine maggiore di zero + `ComparisonTable` + `LensRangeLine`. Tutto viene da `read` (`intrinsic`, `buyTarget`, `mosPercent`, `lensRange`, `price`, `currencyMismatch`: con valute diverse il prezzo non va sul righello) e da `presentAnalysts(read.analysis)`. `currency` la passa la sola watchlist, come oggi (`watchlist-client.tsx`, la costante `currency`). La riga del verdetto, la nota di valuta e il righello piccolo della scheda chiusa restano nelle due pagine. Sulla pagina del titolo compare solo con `kind: "valued"`; con `unvaluable` al suo posto `<UnvaluableCard>` (11).
+- **`price-history-chart.tsx`**: `LineChart` con asse X numerico (`type="number"`, `scale="time"`, dominio dal primo punto a **oggi**) e due serie. La prima, `<Line dataKey="close" connectNulls dot={false}>`, sono le chiusure. La seconda, `<Line dataKey="mark" stroke="none">` con un `dot` che ha riempimento e raggio suoi, sono le analisi: ogni analisi finita con `priceAtAnalysis`, dentro il dominio e con `sameCurrency(a.priceCurrency, history.currency)`, entra nei dati come punto `{ t, close: null, mark: a.priceAtAnalysis, analysis: a }`, in ordine di tempo fra le chiusure (il tooltip prende il punto per posizione). Un punto col solo `close: null` non aprirebbe il tooltip (`filterNull` toglie le voci nulle): per questo `mark` è una serie. I dati li prepara una funzione pura esportata, `priceChartPoints(history, analyses, now)`. Il tooltip legge `payload[0].payload.analysis`: data, valore base con `a.currency`, esito di allora: `readValuation(a, { price: a.priceAtAnalysis, currency: a.priceCurrency })`, o «non so valutarla» (`readUnvaluable`); con `verdict` nullo (prezzo di allora e analisi in due valute) nessun esito. Su un punto senza `analysis` il tooltip scrive la data e la chiusura (`priceDigits`, col codice della valuta dello storico). Selettore 1 anno / 5 anni. Se `/api/history` non risponde 200 (400 o 503) al posto del grafico c'è `t("stockPriceHistoryUnavailable")`, e il selettore resta: cambiare intervallo rifà la richiesta. `<figure>` con `role="img"` sul grafico e la tabella `sr-only` sorella (una riga per analisi segnata); `isAnimationActive={false}`; il colore `--chart-1`; la scheda porta `.print-report` (`AGENTS.md § Recharts`). L'etichetta dell'asse Y è il codice della valuta dello storico.
+- **`analyses-timeline.tsx`**: prima le non finite, ciascuna con `<AnalysisRunStatus>` (`components/analysis-run-status.tsx`; `onDelete` chiama la cancellazione e poi `router.refresh()`); poi le finite: data, metodo, l'esito, le lenti fatte, il collegamento a `/analyses/[id]`. L'esito ha tre casi, in quest'ordine: `readUnvaluable(a)` non nullo → «non so valutarla»; la terna dei valori → base e prezzo d'acquisto (`formatEstimate`); nessuno dei due (un'analisi salvata senza i suoi numeri) → `t("noValuationData")`, che c'è già.
+- **`dataset-line.tsx`**, in fondo: con `data.dataset`, `t("stockDatasetAsOf")`, la data e l'origine fra parentesi (`datasetOriginPaste`, `datasetOriginWeb`, `datasetOriginMerged`, che ci sono già), e sotto `t("stockDatasetUnreadable")` se `data.hasUnreadableNewer`; senza `data.dataset` e con `hasUnreadableNewer`, `t("stockDatasetNoneReadable")`; altrimenti niente.
+- **`stock-actions.tsx`**: «Analizza» (`window.location.href = /analyze?ticker=…`: gotcha 15 di `AGENTS.md`, mai `router.push`); «Aggiungi alla watchlist» / «In watchlist» (`POST /api/watchlist` con `{ ticker, companyName }`; 409 → «In watchlist»); «+ Posizione» (collegamento a `/portfolio`). Tutti `print:hidden`.
+- **I posti delle spec seguenti**, scritti come commenti di sezione e nient'altro: sotto la valutazione i grafici (07b2); accanto al verdetto l'avviso della 19; in fondo lo storico dei dati (20).
+- I sei cast `as Route` e i due commenti «The cast goes once the /stocks/[ticker] route exists» (`hub-client.tsx:192`, `analysis-detail-chrome.tsx:23`) si tolgono. `app/api/history/[ticker]/route.ts` usa `decodeTicker`.
+
+Chiavi nuove (EN / IT): `stockPageEmptyTitle` «No saved data for this ticker yet» / «Nessun dato salvato per questo titolo»; `stockAnalyzeCta` «Analyze» / «Analizza»; `stockAddPositionCta` «+ Position» / «+ Posizione»; `stockSectionValuation` «Valuation» / «Valutazione»; `stockSectionPrice` «Price history» / «Storico del prezzo»; `stockSectionAnalyses` «Saved analyses» / «Analisi salvate»; `stockRange1y` «1y» / «1 anno»; `stockRange5y` «5y» / «5 anni»; `stockPriceHistoryAria` «Daily close with a mark for each analysis» / «Chiusure giornaliere con un segno per ogni analisi»; `stockDividendsReceived` «Dividends received» / «Dividendi incassati»; `stockRealizedPnl` «Realized P&L» / «Guadagno realizzato»; `stockPriceUnavailable` «Price unavailable» / «Prezzo non disponibile»; `stockDatasetUnreadable` «A newer dataset of this ticker could not be read: the one shown is the latest readable.» / «Un dataset più recente di questo titolo non si legge: quello mostrato è l'ultimo leggibile.»; `stockDatasetNoneReadable` «The datasets of this ticker could not be read.» / «I dataset di questo titolo non si leggono.»; `stockDatasetAsOf` «Data as of» / «Dati del»; `stockPriceHistoryUnavailable` «Price history unavailable» / «Storico del prezzo non disponibile».
+
+### 4.4 Il seed e l'e2e
+
+I titoli che servono ci sono già: `ORNT` (analisi con le lenti, lotto aperto, dataset), `FNCT.MI` (due lotti, dividendi incassati), `AIRN.MI` (banca), `OKPI` (solo watchlist), `PNGL.MI` (un lotto chiuso e un'analisi finita senza valori), `CAPR` (solo dataset), `NSCA` (corse non finite, con dataset e watchlist), `NVAL` e `DWEK` (dalla 11), `BQKA` (dell'utente B). `LMRA` non si usa (lo svuota `authorization.spec.ts`). `e2e/pages.spec.ts`: una prova per ciascuno dei casi di T1, T2, T3, T6 che questi titoli coprono (`PNGL.MI`: guadagno realizzato e il testo di `noValuationData` nell'elenco; `CAPR`: la riga «Dati del»), e che ogni collegamento verso `/stocks/` presente nelle pagine del seed risponda 200. I soli lotti chiusi e le sole corse non finite non hanno un titolo nel seed: li prova `stock-page-data.test.ts`. `e2e/visual.spec.ts`: `stock-ornt`, `stock-nval`, `stock-empty`, a 1280 e 390.
 
 ## 5. Vincoli e trappole
 
-- **e2e: `getQuote` lato server durante e2e colpirebbe Yahoo**: la pagina NON chiama `getQuote` nel server component: prezzo e storico via fetch client (`/api/quote`, `/api/history` stubbati).
-- **Hydration**: ogni formattazione `Intl` senza lingua nei client con props server → `mounted`; con `useLanguage().locale` (`formatEstimate`) non serve (T-183).
-- **Gotcha #24**: `EarningsBadge` e i link fuori dai `<button>`.
-- **`.rtable`** per `DatasetTables compact` e `ComparisonTable`.
-- **Dense data (DESIGN.md)**: una sezione per card, label doctrine, `Signal Blue` solo su prezzo e CTA; i grafici usano `--chart-*` (`app/globals.css`).
-- **Recharts in jsdom**: polyfill `ResizeObserver` in ogni file di test che monta un grafico (`vitest.setup.ts` non lo fa: `AGENTS.md › Recharts Patterns`, «Chart tokens, accessibility, tests»; esempio `__tests__/dividend-outlook.test.tsx`); `vi.mock("recharts", …)` con `createElement` e `ResponsiveContainer` a dimensioni fisse 800×300; le asserzioni sono su tabelle sr-only e aria, mai sull'SVG.
-- **N+1**: tutte le query in `Promise.all`.
-- **Typed routes**: la route esiste: i sei cast `as Route` dei link verso `/stocks/` spariscono (`git grep "as Route" -- components`: `analyses-list.tsx`, `watchlist-client.tsx`, `hub-client.tsx`, `analysis-detail-chrome.tsx`, due in `portfolio-list.tsx`), con i due commenti «The cast goes once the /stocks/[ticker] route exists» di hub e breadcrumb.
-- **Stampa**: la pagina titolo non è pensata per la stampa; la nav e le azioni sono `print:hidden`, il resto stampa com'è (nessuna baseline print).
-- **Mobile 390 px**: nessuno scroll orizzontale (`ComparisonTable`/`DatasetTables` in `.rtable`, grafici in `ResponsiveContainer`); provato nel visual phone.
+- **Position-blind.** Qui vuol dire che: la pagina mette accanto posizione e valutazione **a schermo**; niente di ciò che carica entra in un prompt. «Analizza» passa il solo simbolo.
+- **Il modello dichiara, il codice verifica.** Qui vuol dire che: nessun componente calcola un verdetto suo; `getVerdict`, `getSignalStrength` e il margine non si chiamano fuori da `valuation-read.ts` (`AGENTS.md:322`).
+- **Valute** (regola 13): guadagno, distanza e segni sul grafico solo a valute uguali; mai una conversione. `priceAtAnalysis` è nella valuta della quotazione di allora, `priceCurrency`, non in quella dell'analisi, `currency` (`types/analysis.ts:98-99`): un prezzo in pence sta su uno storico in pence anche se l'analisi è in sterline, e allora il segno c'è e il verdetto no.
+- **I frazionamenti nello storico del prezzo: si prova per primo.** `getPriceHistory` prende `close` da Yahoo (`lib/yahoo-client.ts:200`), e il codice non dice se è rettificato. Prima di scrivere il grafico si chiede `/api/history/<titolo>?range=5y` sull'app isolata (§ 7) per un titolo che ha frazionato le azioni negli ultimi cinque anni e si confronta una chiusura di prima col prezzo di allora. Il grafico non cambia in nessuno dei due casi; cambia la frase del limite in `doc/guide/yahoo.md`: rettificato → «il segno di un'analisi fatta prima di un frazionamento sta lontano dalla linea»; non rettificato → «al frazionamento la linea fa un salto».
+- **Che cosa attraversa il confine col client**: mai i blocchi incollati, mai le note di ricerca, mai un `reportMd`; `resultJson` sì (lo leggono affidabilità e campioni).
+- **Hydration**: i formati `Intl` senza lingua dietro `mounted`; `formatEstimate` con la lingua del contesto non ne ha bisogno.
+- **Recharts in jsdom**: polyfill di `ResizeObserver` nel file di test, `vi.mock("recharts", …)` con contenitore a dimensioni fisse; le asserzioni sulla tabella `sr-only`, mai sull'SVG. Un'analisi fuori dal dominio la toglie `priceChartPoints`, non Recharts: il conto dei segni nei test si fa sul dominio, non con una cifra (le date del seed invecchiano).
+- **Le date del seed cadono anche di sabato e domenica** (l'analisi di `ORNT` è di una domenica): per questo l'asse è numerico.
+- **`.card` taglia i figli posizionati** (`overflow: hidden`): il tooltip vicino al bordo si guarda a 390.
+- **Nessuna query N+1**: tutte in un `Promise.all`.
 
-## 6. Test
+## 6. I test
 
-| Livello | File | Caso | Mutazione |
+| Livello | File | Che cosa prova | La mutazione che lo rende rosso |
 |---|---|---|---|
-| unit (route) | `stock-page-data.test.ts` (db mockato) | null senza niente; solo dataset → non null; solo lotti chiusi → non null; companyName fallback; `dividendsReceivedEur` dal totale per ticker; `latestAnalysisResult` con `resultJson` corrotto → null senza throw; riga vecchia (`resultJson` null, fence nel `reportMd` della `findUnique`) → il risultato della fence | tornare a «null senza posizioni aperte»; leggere `reportMd` dalle righe della summary select |
-| component | `fundamentals-charts.test.tsx` | tabella sr-only con una riga per anno; margini e dividendi calcolati; grafico con serie tutte null non montato; marker P/E solo con valute uguali | — |
-| component | `price-history-chart.test.tsx` | una riga sr-only per analisi dentro il dominio; analisi fuori range o senza `priceAtAnalysis` assente | — |
-| component | `stock-header.test.tsx` | badge posizione con P&L; valuta diversa → P&L assente; lotti chiusi → realizzato; `EarningsBadge` senza bottone AI | — |
-| regression | `valuation-section.test.tsx` | righello /analyses identico prima/dopo l'estrazione (fixture ORNT) | — |
-| e2e | `pages.spec.ts` (+5), `visual.spec.ts` (+3) | § 4.3 | — |
+| Server | `__tests__/stock-page-data.test.ts` (`db` finto) | `isEmpty` vero senza niente; falso col solo dataset, coi soli lotti chiusi, con la sola watchlist, con sole righe di dataset illeggibili (`dataset` nullo e `hasUnreadableNewer` vero); le sole corse non finite danno `isEmpty` vero e restano in `unfinished`; ogni query porta `userId`; il dataset più recente illeggibile → il precedente e `hasUnreadableNewer`; i blocchi e le note non sono nel risultato; `derivedYears` dagli avvisi | `latestFinancialDataset` al posto della lettura a cinque righe |
+| Puro | `__tests__/ticker.test.ts` | `decodeTicker("%5EGSPC")` → `^GSPC`; `"ENI.MI"` invariato; `"%E0%A4%A"` → `null` | restituire il testo grezzo |
+| Puro | `__tests__/derived-years.test.ts` | `ebitda_derived` con «2023, 2024» → i due anni; `shares_from_quote` con `fiscalYear` 2024 e `detail` «Yahoo Finance, 2026-12-01» → `sharesFromQuote: [2024]`; `tbv_derived` → `tangibleBookValue`; nessun avviso → quattro elenchi vuoti | leggere il `detail` di `shares_from_quote` |
+| Componente | `__tests__/stock-header.test.tsx` | i tre esiti di `readLatest`; prezzo in caricamento e prezzo `"unavailable"` → niente verdetto né affidabilità; quotazione in un'altra valuta dall'analisi → niente verdetto né affidabilità, e la nota con le due valute; lotto in un'altra valuta → niente guadagno; soli lotti chiusi → realizzato; data dei risultati passata → nessun badge; nessun pulsante che lanci AI | mostrare l'affidabilità durante il caricamento |
+| Regressione | `__tests__/valuation-section.test.tsx` | i valori del righello e della tabella di `/analyses` e della watchlist identici prima e dopo l'estrazione, ai due livelli; il selettore assente con margine zero; `currency` accanto ai valori solo se passata | — |
+| Componente | `__tests__/price-history-chart.test.tsx` | una riga per analisi dentro il dominio; fuori dominio, senza prezzo, con `priceCurrency` diversa dallo storico o nulla: assente; prezzo di allora e storico in GBp con analisi in GBP → segno presente e nessun verdetto; `priceChartPoints` in ordine di tempo; il dominio arriva a oggi; storico non disponibile → la frase, e il selettore rifà la richiesta | dominio `dataMax`; passare `a.currency` come valuta del prezzo di allora |
+| Componente | `__tests__/analyses-timeline.test.tsx` | la riga di stato per una corsa non finita; «non so valutarla» sulla riga giusta; un'analisi finita senza valori e senza `run.unvaluable` → il testo di `noValuationData` | concludere «nessun valore» prima di `readUnvaluable` |
+| Componente | `__tests__/dataset-line.test.tsx` | data e origine; l'avviso con un dataset più recente illeggibile; la frase quando nessuno si legge; niente senza dataset | — |
+| e2e | `e2e/pages.spec.ts`, `e2e/visual.spec.ts` | § 4.4 | — |
 
-## 7. Collaudo (WORKFLOW.md § 2)
+## 7. Il collaudo
 
-| Fase | Che cosa | Esito atteso |
-|---|---|---|
-| A | baseline + `e2e:visual:update` | verde |
-| B | seed; `/stocks/ORNT` (script) → `waitForResponse` su `/api/history/ORNT` con 250 punti | come dichiarato |
-| C | script: `/stocks/ORNT` → header con prezzo 150, verdetto, 2 analisi, badge posizione (PMC dal DB), dividendi ricevuti 7,50 €, grafici con legenda fonti (host `ir.ornitorinco.example` e «unverified»), timeline con 2 link; `/stocks/OKPI` → solo watchlist; `/stocks/PNGL.MI` → P&L realizzato; `/stocks/BQKA` → empty | come dichiarato |
-| D | `/stocks/<21 caratteri>` → 404; `/stocks/ORNT` senza sessione → redirect `/login` | come dichiarato |
-| E | `/stocks/BQKA` come A non mostra «Beta Quokka» (coppia: come B la mostra) | come dichiarato |
-| Run reale (D-24) | sull'isolato: stadio 1 + stadio 2 su un ticker scelto dall'owner, col suo OK (≈ 1,5 $: è una chiamata a pagamento, il solo passo suo in questa sessione) + un lotto inserito da `/portfolio`: `/stocks/<ticker>` con quote live, storico 1y/5y, multipli con marker corrente | come dichiarato |
-| F | **prima e dopo** (obbligo 5), a 1280 e a 390 (a 390 nessuno scroll orizzontale): `/stocks/ORNT`, `/stocks/FNCT.MI`, `/stocks/OKPI`, `/stocks/PNGL.MI`, `/stocks/BQKA` (vuota) e `/stocks/<reale>` dalla run, nuove, col solo «dopo»; `/analyses` col righello di ORNT; l'hub coi 3 ticker, il portafoglio e la watchlist, da cui partono i link | le pagine nuove mostrano ciò che dichiara la fase C; `/analyses`, hub, portafoglio e watchlist sono identiche, e i loro link aprono la pagina (prima, un 404) |
-| G | ripristino | — |
+- **A**: `ci:local` verde; fotografie **prima** di `/analyses` (il righello di `ORNT`), della home, del portafoglio e della watchlist, a 1280 e 390.
+- **B–E**: come utente A: `/stocks/ORNT` (intestazione, righello, storico coi segni, due analisi), `/stocks/NVAL` (l'esito, nessun righello), `/stocks/OKPI` (sola watchlist), `/stocks/PNGL.MI` (guadagno realizzato, analisi senza valori), `/stocks/CAPR` (solo dataset: la riga «Dati del»), `/stocks/NSCA` (riga di stato), `/stocks/BQKA` (vuota: i dati sono di B; come B si vedono), `/stocks/%5EGSPC`, un simbolo di 21 caratteri (404), senza sessione (`/login`).
+- **L'analisi vera, senza spesa** (T-245): sul database isolato del comando (`prove.db`, porta 3200) c'è almeno un titolo analizzato dalle spec precedenti: la sua pagina si apre con la quotazione vera, a 1280 e 390. Sulla stessa app isolata, prima di scrivere il grafico, si fa la prova dei frazionamenti di § 5.
+- **Dopo**: le pagine nuove (solo «dopo»); `/analyses`, home, portafoglio e watchlist identiche a prima, coi collegamenti che ora aprono la pagina.
+- **Impatto su chi usa l'app**: i collegamenti ai titoli smettono di dare 404.
+- **Passo dell'elenco chiuso dell'obbligo 4**: nessuno.
 
 ## 8. Messa in esercizio
 
-Nessun DDL, e nessun deploy in sessione: la pubblicazione è la promozione di fine serie, dell'owner (D-159). Prima visita reale → nessuna misura DB; voce in CLAUDE.md § Last Updated (sostituisce la precedente).
+Nessun DDL.
 
 ## 9. Documentazione
 
-- `doc/guide/valutazione.md § Pagina titolo` (loader, sezioni, formule dei grafici, fonti); nel § 2.10 la frase «No page calls it yet» si riscrive (la pagina titolo chiama `/api/history`) e fra i lettori del riepilogo entra la pagina.
-- `CLAUDE.md` (un indice dal 2026-11-21, D-145; misurare con la misura della regola 3): una riga nuova nella tabella «Current Features», «Stock page (`/stocks/[ticker]`)», con la domanda a cui risponde e il rimando a `doc/guide/valutazione.md § Pagina titolo` (≤ 200 caratteri); «Architecture» › Frontend: `/stocks/[ticker]` (+20); le due righe di «Not yet present» del § 10 (T-21, ≈ +200); la riga «No page at `/stocks/[ticker]` …» di «Not yet present», scritta dalla 07a, si TOGLIE (≈ −140). Saldo ≈ +280. Il dettaglio della pagina sta nella guida (voce sopra); `doc/guide/shell.md § Hub` non cambia. Misura finale riportata.
-- `AGENTS.md` (saldo zero): «Design System › Shared valuation ruler»: `valuation-section.tsx` è il riferimento (sostituisce la frase «/analyses is the reference implementation»); Recharts: i tre pattern (asse tempo + ReferenceDot; bande p25/p75; sr-only sorella) in tre righe al posto delle tre righe di «ReferenceLine label clipping» (ormai riassunte nella prima). Sulle righe esistenti dell'albero di § Directory Structure (nessuna riga nuova): `stocks/[ticker]` nella riga `app/`, `stock/` nella riga `components/`.
-- `README.md`: la pagina titolo nelle feature; dalla riga «Saved Analyses by Ticker» esce «which arrives with the next release» (scritta dalla 07a: la pagina ora c'è).
-- `Draft Release Temp.md`: «New stock page: everything about a ticker in one place — valuation ruler, the lenses' range, estimate history, fundamentals charts with source chips, dividends, price history, dataset tables».
-- Indice: lo stato in tutti i posti della regola 4; la spec si cancella nello stesso commit.
+- `doc/guide/analisi-salvate.md` (ha posto: `valutazione.md` è vicino al tetto delle 400 righe): un paragrafo «The stock page» (il caricatore, che cosa attraversa il confine, le sezioni, la regola del prezzo, il dataset leggibile). In `valutazione.md` § 2.10 si riscrivono «Readers today: the Advisor's prompt and the Hub's recent strip» (:223) e «No page calls it yet.» (:225). `doc/guide/yahoo.md`: il limite dei frazionamenti nello storico, con la frase che la prova di § 5 ha scelto.
+- `CLAUDE.md`: una riga in «Current Features» («Stock page (`/stocks/[ticker]`)», la domanda, il rimando); «Architecture» › Frontend; da § Not yet present si toglie «No page at `/stocks/[ticker]`…» (D-224); «Last Updated». `AGENTS.md`: `stocks/[ticker]` e `stock/` sulle righe dell'albero; «Shared valuation ruler»: il riferimento è `valuation-section.tsx`; saldo zero.
+- `README.md`: la pagina fra le funzioni. `Draft Release Temp.md`: una voce.
+- Indice: C-12 guadagna il caricatore con questa forma; riga B1.
 
-## 10. Fuori ambito, dichiarato
+## 10. Fuori ambito
 
-- Redesign visivo, palette dataviz definitiva, a11y del righello → **08a/08b**.
-- Confronto fra titoli (ex Compare) → `CLAUDE.md § Not yet present` (scritto da questa spec).
-- Earnings AI dalla pagina titolo → `CLAUDE.md § Not yet present` (scritto da questa spec).
+| Che cosa | Erede |
+|---|---|
+| I grafici dei fondamentali per profilo, dei multipli, della storia delle stime; la tabella compatta del dataset; la scheda dei dividendi sulla pagina | 07b2 |
+| L'avviso «analisi superata» accanto al verdetto | 19 |
+| Lo storico dei dataset e le ipotesi contro il consuntivo | 20 |
+| Il prezzo in pence diviso per 100 nei valori del portafoglio | 21 |
+| Un confronto fra titoli; la ricerca AI delle date dalla pagina | chiusi per scelta (D-270, D-271) |
+| L'aspetto definitivo | 08b2 |
 
-## 11. Come si implementa
+---
 
-`/implementa doc/evoluzioni/07b-pagina-titolo.md`
-
-> Modello: Claude Opus 5.5, effort `xhigh`. Taglia: L (loader + pagina + 10 componenti + seed/e2e/visual). Una sessione, un branch, un commit.
-
-Oltre ai passi del comando, questa spec chiede:
-
-Prima di tutto: una sessione di pianificazione riscrive questa spec dopo la 09g (indice § 8).
-Se non è ancora successo, fermati e dimmelo.
-
-Leggi la spec INTERA, DESIGN.md, PRODUCT.md, doc/guide/valutazione.md e, nell'indice della
-serie doc/evoluzioni/00-INDICE.md, D-3, D-17, D-18, D-21, D-23, D-24, D-25, D-48, D-49; T-17,
-T-20, T-29; C-12, C-13, C-16, C-17. Carica la skill dataviz prima dei grafici.
-
-Grep di partenza: buildTickerSummary, ReliabilityBadge, formatEstimate (09d2),
-getCachedPriceHistory, isNavActive, stub /api/history (07a), loadDividendTotals (01),
-ANALYSIS_SUMMARY_SELECT (02), sameCurrency (03), latestFinancialDataset, readAnalysisExtract,
-DatasetTables, SourceChip (04), DividendOutlook, DividendChart, SourceLegend, --chart-1 (06):
-se mancano, fermati.
-
-Ordine: (1) baseline + e2e:visual:update; (2) loader + test; (3) valuation-section estratta
-con test di regressione; (4) pagina + componenti + i18n; (5) seed/e2e/visual (3 schermate
-nuove); (6) collaudo § 7 con la run reale (chiedimi ticker e OK); (7)
-guida/CLAUDE.md/AGENTS.md/README misurati.
-
-Titolo del commit: "feat: stock page with valuation summary, fundamentals and price charts" (≤ 72 caratteri)
+`/implementa doc/evoluzioni/07b-pagina-titolo.md` · Opus 5.6 · medium · L · una pagina nuova col suo caricatore, sei componenti, un componente estratto da `/analyses` e dalla watchlist con la sua prova di regressione, e l'e2e su dieci titoli del seed.
