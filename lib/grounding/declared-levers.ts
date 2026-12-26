@@ -108,11 +108,16 @@ export function checkCostOfCapital(c: CostOfCapital | undefined, assumedWacc: nu
   return { code, status: ok ? "pass" : "fail", detail };
 }
 
+/** Today's share count: the web update's, else the dataset's (sharesToday of its last row). A
+ *  published zero is a count nobody found. */
+export function todayShares(found: number | null | undefined, latestRow: number | null | undefined): number | undefined {
+  return [found, latestRow].find((v): v is number => num(v) && v > 0);
+}
+
 /** The base bridge's shares against today's: judged from the contract that defines them, before
  *  it only shown. Null without a bridge, or without any count to compare with. */
 function sharesDistance(used: number | undefined, found: number | undefined, latestRow: number | null | undefined, contract: number): { detail: string; isJudged: boolean; isWithin: boolean } | null {
-  // A published zero is a count nobody found.
-  const today = [found, latestRow].find((v): v is number => num(v) && v > 0);
+  const today = todayShares(found, latestRow);
   if (used === undefined || today === undefined) return null;
   const isJudged = contract >= SHARES_CONTRACT;
   const percent = (rel(used, today) * 100).toFixed(isJudged ? 2 : 1);
@@ -234,22 +239,26 @@ type EquityBridge = Pick<ValuationBridge, "driverValue" | "driverYear" | "shares
  *  the base came out a tenth too high with every other check green (2026-12-25). The cross-check
  *  is compared per share, since its driver may be written as an EPS, and it may add what the
  *  excess capital earns: at most the cost of equity on it.
- *  @returns `whole`: the company's income, what the excess earns included where a P/E says it. */
-function checkOneNetIncome(basis: LeverBasis & { roe: number }, base: EquityBridge, peBridge: Pick<ValuationBridge, "driverValue" | "shares"> | undefined, costOfEquity: number | null | undefined): { ok: boolean; whole: number | null; parts: string[] } {
+ *  @returns `whole`: the company's income, what the excess earns included where a P/E says it, and
+ *  how much of it may be the `rounding` of an EPS. */
+function checkOneNetIncome(basis: LeverBasis & { roe: number }, base: EquityBridge, peBridge: Pick<ValuationBridge, "driverValue" | "shares"> | undefined, costOfEquity: number | null | undefined): { ok: boolean; whole: number; rounding: number; parts: string[] } {
   const income = basis.normalizedNetIncome;
-  if (!num(income) || income <= 0) return { ok: false, whole: null, parts: ["the net income the return stands on is not declared"] };
+  if (!num(income) || income <= 0) return { ok: false, whole: 0, rounding: 0, parts: ["the net income the return stands on is not declared"] };
   const implied = (basis.roe / 100) * base.driverValue;
   const parts = [`${exact(basis.roe, 1)}% × ${amount(base.driverValue)} = ${amount(implied)} vs normalized net income ${amount(income)}`];
   let ok = within(rel(implied, income), 0, DRIVER_TOLERANCE);
   let whole = income;
+  let rounding = 0;
   if (peBridge && peBridge.shares !== 0 && base.shares !== 0) {
     const crossIncome = (peBridge.driverValue / peBridge.shares) * base.shares;
     const onExcess = ((base.excessCapital ?? 0) * (costOfEquity ?? 0)) / 100;
     ok &&= crossIncome >= income * (1 - DRIVER_TOLERANCE) - FLOAT_SLACK && crossIncome <= (income + onExcess) * (1 + DRIVER_TOLERANCE) + FLOAT_SLACK;
     parts.push(`the P/E cross-check's ${amount(crossIncome)}`);
     whole = Math.max(income, crossIncome);
+    // Half a cent a share at most (JSON drops a trailing zero: 0.70 is 0.7), and never under the declared income.
+    rounding = Math.min(whole - income, Math.min(CENT_ROUNDING, halfLastDecimal(peBridge.driverValue) / Math.abs(peBridge.shares)) * base.shares);
   }
-  return { ok, whole, parts };
+  return { ok, whole, rounding, parts };
 }
 
 type BankYear = { fiscalYear: number; rote: number | null; tangibleBookValue: number | null; netIncome: number | null; totalEquity: number | null; sharesDiluted: number | null };
@@ -282,8 +291,9 @@ type BookCheck = { ok: boolean; isSeen: boolean; part: string };
 /** The driver against the book the company reports at the end of its last fiscal year, the only
  *  date every run can agree on (four valuations of one bank had used three, 2026-12-26). Where the
  *  dataset has no tangible book, the whole one is the most it can be. Shares that have moved since
- *  that year need a book moved with them, and nothing here can say by how much. */
-function checkBankBook(base: EquityBridge, rows: BankYear[], isComparable: boolean): BookCheck {
+ *  that year need a book moved with them: how much nothing here can say, only when it is too much.
+ *  @param today today's count, not the bridge's: a wrong one there would excuse a wrong book. */
+function checkBankBook(base: EquityBridge, rows: BankYear[], isComparable: boolean, today: number | undefined): BookCheck {
   const excess = base.excessCapital ?? 0;
   const book = base.driverValue + excess;
   const row = rows.at(-1);
@@ -291,17 +301,26 @@ function checkBankBook(base: EquityBridge, rows: BankYear[], isComparable: boole
   if (row && base.driverYear !== row.fiscalYear) return { ok: false, isSeen: false, part: `${used} of ${base.driverYear}: the last reported year is ${row.fiscalYear}` };
   const unclear = (part: string): BookCheck => ({ ok: true, isSeen: false, part });
   if (!isComparable) return unclear("driver not compared: two currencies, or an unknown one");
-  const moved = row?.sharesDiluted ? rel(base.shares, row.sharesDiluted) : 0;
-  const sinceThen = `not checked: today's shares are ${(row?.sharesDiluted ? (base.shares / row.sharesDiluted - 1) * 100 : 0).toFixed(1)}% from the average of ${base.driverYear}, and an operation after the year end moves the book with them`;
-  if (moved > DRIVER_TOLERANCE + FLOAT_SLACK) return unclear(`${used} ${sinceThen}`);
+  const average = row?.sharesDiluted;
+  const ratio = average && today ? today / average : 1;
+  // Ten times the average is another scale and moves no book. Twice it may be a split, which moves
+  // none, or a merger, which moves it as much: at that distance almost any book is explained.
+  const move = ratio > 0.1 && ratio < 10 ? ratio - 1 : 0;
+  const moved = Math.abs(move);
+  const sinceThen = `not checked: today's shares are ${(move * 100).toFixed(1)}% from the average of ${base.driverYear}, and an operation after the year end moves the book with them`;
+  const explainedBy = (change: number) => DRIVER_TOLERANCE + change * BOOK_PER_SHARE_MOVE + FLOAT_SLACK;
   if (row?.tangibleBookValue) {
     const distance = rel(book, row.tangibleBookValue);
-    if (moved > 0 && distance > DRIVER_TOLERANCE + FLOAT_SLACK && distance <= DRIVER_TOLERANCE + moved * BOOK_PER_SHARE_MOVE) return unclear(`${used} ${sinceThen}`);
-    return { ok: within(distance, 0, DRIVER_TOLERANCE), isSeen: true, part: `${used} vs tangible book ${amount(row.tangibleBookValue)} (${base.driverYear})` };
+    const isMatch = within(distance, 0, DRIVER_TOLERANCE);
+    const isExplained = moved > 0 && distance <= explainedBy(moved);
+    if (isExplained && (!isMatch || moved > DRIVER_TOLERANCE + FLOAT_SLACK)) return unclear(`${used} ${sinceThen}`);
+    return { ok: isMatch, isSeen: true, part: `${used} vs tangible book ${amount(row.tangibleBookValue)} (${base.driverYear})` };
   }
   const missing = `no tangible book value for ${base.driverYear} in the dataset`;
   if (!row?.totalEquity) return unclear(`${missing}: the driver is not checked`);
-  return { ok: book <= row.totalEquity * (1 + DRIVER_TOLERANCE) + FLOAT_SLACK, isSeen: false, part: `${missing}: ${used}, at most the whole book ${amount(row.totalEquity)}` };
+  // Only more shares make room for a larger book: a buyback takes from it.
+  const isOverEquity = book > row.totalEquity * (1 + DRIVER_TOLERANCE) + FLOAT_SLACK;
+  return { ok: book <= row.totalEquity * (1 + explainedBy(Math.max(move, 0))), isSeen: false, part: `${missing}: ${used}, at most the whole book ${amount(row.totalEquity)}${moved > DRIVER_TOLERANCE || (moved > 0 && isOverEquity) ? `, moved with the shares (${(move * 100).toFixed(1)}% from that year's average)` : ""}` };
 }
 
 /** Banks and insurers only. Three things the justified multiple rests on: the return the model
@@ -310,15 +329,15 @@ function checkBankBook(base: EquityBridge, rows: BankYear[], isComparable: boole
  *  bridge adds apart. The multiple's own arithmetic is lever_basis.
  *  @param rows the dataset's fiscal years, ascending.
  *  @param isDriverComparable false when the bridge and the dataset are in two currencies, or in an unknown one.
- *  @param peBridge the cross-check's bridge, when it is a P/E. */
+ *  @param options.peBridge the cross-check's bridge, when it is a P/E.
+ *  @param options.today today's share count (todayShares). */
 export function checkJustifiedPtbv(
   basis: LeverBasis | undefined,
   base: EquityBridge | undefined,
   rows: BankYear[],
   contract: number,
   isDriverComparable: boolean,
-  peBridge?: Pick<ValuationBridge, "driverValue" | "shares">,
-  costOfEquity?: number | null
+  { peBridge, costOfEquity, today }: { peBridge?: Pick<ValuationBridge, "driverValue" | "shares">; costOfEquity?: number | null; today?: number } = {}
 ): Gate {
   const code = "justified_ptbv" as const;
   if (contract < PTBV_CONTRACT) return { code, status: "unavailable", detail: BEFORE_THIS_CHECK };
@@ -328,7 +347,7 @@ export function checkJustifiedPtbv(
     return history.length === 0 ? { code, status: "unavailable", detail: noHistory } : { code, status: "fail", detail: "no justified multiple declared" };
   }
   const income = checkOneNetIncome({ ...basis, roe: basis.roe }, base, peBridge, costOfEquity);
-  const driver = checkBankBook(base, rows, isDriverComparable);
+  const driver = checkBankBook(base, rows, isDriverComparable, today);
   const parts = [...income.parts, driver.part];
   if (history.length === 0) return { code, status: income.ok && driver.ok ? "unavailable" : "fail", detail: [noHistory, ...parts].join(" · ") };
   // The published returns are on the whole book, excess included: the assumed one is brought there.
@@ -336,10 +355,11 @@ export function checkJustifiedPtbv(
   const book = base.driverValue + excess;
   // The income the multiple stands on: "roe" times the driver where it is more than the declared one,
   // but for the rounding of "roe" to one decimal.
-  const earned = Math.max(income.whole ?? 0, ((basis.roe - RATE_TOLERANCE_PP) / 100) * base.driverValue);
+  const fromReturn = ((basis.roe - RATE_TOLERANCE_PP) / 100) * base.driverValue;
   const highest = Math.max(...history);
-  const ceiling = book > 0 ? checkCeiling(earned, book, highest, rows, isDriverComparable) : { onTheirBasis: basis.roe, isOver: true, isUnclear: false };
-  const comparable = ceiling.onTheirBasis;
+  const ceiling = book > 0 ? checkCeiling(Math.max(income.whole - income.rounding, fromReturn), book, highest, rows, isDriverComparable) : { onTheirBasis: basis.roe, isOver: true, isUnclear: false };
+  // Shown as declared: the rounding is for the comparison alone.
+  const comparable = book > 0 ? checkCeiling(Math.max(income.whole, fromReturn), book, highest, rows, isDriverComparable).onTheirBasis : basis.roe;
   const onTheirBasis = Math.abs(comparable - basis.roe) >= 0.05 ? ` (${exact(Number(comparable.toFixed(2)), 1)}% on the basis of the reported ones)` : "";
   parts.unshift(`RoTE assumed ${exact(basis.roe, 1)}%${onTheirBasis} · reported ${exact(Math.min(...history), 1)}–${exact(highest, 1)}% over ${history.length}y${ceiling.isUnclear ? ": above them on this book, not on the income of those years" : ""}`);
   const isOk = income.ok && driver.ok && (!ceiling.isOver || ceiling.isUnclear);

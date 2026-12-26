@@ -132,6 +132,12 @@ describe("checkJustifiedPtbv", () => {
     expect(gate("justified_ptbv", wrong, { extract: unknown })).toMatchObject({ status: "unavailable", detail: expect.stringContaining("driver not compared: two currencies, or an unknown one") });
   });
 
+  it("shows the return on the income as declared, its rounding apart", () => {
+    // 125 of a P/E over the 1060 of whole book.
+    const shown = bank({ base: scenario(1.5, 15.6, 60), crossCheck: { method: "P/E", intrinsicPerShare: 14, reconciliation: "", bridge: { driver: "", driverValue: 125, driverYear: 2025, multiple: 11.2, netDebt: 0, minorities: 0, shares: 100 } } });
+    expect(gate("justified_ptbv", shown)!.detail).toContain("RoTE assumed 12.0% (11.79% on the basis of the reported ones)");
+  });
+
   it("holds the driver to the reported tangible book, within 3%", () => {
     expect(ptbv(12, 1020).status).toBe("pass");
     expect(ptbv(12, 1030).status).toBe("pass");
@@ -198,8 +204,8 @@ describe("checkJustifiedPtbv", () => {
   });
 
   it("does not judge a book moved with the shares since that year", () => {
-    const on = (driverValue: number, shares: number, average = 100, roe = 12) =>
-      checkJustifiedPtbv({ ...FORMULA, roe, normalizedNetIncome: (roe * driverValue) / 100 }, { ...BASE, driverValue, shares }, rows.map((r) => ({ ...r, sharesDiluted: average })), 4, true);
+    const on = (driverValue: number, shares: number, average = 100, roe = 12, declared = shares) =>
+      checkJustifiedPtbv({ ...FORMULA, roe, normalizedNetIncome: (roe * driverValue) / 100 }, { ...BASE, driverValue, shares: declared }, rows.map((r) => ({ ...r, sharesDiluted: average })), 4, true, { today: shares });
     expect(on(1000, 100, 98).status).toBe("pass");
     expect(on(1000, 125)).toMatchObject({ status: "unavailable", detail: expect.stringContaining("driver 1000 not checked: today's shares are 25.0% from the average of 2025") });
     // The book adjusted for the operation is no fail either; a return never earned still is.
@@ -209,6 +215,28 @@ describe("checkJustifiedPtbv", () => {
     expect(on(950, 97.5).status).toBe("unavailable");
     expect(on(850, 97.5).status).toBe("fail");
     expect(on(950, 100).status).toBe("fail");
+    // A real move has its limit too: 4% of the shares does not explain a book half as large again.
+    expect(on(1100, 104).status).toBe("unavailable");
+    expect(on(1500, 104).status).toBe("fail");
+    // Without a tangible book the limit is on the whole one, 1120: moved by 4 times 4% and no more.
+    const onEquity = (driverValue: number, today: number) =>
+      checkJustifiedPtbv({ ...FORMULA, normalizedNetIncome: driverValue * 0.12 }, { ...BASE, driverValue }, rows.map((r) => ({ ...r, sharesDiluted: 100, tangibleBookValue: null, totalEquity: 1120 })), 4, true, { today }).status;
+    expect(onEquity(1200, 104)).toBe("unavailable");
+    expect(onEquity(1200, 100)).toBe("fail");
+    expect(onEquity(5000, 104)).toBe("fail");
+    expect(onEquity(1250, 97.5)).toBe("fail");
+    // Twice the shares or more: a merger that moved the book, or a split that did not. Never a pass.
+    for (const driver of [1000, 2400]) expect(on(driver, 240, 100, 12, 240).status).toBe("unavailable");
+    expect(on(1000, 45, 100, 12, 45).status).toBe("unavailable");
+    // A count on another scale moves no book: the driver is judged as it is.
+    for (const today of [1000, 100_000_000, 0.0001]) {
+      expect(on(1000, today, 100, 12, 100).status).toBe("pass");
+      expect(on(1500, today, 100, 12, 100).status).toBe("fail");
+    }
+    // The count is today's, not the bridge's: a valuation wrong on both is not excused by the first.
+    expect(on(1100, 100, 100, 12, 104).status).toBe("fail");
+    const wrongTwice = bank({ base: { ...scenario(1.5, 21.63), bridge: { ...scenario(1.5, 21.63).bridge, driverValue: 1150, shares: 104 } }, leverBasis: { ...FORMULA, normalizedNetIncome: 138 }, crossCheck: undefined });
+    expect(gate("justified_ptbv", wrongTwice)!.status).toBe("fail");
   });
 
   it("is unavailable without a history, declared or not, and before its contract", () => {
@@ -258,9 +286,16 @@ describe("checkJustifiedPtbv", () => {
     expect(withExcess(800, 15)).toMatchObject({ status: "pass", detail: expect.stringContaining("RoTE assumed 15.0% (12.0% on the basis of the reported ones)") });
     expect(withExcess(800, 15).detail).toContain("driver 800 + excess 200 vs tangible book 1000 (2025)");
     // What the excess earns is in the reported returns: a P/E on the whole income brings it back.
-    const withPe = (peIncome: number) => checkJustifiedPtbv({ ...FORMULA, roe: 16, normalizedNetIncome: 128 }, { ...BASE, driverValue: 800, excessCapital: 200 }, rows, 4, true, { driverValue: peIncome, shares: 100 }, 9);
+    const withPe = (peIncome: number) => checkJustifiedPtbv({ ...FORMULA, roe: 16, normalizedNetIncome: 128 }, { ...BASE, driverValue: 800, excessCapital: 200 }, rows, 4, true, { peBridge: { driverValue: peIncome, shares: 100 }, costOfEquity: 9 });
     expect(withPe(130).status).toBe("pass");
     expect(withPe(135).status).toBe("fail");
+    // 130 over 97.3 shares is an EPS of 1.336: written 1.34, it is no higher income.
+    const eps = (value: number) => checkJustifiedPtbv({ ...FORMULA, roe: 13, normalizedNetIncome: 130 }, { ...BASE, shares: 97.3 }, rows, 4, true, { peBridge: { driverValue: value, shares: 1 }, costOfEquity: 9 }).status;
+    expect(eps(1.34)).toBe("pass");
+    expect(eps(1.37)).toBe("fail");
+    // 0.70 arrives as 0.7: half a cent of slack all the same, not five. 140 is 14% of the whole book.
+    const short = checkJustifiedPtbv({ ...FORMULA, roe: 16, normalizedNetIncome: 128 }, { ...BASE, driverValue: 800, excessCapital: 200, shares: 200 }, rows, 4, true, { peBridge: { driverValue: 0.7, shares: 1 }, costOfEquity: 9 });
+    expect(short.status).toBe("fail");
     // Nothing to see the driver against: no pass, whether the excess is out of it (15% on 800, 12%
     // on the whole book) or not. A return over the best year even on the whole book still fails.
     const unseen = (roe: number, driverValue: number) => checkJustifiedPtbv({ ...FORMULA, roe, normalizedNetIncome: (roe * driverValue) / 100 }, { ...BASE, driverValue, excessCapital: 200 }, rows.map((r) => ({ ...r, tangibleBookValue: null })), 4, true);

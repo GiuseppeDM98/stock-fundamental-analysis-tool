@@ -36,7 +36,7 @@ import { contractOf, sanitizeDeepValueResult, type ParsedAnalystResult } from "@
 import type { UpdateFacts } from "@/lib/report/update-facts";
 import type { AnalystAngle } from "@/types/analysis";
 import { computeMarketImplied, computeMultipleStats, percentileOf, type MarketImplied, type MultipleKey, type MultipleStats } from "@/lib/grounding/anchors";
-import { checkCostOfCapital, checkDcfRecompute, checkFixedInputs, checkJustifiedPtbv, checkLeverBasis, type AnchorStat } from "@/lib/grounding/declared-levers";
+import { checkCostOfCapital, checkDcfRecompute, checkFixedInputs, checkJustifiedPtbv, checkLeverBasis, todayShares, type AnchorStat } from "@/lib/grounding/declared-levers";
 import { computeBasisReconciliation, bridgeToProviderMultiple, type BasisReconciliation } from "@/lib/grounding/basis";
 import { sameCurrency } from "@/lib/grounding/currency";
 import type { GateCode } from "@/lib/grounding/gate-codes";
@@ -1092,8 +1092,9 @@ function buildGates({ result, scenarioSet, scenarios, ctx, price, isPriceCompara
   ];
   if (profile === "financial") {
     const isDriverComparable = !ctx.dataset || sameCurrency(ctx.dataset.meta.reportingCurrency, result.currency);
+    const today = todayShares(facts?.sharesOutstanding?.value, ctx.latestFy && sharesToday(ctx.latestFy));
     const peBridge = methodFamily(result.crossCheck?.method ?? "") === "pe" ? result.crossCheck?.bridge : undefined;
-    gates.push(checkJustifiedPtbv(result.leverBasis, result.base?.bridge, ctx.dataset?.financials ?? [], contract, isDriverComparable, peBridge, result.costOfCapital?.costOfEquity));
+    gates.push(checkJustifiedPtbv(result.leverBasis, result.base?.bridge, ctx.dataset?.financials ?? [], contract, isDriverComparable, { peBridge, costOfEquity: result.costOfCapital?.costOfEquity, today }));
   }
   // kill_price only applies to analyst lenses — its presence in `gates` is gated on the
   // caller having included the `killPrice` key at all (even as null), not on its value,
