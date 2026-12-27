@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within, act } from "@testing-library/react";
 import { translations } from "@/lib/i18n/translations";
 import type { SavedAnalysis } from "@/types/analysis";
 
@@ -94,6 +94,35 @@ describe("AnalysesList — rows whose run has not finished", () => {
     expect(screen.getByText("Nasica Co")).toBeInTheDocument();
     // One finished analysis in the count, not two.
     expect(screen.getByText(new RegExp(`1 ${en.analysesCountLabel}`))).toBeInTheDocument();
+  });
+
+  it("a list left open past the hour of a stopped run reads the clock again: Retry passes from its phase to the start", async () => {
+    fetchAnalysesMock.mockResolvedValue([pending({ id: "an-cut", runStatus: "failed", runStartedAt: null, runPhase: "valuation", createdAt: minutesAgo(58) }), done()]);
+    render(<AnalysesList />);
+    const from = en.runRetryFrom.replace("{phase}", en.runPhaseValuation);
+    await waitFor(() => expect(screen.getByRole("link", { name: from })).toBeInTheDocument());
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+    });
+
+    expect(screen.getByRole("link", { name: en.runRetryRestart })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: from })).not.toBeInTheDocument();
+  });
+
+  it("a list left open does not call a run interrupted by the clock alone: the row may have finished elsewhere", async () => {
+    fetchAnalysesMock.mockResolvedValue([pending({ runPhase: "valuation" }), done()]);
+    render(<AnalysesList />);
+    const running = en.runRunningPhase.replace("{phase}", en.runPhaseValuation);
+    await waitFor(() => expect(screen.getByText(running, { exact: false })).toBeInTheDocument());
+
+    // Past the 20 minutes after which a row read now would be called interrupted.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(25 * 60_000);
+    });
+
+    expect(screen.getByText(running, { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(en.runCutAtPhase.replace("{phase}", en.runPhaseValuation), { exact: false })).not.toBeInTheDocument();
   });
 
   it("a failed run with its dataset says interrupted, with Retry towards /analyze?resume= and Delete", async () => {

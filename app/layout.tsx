@@ -5,6 +5,8 @@ import SessionProvider from "@/components/session-provider";
 import NavBar from "@/components/nav-bar";
 import PwaRegister from "@/components/pwa-register";
 import { LanguageProvider } from "@/context/language-context";
+import { CommandTargetProvider } from "@/context/command-target-context";
+import { commandTargetIsHosted } from "@/lib/report/produced-by";
 
 export const metadata: Metadata = {
   title: "Stock Fundamental Analysis Tool",
@@ -47,10 +49,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en">
       <body className="font-body bg-bg text-slate-100 antialiased">
         <LanguageProvider>
+          {/* Which database this server reads: a /deep-value line shown on a row says --produzione only here. */}
+          <CommandTargetProvider hosted={commandTargetIsHosted(process.env.TURSO_DATABASE_URL)}>
           <SessionProvider>
             <NavBar />
             {children}
           </SessionProvider>
+          </CommandTargetProvider>
         </LanguageProvider>
         <PwaRegister />
       </body>

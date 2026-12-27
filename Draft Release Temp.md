@@ -74,6 +74,10 @@
 
 - Added a **Dividend outlook** to every saved analysis with a dividend: the dividend per share reported year by year (growth, payout, years without a cut), the three-year Bull/Base/Bear path in a chart with its sources, its free-cash-flow coverage (the same figure as the deterministic check) and the forward yield on today's price and, if you hold the stock, on your average cost. New analyses also show, under each projected dividend, the earnings or cash flow that pay it and, for a company that pays out at least half of its earnings, the return today's price implies beside the cost of equity. A yield appears only when price and dividend share a currency, and when a company publishes no free cash flow the web research now computes it from operating cash flow and capex, flagged in the dataset, so the coverage can still be checked.
 
+- Added the **`/deep-value` command for Claude Code**: it writes a full Deep Value analysis (the research, the valuation, the report and the three lenses) with the app's own prompts and checks, with no hosting time limit and no API cost. An analysis it saves to the app opens like any other, with a «Claude Code» label on its page.
+
+- **An unfinished analysis says the truth while you wait**: a page left open notices by itself when the hour to resume a stopped run is over (on Saved Analyses, on the run's page and on Deep Value), and Retry, within the hour, keeps the saved notes and report on screen instead of blanking them. Generate, pressed again within a few minutes while the same analysis (same dataset, language and AI settings; not one already valued on a company profile you have since corrected) is still running, takes that analysis up and says so instead of starting, and billing, a second one; after a dropped connection the panel reads the run again by itself; an unexpected failure shows a plain sentence, not the database's text; the Advisor's «N analyses loaded» counts finished analyses only.
+
 - Added **ticker links**: the ticker on Saved Analyses, the watchlist, the portfolio, the home page and in the email digest now links to that stock's own page.
 
 ## 🐛 Bug Fixes

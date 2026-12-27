@@ -209,7 +209,7 @@ This company's value is the buildings it owns and rents out. Where another rule 
 - "assumptions.roic" is null.
 ```
 
-Tutto passa dai moduli di C-35. La riga che il comando accoda al messaggio dell'agente del profilo (10 § 4.1, `ricerca-prompt … profile`) costruisce l'elenco da `VALUATION_PROFILES`: `real_estate` vi entra da solo, e lo prova il test di § 6 su `__tests__/deep-value-cli.test.ts`.
+Tutto passa dai moduli di C-35. La riga che il comando accoda al messaggio dell'agente del profilo (`ricerca-prompt … profile` in `scripts/deep-value/commands.ts`) costruisce l'elenco da `VALUATION_PROFILES`: `real_estate` vi entra da solo, e lo prova il test di § 6 su `__tests__/deep-value-cli.test.ts`.
 
 ### 4.6 Il seed e il golden
 

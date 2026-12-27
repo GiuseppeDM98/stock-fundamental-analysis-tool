@@ -12,7 +12,9 @@ const datasetFindFirst = vi.fn();
 const getQuoteMock = vi.fn();
 const store = {
   startAnalysisRun: vi.fn(),
+  findTwinRun: vi.fn(),
   claimRunPhase: vi.fn(),
+  readRunModel: vi.fn(),
   setRunPrice: vi.fn(),
   finishUpdatePhase: vi.fn(),
   finishValuationPhase: vi.fn(),
@@ -29,7 +31,10 @@ vi.mock("@/lib/db", () => ({
     financialDataset: { findFirst: (...args: unknown[]) => datasetFindFirst(...args) },
   },
 }));
-vi.mock("@/lib/yahoo-client", () => ({ getQuote: (...args: unknown[]) => getQuoteMock(...args) }));
+vi.mock("@/lib/yahoo-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/yahoo-client")>()),
+  getQuote: (...args: unknown[]) => getQuoteMock(...args),
+}));
 vi.mock("@/lib/ai/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/client")>()),
   // The real constructor throws without an API key.
@@ -42,7 +47,9 @@ vi.mock("@/lib/ai/tool-loop", async (importOriginal) => ({
 vi.mock("@/lib/analyses-store", () => ({
   VALUATION_MEMO_MAX_CHARS: 4000,
   startAnalysisRun: (...args: unknown[]) => store.startAnalysisRun(...args),
+  findTwinRun: (...args: unknown[]) => store.findTwinRun(...args),
   claimRunPhase: (...args: unknown[]) => store.claimRunPhase(...args),
+  readRunModel: (...args: unknown[]) => store.readRunModel(...args),
   setRunPrice: (...args: unknown[]) => store.setRunPrice(...args),
   finishUpdatePhase: (...args: unknown[]) => store.finishUpdatePhase(...args),
   finishValuationPhase: (...args: unknown[]) => store.finishValuationPhase(...args),
@@ -168,6 +175,9 @@ beforeEach(() => {
     return HANDLE;
   });
   store.claimRunPhase.mockReset();
+  store.findTwinRun.mockReset().mockResolvedValue(null);
+  // The row of a run the app started: the model of its own API calls.
+  store.readRunModel.mockReset().mockResolvedValue("claude-opus-4-8");
   store.setRunPrice.mockReset().mockResolvedValue(1);
   store.finishUpdatePhase.mockReset().mockResolvedValue(1);
   store.finishValuationPhase.mockReset().mockResolvedValue(1);
@@ -187,6 +197,87 @@ describe("POST /api/ai/deep-value — a new run", () => {
     );
     expect(store.finishUpdatePhase).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), "## Results");
     expect(evs.at(-1)).toEqual({ type: "done", analysisId: "an1" });
+  });
+
+  it("a failure after the row was made and before the stream fails the row and names it in the answer", async () => {
+    // A handle with no start date: the phase's frozen inputs cannot be built.
+    store.startAnalysisRun.mockResolvedValue({ ...HANDLE, runStartedAt: undefined });
+    const res = await POST(run());
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(await res.json()).toEqual(expect.objectContaining({ analysisId: "an1" }));
+    expect(store.failAnalysisRun).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), "The run stopped because of an error. Retry.");
+    expect(runStreamMock).not.toHaveBeenCalled();
+  });
+
+  it("a run the same user started moments ago on this ticker and dataset is not started twice: 409, its id, no quote and no new row", async () => {
+    store.findTwinRun.mockResolvedValue("an-first");
+    const res = await POST(run());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "this analysis is already running", analysisId: "an-first" });
+    // The key is what the row would record: the settings resolved, not the body's.
+    expect(store.findTwinRun).toHaveBeenCalledWith("u1", { ticker: "AAA", datasetId: "ds1", reportLanguage: "English", aiModel: "claude-opus-4-8", aiEffort: "high", aiThinking: true }, "operating");
+    expect(store.startAnalysisRun).not.toHaveBeenCalled();
+    expect(getQuoteMock).not.toHaveBeenCalled();
+    expect(runStreamMock).not.toHaveBeenCalled();
+  });
+
+  it("names the dataset's profile of today to the twin search, so a run valued on a corrected profile is not taken up", async () => {
+    const row = datasetRow("AAA");
+    const data = JSON.parse(row.dataJson);
+    datasetFindFirst.mockResolvedValue({ ...row, dataJson: JSON.stringify({ ...data, meta: { ...data.meta, profile: "financial" } }) });
+    await POST(run());
+    // Both looks: before the quote and right before the row is made.
+    expect(store.findTwinRun).toHaveBeenCalledTimes(2);
+    expect(store.findTwinRun).toHaveBeenNthCalledWith(1, "u1", expect.anything(), "financial");
+    expect(store.findTwinRun).toHaveBeenNthCalledWith(2, "u1", expect.anything(), "financial");
+  });
+
+  it("looks again right before the row is made: a twin that appeared while the quote was read is not doubled", async () => {
+    store.findTwinRun.mockResolvedValueOnce(null).mockResolvedValueOnce("an-first");
+    const res = await POST(run());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "this analysis is already running", analysisId: "an-first" });
+    expect(getQuoteMock).toHaveBeenCalledTimes(1);
+    expect(store.startAnalysisRun).not.toHaveBeenCalled();
+  });
+
+  it("looks for a twin only after the dataset is known to be the user's and the ticker's", async () => {
+    datasetFindFirst.mockResolvedValue(null);
+    await POST(run());
+    expect(store.findTwinRun).not.toHaveBeenCalled();
+
+    datasetFindFirst.mockResolvedValue(datasetRow("AAA"));
+    const res = await POST(run({ ticker: "BBB" }));
+    expect(res.status).toBe(400);
+    expect(store.findTwinRun).not.toHaveBeenCalled();
+  });
+
+  it("a new run that fails before its row answers a fixed sentence (Italian for an Italian report, else English), never the database's or the network's text; the quote's own messages stay", async () => {
+    store.findTwinRun.mockRejectedValueOnce(new Error("SQLITE_BUSY: database is locked"));
+    const res = await POST(run({ language: "Italiano" }));
+    // No row and no Retry: the sentence says to generate again.
+    expect(await res.json()).toEqual({ error: "L'analisi non è partita per un errore. Generala di nuovo." });
+    store.findTwinRun.mockRejectedValueOnce(new Error("SQLITE_BUSY: database is locked"));
+    expect(await (await POST(run())).json()).toEqual({ error: "The analysis could not start because of an error. Generate it again." });
+
+    // A quote failure that is not one of the adapter's own messages is the network's text.
+    getQuoteMock.mockRejectedValueOnce(new Error("fetch failed"));
+    expect(await (await POST(run())).json()).toEqual({ error: "The analysis could not start because of an error. Generate it again." });
+
+    getQuoteMock.mockRejectedValueOnce(new Error("Ticker not found or unavailable on Yahoo Finance."));
+    expect(await (await POST(run())).json()).toEqual({ error: "Ticker not found or unavailable on Yahoo Finance." });
+
+    getQuoteMock.mockRejectedValueOnce(new Error("Yahoo Finance rate limit reached. Retry in 30-60 seconds."));
+    const busy = await POST(run());
+    expect(busy.status).toBe(503);
+    expect(await busy.json()).toEqual({ error: "Yahoo Finance rate limit reached. Retry in 30-60 seconds." });
+  });
+
+  it("a continuation whose row cannot be read answers the fixed sentence, never the database's text", async () => {
+    store.readRunModel.mockRejectedValueOnce(new Error("SQLITE_BUSY: database is locked"));
+    const res = await POST(post({ analysisId: "an1" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "The run stopped because of an error. Retry." });
   });
 
   it("ignores a margin of safety in the body: the valuation computes it", async () => {
@@ -370,7 +461,7 @@ describe("POST /api/ai/deep-value — a Retry and the quote", () => {
     getQuoteMock.mockRejectedValueOnce(new Error("No price available on Yahoo Finance for this ticker."));
     const res = await POST(post({ analysisId: "an1" }));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "No price available on Yahoo Finance for this ticker." });
+    expect(await res.json()).toEqual({ error: "No price available on Yahoo Finance for this ticker.", analysisId: "an1" });
     // The row is closed, never left running, and no price is written on it.
     // The row keeps the generic sentence, not Yahoo's.
     expect(store.failAnalysisRun).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), "The run stopped because of an error. Retry.");
@@ -400,6 +491,42 @@ describe("POST /api/ai/deep-value — a Retry and the quote", () => {
     const res = await POST(post({ analysisId: "foreign" }));
     expect(res.status).toBe(404);
     expect(getQuoteMock).not.toHaveBeenCalled();
+  });
+
+  it.each([{ analysisId: "an1" }, { analysisId: "an1", phase: "report1" }])(
+    "answers 409 on a run the /deep-value command started, before the claim: no write, no model call (%o)",
+    async (body) => {
+      store.readRunModel.mockResolvedValue("claude-code:claude-fable-5-2");
+      store.claimRunPhase.mockResolvedValue(claimed("report1"));
+      const res = await POST(post(body));
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "this run belongs to /deep-value: resume it there" });
+      expect(store.readRunModel).toHaveBeenCalledWith("u1", "an1");
+      // The claim writes (past the hour it clears the row): it must not even be tried.
+      for (const write of [store.claimRunPhase, store.setRunPrice, store.failAnalysisRun, store.finishUpdatePhase, store.finishValuationPhase, store.finishReportPart]) {
+        expect(write).not.toHaveBeenCalled();
+      }
+      expect(getQuoteMock).not.toHaveBeenCalled();
+      expect(runStreamMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it("a row that is missing has no model to read: the claim still answers 404", async () => {
+    store.readRunModel.mockResolvedValue(undefined);
+    store.claimRunPhase.mockRejectedValue(new AnalysisRunNotFound());
+    expect((await POST(post({ analysisId: "gone" }))).status).toBe(404);
+  });
+
+  it("a failure after the claim and before the stream (the dataset cannot be read) fails the row and names it", async () => {
+    store.claimRunPhase.mockResolvedValue(claimed("valuation"));
+    datasetFindFirst.mockRejectedValue(new Error("database unreachable"));
+    const res = await POST(post({ analysisId: "an1" }));
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    // The sentence the row holds, not the database's own text.
+    expect(await res.json()).toEqual({ error: "The run stopped because of an error. Retry.", analysisId: "an1" });
+    // Never left «running» with no request in flight: the row says it stopped.
+    expect(store.failAnalysisRun).toHaveBeenCalledWith(expect.objectContaining({ id: "an1" }), "The run stopped because of an error. Retry.");
+    expect(runStreamMock).not.toHaveBeenCalled();
   });
 
   it("answers 409 and fails the row when its dataset is gone", async () => {

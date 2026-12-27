@@ -106,12 +106,12 @@ function normalizeYahooError(error: unknown): Error {
 
     // Rate limit detection (HTTP 429 or "too many requests" message)
     if (message.includes("too many requests") || message.includes("429")) {
-      return new Error("Yahoo Finance rate limit reached. Retry in 30-60 seconds.");
+      return new Error(RATE_LIMIT_MESSAGE);
     }
 
     // Ticker not found or unavailable
     if (message.includes("not found") || message.includes("no data") || message.includes("symbol")) {
-      return new Error("Ticker not found or unavailable on Yahoo Finance.");
+      return new Error(NOT_FOUND_MESSAGE);
     }
 
     return error;
@@ -123,6 +123,15 @@ function normalizeYahooError(error: unknown): Error {
 /** What getQuote throws for a ticker Yahoo knows but gives no price for. Worded so that
  *  normalizeYahooError lets it through as it is. */
 export const NO_PRICE_MESSAGE = "No price available on Yahoo Finance for this ticker.";
+const RATE_LIMIT_MESSAGE = "Yahoo Finance rate limit reached. Retry in 30-60 seconds.";
+const NOT_FOUND_MESSAGE = "Ticker not found or unavailable on Yahoo Finance.";
+
+/** Whether an error carries one of this adapter's own messages, written for the user: a route
+ *  may show it as it is, where any other error's text (the network's, the library's) is for
+ *  the log. */
+export function isYahooUserMessage(error: unknown): boolean {
+  return error instanceof Error && [NO_PRICE_MESSAGE, RATE_LIMIT_MESSAGE, NOT_FOUND_MESSAGE].includes(error.message);
+}
 
 /**
  * Fetch real-time quote data for a ticker.

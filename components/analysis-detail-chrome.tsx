@@ -3,12 +3,13 @@
 // Breadcrumb and footer actions of the saved-analysis detail page. The page is a server
 // component and cannot call t(); these two pieces used to hardcode English (2026-10-11),
 // so they live here and read the app language like every other surface.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { useLanguage } from "@/context/language-context";
 import DownloadPdfButton from "@/components/download-pdf-button";
 import AnalysisRunStatus from "@/components/analysis-run-status";
+import { useRunClock } from "@/components/use-run-clock";
 import { deleteAnalysis } from "@/lib/analyses";
 import type { SavedAnalysis } from "@/types/analysis";
 
@@ -61,13 +62,17 @@ export function DetailFooterActions({ ticker, finished = true }: { ticker: strin
 export function DetailRunStatus({
   analysis,
 }: {
-  analysis: Pick<SavedAnalysis, "id" | "ticker" | "runStatus" | "runStartedAt" | "runError" | "datasetId" | "runPhase" | "createdAt">;
+  analysis: Pick<SavedAnalysis, "id" | "ticker" | "runStatus" | "runStartedAt" | "runError" | "datasetId" | "runPhase" | "createdAt" | "aiModel">;
 }) {
   const { t } = useLanguage();
-  const [now, setNow] = useState<number | null>(null);
+  // The row is read once, with the page: its state is said as of mount. What the hour to
+  // resume it decides follows a clock read again when that hour ends (use-run-clock.ts).
+  const [openedAt, setOpenedAt] = useState<number | null>(null);
+  useEffect(() => setOpenedAt(Date.now()), []);
+  const rows = useMemo(() => [analysis], [analysis]);
+  const now = useRunClock(rows);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState(false);
-  useEffect(() => setNow(Date.now()), []);
 
   async function handleDelete(id: string) {
     setDeleting(true);
@@ -82,7 +87,7 @@ export function DetailRunStatus({
 
   return (
     <div className="space-y-2">
-      <AnalysisRunStatus analysis={analysis} now={now} deleting={deleting} onDelete={handleDelete} />
+      <AnalysisRunStatus analysis={analysis} now={now} readAt={openedAt} deleting={deleting} onDelete={handleDelete} />
       {error && <p className="text-sm text-red-400">{t("errorFailedDelete")}</p>}
     </div>
   );

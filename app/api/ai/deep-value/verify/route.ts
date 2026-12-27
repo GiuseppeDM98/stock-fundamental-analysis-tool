@@ -19,23 +19,23 @@
 //   arithmetic checks its Phase-1 numbers failed;
 //   persisted in the lens's fair-value, method and result columns.
 // A phase that the platform cuts is retried alone: what it reasons from is on the row.
-import { formatBarePrice } from "@/lib/format";
 import { NextResponse } from "next/server";
-import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { getQuote } from "@/lib/yahoo-client";
 import { ANALYST_ANGLES, type AnalystAngle } from "@/types/analysis";
-import type { GroundedFinancials, ValuationProfile } from "@/types/grounding";
 import { LENS_PHASES, type LensPhase } from "@/types/ai-run";
 import { readAnalysisGrounding } from "@/lib/datasets/store";
 import {
-  buildAnalystSystemPrompt,
-  buildAnalystUserPrompt,
-  buildAnalystBlindUserPrompt,
-  buildAnalystReconcileUserPrompt,
-  buildAnalystFinalUserPrompt,
-} from "@/lib/ai/deep-value-prompts";
+  asSaved,
+  buildLensContext,
+  degradedBlindNote,
+  lensBlindRequest,
+  lensFinalRequest,
+  lensReconcileRequest,
+  storedBlind,
+  type LensContext,
+} from "@/lib/ai/lens-requests";
 import { getAiClient, buildThinkingParam, buildEffortConfig, buildWebSearchTools, LENS_MAX_SEARCHES } from "@/lib/ai/client";
 import { createStreamGate } from "@/lib/ai/stream-gate";
 import { resolveAiSettings, aiModelIdSchema } from "@/lib/ai/ai-preferences";
@@ -48,7 +48,6 @@ import {
 import { fallbackNote } from "@/lib/ai/fallback";
 import { routeErrorStatus, runErrorMessage, isRetryableRunError } from "@/lib/ai/error-status";
 import { AI_EFFORT_LEVELS, callSiteDefaultEffort, capEffort, type AiEffort, type AiSettings } from "@/types/ai-settings";
-import { buildGroundingPromptContext, formatGatesForPrompt, formatLensGatesForPrompt, type GroundingPromptContext } from "@/lib/grounding/prompt-format";
 import {
   hasDeclaredIntrinsic,
   hasFullTriple,
@@ -59,19 +58,11 @@ import {
   stripJsonBlock,
   stripTrailingOpenJsonFence,
   CRITIQUE_START_MARKER,
-  type ParsedAnalystResult,
 } from "@/lib/report/parse-deep-value-json";
-import { pickBlindCommitment, buildBlindAssistantTurn, buildCritiqueAssistantTurn } from "@/lib/ai/blind-commitment";
-import { applyMarginOfSafety } from "@/lib/report/margin-of-safety";
-import { savedIntrinsicTriple } from "@/lib/report/valuation";
-import { parseUpdateFacts, type UpdateFacts } from "@/lib/report/update-facts";
-import { VALUATION_CONTRACT } from "@/lib/ai/valuation-constants";
-import { checkValuationBridges, lensUndeclaredGates, withDeclaredKillPrice } from "@/lib/grounding/postcheck";
-import { formatMethodRuleForPrompt, requiredMethods } from "@/lib/grounding/method-rule";
+import { pickBlindCommitment } from "@/lib/ai/blind-commitment";
 import { createSseChannel, sseResponse } from "@/lib/ai/sse";
-import { readLensRow, saveLensBlind, saveLensCritique, saveLensResult, type LensRow } from "@/lib/analyses-store";
+import { readLensRow, saveLensBlind, saveLensCritique, saveLensResult } from "@/lib/analyses-store";
 import { AnalysisRunGone } from "@/lib/analysis-run-errors";
-import type { AnalystResult } from "@/components/report/types";
 
 const DEFAULT_SETTINGS: AiSettings = { model: "claude-opus-5-5", effort: "high", thinking: true };
 
@@ -101,82 +92,8 @@ const requestSchema = z.object({
   phase: z.enum(LENS_PHASES, { error: "phase must be blind, reconcile or final" }),
 });
 
-/**
- * The deterministic gates on the BASE report, formatted for the lens's user message
- * (ANALYST_STRUCTURAL_CHECKS #6 in lib/ai/deep-value-prompts.ts — "the lens must address
- * every FAIL explicitly"), on the analysis's dataset. Checked against the live price when the quote
- * resolved, else against the price saved with the analysis — and then the text says so,
- * so the lens never takes it for the current price.
- * @returns undefined when there is no price at all or the base JSON has no full triple.
- */
-function buildBaseGatesText(
-  analysis: LensRow,
-  extract: GroundedFinancials | null,
-  livePrice: number | undefined,
-  liveCurrency: string
-): string | undefined {
-  // The result column first, the report's last fence for rows saved before it existed.
-  const baseResult: ParsedAnalystResult | null = analysis.resultJson ? readSavedResult(analysis.resultJson) : parseDeepValueJson(analysis.reportMd);
-  const gatePrice = livePrice ?? analysis.priceAtAnalysis ?? null;
-  // A price keeps its own currency, even an empty one (then the price gates read
-  // "currency mismatch"): borrowing the report's would compare pence with pounds. The
-  // price at analysis is in the currency of the quote it came from (priceCurrency, since
-  // 2026-10-29); a row saved before that has none, so it is compared with nothing.
-  const gateCurrency = livePrice != null ? liveCurrency : analysis.priceCurrency ?? "";
-  if (gatePrice == null || !hasFullTriple(baseResult)) return undefined;
-  const postCheck = checkValuationBridges(baseResult, analysis.mosPercent, gatePrice, gateCurrency, extract, parseUpdateFacts(analysis.updateNotesMd), { profile: baseResult.run?.profile ?? null });
-  if (!postCheck) return undefined;
-  const gatesText = formatGatesForPrompt(postCheck.gates);
-  if (livePrice != null) return gatesText;
-  const saved = analysis.createdAt.toISOString().slice(0, 10);
-  return `Gates computed against the price at analysis (${formatBarePrice(gatePrice)} ${gateCurrency}, saved ${saved}) — the live quote was unavailable; this is NOT the current price.\n${gatesText}`;
-}
-
-/**
- * The arithmetic checks on the lens's OWN Phase-1 numbers, for its last request: until
- * 2026-12-25 a lens was told only of the report's, and a wrong sum of its own reached its
- * final numbers. The checks listed read no price: it is asked by the function, and is the
- * one Phase 1 worked on, else the one saved with the analysis.
- * @returns undefined without a commitment (a degraded Phase 1) or without any price.
- */
-function buildOwnGatesText(lens: LensContext, blind: StoredBlind | null): string | undefined {
-  if (!blind) return undefined;
-  const { priceAtAnalysis, priceCurrency, mosPercent } = lens.row;
-  const quote = blind.phase1Quote ?? (priceAtAnalysis != null ? { price: priceAtAnalysis, currency: priceCurrency ?? "" } : null);
-  if (!quote) return undefined;
-  const postCheck = checkValuationBridges(withDeclaredKillPrice(blind, lens.angle), mosPercent, quote.price, quote.currency, lens.groundingContext.extract, lens.facts, { isLens: true, profile: lens.profile });
-  // Without the gates on what this lens never declares: counted, they would read as checks lost.
-  const undeclared = lensUndeclaredGates(lens.profile);
-  return postCheck ? formatLensGatesForPrompt(postCheck.gates.filter((g) => !undeclared.includes(g.code))) : undefined;
-}
-
-/** What the phases of one lens read, prepared before the stream opens. */
-type LensContext = {
-  id: string;
-  userId: string;
-  angle: AnalystAngle;
-  phase: LensPhase;
-  row: LensRow;
-  language: string;
-  isItalian: boolean;
-  aiSettings: AiSettings;
-  systemPrompt: string;
-  // Phase 1's user message, rebuilt identically in Phase 2 (the cache prefix).
-  blindUserPrompt: string;
-  // The report under review, its JSON block and markers stripped.
-  reportMd: string;
-  currentDate: string;
-  currentPrice: number | undefined;
-  currency: string;
-  groundingContext: GroundingPromptContext;
-  // The web update's facts: the fixed inputs of the lens's cost of capital.
-  facts: UpdateFacts | null;
-  // The one the analysis was made under; "operating" on an analysis saved before profiles.
-  profile: ValuationProfile;
-  // The methods it sets, given to a lens on a bank or an insurer alone.
-  methodRuleText: string | undefined;
-  baseGatesText: string | undefined;
-};
+/** One phase of one lens: its context (lib/ai/lens-requests.ts) and who runs it. */
+type LensRun = LensContext & { id: string; userId: string; phase: LensPhase; aiSettings: AiSettings };
 
 export async function POST(request: Request) {
   const session = await auth();
@@ -194,7 +111,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
 
-  let lens: LensContext;
+  let lens: LensRun;
   try {
     const prepared = await prepareLens(session.user.id, body);
     if (prepared instanceof Response) return prepared;
@@ -208,7 +125,7 @@ export async function POST(request: Request) {
 }
 
 /** Row, dataset, quote, settings and prompts — every refusal answered before the stream. */
-async function prepareLens(userId: string, body: z.infer<typeof requestSchema>): Promise<LensContext | Response> {
+async function prepareLens(userId: string, body: z.infer<typeof requestSchema>): Promise<LensRun | Response> {
   const angle = body.angle as AnalystAngle;
   // Inject the real current date so Claude doesn't anchor to its training year.
   const currentDate = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
@@ -254,22 +171,16 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
     }
   }
 
-  const profile = readSavedResult(row.resultJson)?.run?.profile ?? "operating";
   const grounding = await readAnalysisGrounding(userId, row);
-  let groundingContext: GroundingPromptContext | null = null;
-  if (grounding) {
-    try {
-      // Lenses get extract + anchors + warnings + the research notes, never the raw paste
-      // — see the doc comment on buildAnalystUserPrompt's `grounding` param for why.
-      groundingContext = buildGroundingPromptContext([], grounding.extract, currentPrice ?? null, currency, grounding.warnings, grounding.researchNotes, profile);
-    } catch {
-      // Anchors that cannot be built on this extract: answered below, like a missing one.
-    }
-  }
-  // A dataset that is gone (deleted, another user's) or no longer parses: the lens has
-  // nothing to commit to blind, and running it without the data would bring back the
-  // ungrounded review the single path removed.
-  if (!groundingContext) {
+  // Row, dataset and quote in hand: the profile, the facts, the prompts and the report's gates
+  // are built where the /deep-value command builds them too (lib/ai/lens-requests.ts).
+  const context = grounding
+    ? buildLensContext({ row, angle, language: body.language, grounding, quote: currentPrice != null ? { price: currentPrice, currency } : null, currentDate })
+    : null;
+  // A dataset that is gone (deleted, another user's), no longer parses, or whose anchors
+  // cannot be built: the lens has nothing to commit to blind, and running it without the
+  // data would bring back the ungrounded review the single path removed.
+  if (!context) {
     return NextResponse.json({ error: "the analysis's dataset could not be read: re-run the analysis with a new one" }, { status: 400 });
   }
 
@@ -286,51 +197,16 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
         : undefined,
     DEFAULT_SETTINGS
   );
-  const facts = parseUpdateFacts(row.updateNotesMd);
-  const methodRuleText =
-    profile === "financial" ? formatMethodRuleForPrompt(requiredMethods(groundingContext.extract, profile, facts?.sharesOutstanding?.value ?? null)) : undefined;
   const aiSettings = {
     ...resolved,
     effort: callSiteDefaultEffort(resolved.model, capEffort(resolved.effort, LENS_PHASE_EFFORT_CEILING[body.phase])),
   };
 
-  return {
-    id: body.analysisId,
-    userId,
-    angle,
-    phase: body.phase,
-    row,
-    language: body.language,
-    isItalian: body.language === "Italiano" || body.language === "Italian",
-    aiSettings,
-    // Always blind-first: the system prompt describes every phase, the same in each request.
-    systemPrompt: buildAnalystSystemPrompt({ angle, language: body.language, currentDate, grounding: groundingContext, profile }),
-    blindUserPrompt: buildAnalystBlindUserPrompt({
-      ticker: body.ticker,
-      language: body.language,
-      currentDate,
-      currentPrice,
-      currency,
-      facts,
-      methodRuleText,
-      grounding: groundingContext,
-    }),
-    reportMd: stripJsonBlock(row.reportMd),
-    currentDate,
-    currentPrice,
-    currency,
-    groundingContext,
-    facts,
-    profile,
-    methodRuleText,
-    // Deterministic gates on the BASE report's own declared bridge, for Phase 2's user
-    // message. Undefined without a full triple or any price — the prompts then omit them.
-    baseGatesText: buildBaseGatesText(row, groundingContext.extract, currentPrice, currency),
-  };
+  return { ...context, id: body.analysisId, userId, phase: body.phase, aiSettings };
 }
 
 /** One phase, from its stage event to the row's write. Never throws. */
-async function streamLensPhase(lens: LensContext, controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> {
+async function streamLensPhase(lens: LensRun, controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> {
   const ch = createSseChannel(controller);
   const startedMs = Date.now();
   let outcome = "error";
@@ -352,7 +228,7 @@ async function streamLensPhase(lens: LensContext, controller: ReadableStreamDefa
 
 type Channel = ReturnType<typeof createSseChannel>;
 
-function modelParams(lens: LensContext) {
+function modelParams(lens: LensRun) {
   const base = {
     model: lens.aiSettings.model,
     thinking: buildThinkingParam(lens.aiSettings.thinking, lens.aiSettings.model),
@@ -373,15 +249,8 @@ function modelParams(lens: LensContext) {
   };
 }
 
-/** A lens's numbers as the row keeps them: stamped with the contract they were asked under
- *  (so a missing cost of capital is a failed check, not an older lens), and with the buy
- *  prices the analysis's own margin gives. */
-function asSaved(result: AnalystResult, lens: LensContext): AnalystResult {
-  return applyMarginOfSafety({ ...result, contract: VALUATION_CONTRACT }, lens.row.mosPercent);
-}
-
 /** Phase 1: the commitment from the data alone, persisted with its rationale. */
-async function runBlindPhase(lens: LensContext, ch: Channel): Promise<string> {
+async function runBlindPhase(lens: LensRun, ch: Channel): Promise<string> {
   const turn = await runStreamWithToolLoop(
     getAiClient(lens.aiSettings.model),
     {
@@ -389,7 +258,7 @@ async function runBlindPhase(lens: LensContext, ch: Channel): Promise<string> {
       // Ceiling, not target: Phase 1 is a JSON block + a ≤200-word rationale, not a full
       // critique.
       max_tokens: 32000,
-      messages: [{ role: "user", content: lens.blindUserPrompt }],
+      messages: lensBlindRequest(lens).messages,
     },
     // Accumulate only — never forwarded. Half of Phase 1's text would read as "I don't
     // see the report yet, so..."; it's an internal artifact until it's parsed.
@@ -417,61 +286,6 @@ async function runBlindPhase(lens: LensContext, ch: Channel): Promise<string> {
 // The refusal as the run-outcome shape, for its fixed product sentence (lib/ai/error-status.ts).
 const REFUSED = { kind: "failed", reason: "refusal", retryable: false } as const;
 
-/**
- * The messages of the critique, rebuilt from the row — and the head of the final request's.
- * Three messages (2026-10-27), never Phase 1's transcript: the blind message rebuilt with the
- * same arguments (so dataset and price stay in view and the cached prefix matches), the
- * commitment as an assistant turn of text only — what the model itself produced — and the
- * reconcile prompt, which echoes the blind numbers and states the anti-anchoring rule.
- * Without a commitment (a degraded Phase 1) it is one single-phase review instead.
- */
-function reconcileMessages(lens: LensContext, blind: StoredBlind | null): Anthropic.MessageParam[] {
-  if (!blind) {
-    return [
-      {
-        role: "user",
-        content: buildAnalystUserPrompt({
-          angle: lens.angle,
-          ticker: lens.row.ticker,
-          reportMd: lens.reportMd,
-          language: lens.language,
-          currentDate: lens.currentDate,
-          currentPrice: lens.currentPrice,
-          currency: lens.currency,
-          facts: lens.facts,
-          methodRuleText: lens.methodRuleText,
-          grounding: lens.groundingContext,
-          gatesText: lens.baseGatesText,
-        }),
-      },
-    ];
-  }
-  const mosFraction = lens.row.mosPercent / 100;
-  return [
-    { role: "user", content: lens.blindUserPrompt },
-    { role: "assistant", content: buildBlindAssistantTurn(blind, blind.rationale ?? "", mosFraction) },
-    {
-      role: "user",
-      content: buildAnalystReconcileUserPrompt({
-        ticker: lens.row.ticker,
-        reportMd: lens.reportMd,
-        language: lens.language,
-        currentDate: lens.currentDate,
-        blind: savedIntrinsicTriple(blind, mosFraction),
-        gatesText: lens.baseGatesText,
-      }),
-    },
-  ];
-}
-
-type StoredBlind = AnalystResult & Pick<ParsedAnalystResult, "rationale" | "phase1Quote">;
-
-/** The commitment stored on the row, or null when Phase 1 degraded. */
-function storedBlind(lens: LensContext): StoredBlind | null {
-  const stored = parseBlindJson(lens.row.blindJson ?? "");
-  return hasFullTriple(stored) ? stored : null;
-}
-
 /** What a phase says when the row is no longer the one it read (a new Phase 1, another tab), or
  *  is gone: a critique never sits next to a commitment it does not answer, nor numbers next
  *  to such a critique. */
@@ -483,7 +297,7 @@ const runElsewhere = (isItalian: boolean) =>
   }) as const;
 
 /** Phase 2: the critique alone, from the commitment stored on the row. */
-async function runReconcilePhase(lens: LensContext, ch: Channel): Promise<string> {
+async function runReconcilePhase(lens: LensRun, ch: Channel): Promise<string> {
   const blind = storedBlind(lens);
 
   // Text before the critique marker is reasoning the model writes between web-search
@@ -505,7 +319,7 @@ async function runReconcilePhase(lens: LensContext, ch: Channel): Promise<string
       // count toward max_tokens) consumed almost the whole budget before the visible
       // critique finished. Ceiling, not target — streaming, so no HTTP-timeout risk.
       max_tokens: 64000,
-      messages: reconcileMessages(lens, blind),
+      messages: lensReconcileRequest(lens, blind).messages,
     },
     (text) => forward(gate.push(text)),
     // Reconciliation, not research — far fewer rounds needed than either research cap.
@@ -534,15 +348,7 @@ async function runReconcilePhase(lens: LensContext, ch: Channel): Promise<string
     return "no_critique";
   }
 
-  if (!blind) {
-    forward(
-      `\n\n${
-        isItalian
-          ? "_[La Fase 1 (valutazione cieca, prima di leggere il report) non si è completata: nessun impegno cieco valido è stato prodotto, quindi questa è una revisione a turno singolo senza confronto cieco-finale.]_"
-          : "_[Phase 1 (the blind valuation, before reading the report) did not complete: no valid blind commitment was produced, so this is a single-phase review with no blind-vs-final comparison.]_"
-      }`
-    );
-  }
+  if (!blind) forward(`\n\n${degradedBlindNote(isItalian)}`);
   // A critique with text has no failed outcome on its stop reason: the note says what
   // happened, and the lens goes on to its final numbers.
   if (turn.stopReason === "max_tokens") {
@@ -566,18 +372,14 @@ async function runReconcilePhase(lens: LensContext, ch: Channel): Promise<string
 
 /** Phase 3: the final numbers, after the critique the row holds. Nothing reaches the client
  *  but the stage and the terminal event: the panel reloads the row. */
-async function runFinalPhase(lens: LensContext, ch: Channel): Promise<string> {
+async function runFinalPhase(lens: LensRun, ch: Channel): Promise<string> {
   // prepareLens answered 409 without a critique, so the row has one here.
   const critiqueMd = lens.row.critiqueMd ?? "";
   // Five messages after a commitment, three after a degraded Phase 1: there the first one
   // carries the live quote, which may differ from the critique's — accepted, since this
   // request has no cache and its prompt does not cite the price.
   const blind = storedBlind(lens);
-  const messages: Anthropic.MessageParam[] = [
-    ...reconcileMessages(lens, blind),
-    { role: "assistant", content: buildCritiqueAssistantTurn(critiqueMd) },
-    { role: "user", content: buildAnalystFinalUserPrompt({ language: lens.language, ownGatesText: buildOwnGatesText(lens, blind) }) },
-  ];
+  const { messages } = lensFinalRequest(lens, blind, critiqueMd);
 
   const turn = await runStreamWithToolLoop(
     getAiClient(lens.aiSettings.model),

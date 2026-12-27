@@ -53,6 +53,9 @@ type Props = {
   // verdict line is laid out unseen, so the range beside it stays put when the quote comes, or
   // moves by the difference when the verdict or the distance reads otherwise.
   placeholderRead?: ValuationRead | null;
+  // The model of the Claude Code session that wrote the analysis (the /deep-value command);
+  // only the saved page knows it, the live panel runs the app's own calls.
+  producedBy?: string | null;
 };
 
 export type VerdictLabels = {
@@ -87,6 +90,7 @@ export default function ReportShell({
   read,
   verdictLabels,
   placeholderRead,
+  producedBy,
 }: Props) {
   const { locale } = useLanguage();
   // The cards and the recap weigh the price against the REPORT's values (the result block).
@@ -117,7 +121,7 @@ export default function ReportShell({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <MethodBadges sector={result.sector} method={result.method} profile={result.run?.profile} />
+        <MethodBadges sector={result.sector} method={result.method} profile={result.run?.profile} producedBy={producedBy} />
         {verdictLabels && (verdict || lensRange) && (
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
             <span className={verdictPieces} aria-hidden={isPlaceholder || undefined}>

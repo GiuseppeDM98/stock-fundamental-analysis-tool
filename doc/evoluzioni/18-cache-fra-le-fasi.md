@@ -199,7 +199,7 @@ Nessun DDL.
 - `doc/guide/dataset.md` (:17, «Injection split»): il sistema porta il dataset condiviso (`formatGroundingShared`) e poi le regole; il messaggio porta solo ciò che dipende dal prezzo (`formatGroundingPriced`).
 - `.claude/commands/deep-value.md`, `.claude/agents/deep-value-testo.md`, `.claude/agents/deep-value-lente.md`: § 4.2.
 - `CLAUDE.md § Not yet present`: si toglie «No prompt caching of the dataset across…» (D-224), circa −300 caratteri; la voce «Last Updated»; la 18 esce da «Live». `AGENTS.md`: saldo zero.
-- Indice: C-35 (`RequestText` guadagna `shared`; `prompt` stampa `{ files }`; `:` → `-` nei nomi dei file); C-23 (`AiRunEvent` guadagna `{ type: "started" }`, mandato dalla sola fase cieca); T-61 superata; riga A11 di § 5 «unita il …»; regola 8 (i casi del golden che cambiano e i tre che restano identici, § 5).
+- Indice: C-35 (`RequestText` guadagna `shared`; `prompt` stampa in `files` l'elenco ordinato, accanto a `risposta`; `:` → `-` nei nomi dei file); C-23 (`AiRunEvent` guadagna `{ type: "started" }`, mandato dalla sola fase cieca); T-61 superata; riga A11 di § 5 «unita il …»; regola 8 (i casi del golden che cambiano e i tre che restano identici, § 5).
 
 ## 10. Fuori ambito
 

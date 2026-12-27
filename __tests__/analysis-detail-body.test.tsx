@@ -79,6 +79,28 @@ function stubQuote(response: { ok: boolean; status: number; body?: unknown }) {
 
 const lastPanelProps = () => panelCalls.props[panelCalls.props.length - 1];
 
+describe("AnalysisDetailBody — who wrote the analysis", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("an analysis the /deep-value command wrote carries a «Claude Code» chip, with the session's model in its title", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 150, currency: "USD" } });
+    renderBody({ analysis: { ...ANALYSIS, aiModel: "claude-code:claude-fable-5-2" } });
+    const chip = await screen.findByTestId("produced-by-command");
+    expect(chip).toHaveTextContent("Claude Code");
+    expect(chip).toHaveAttribute("title", "Analysis written by a Claude Code session on claude-fable-5-2");
+  });
+
+  it("an analysis the app's own calls made has no such chip", async () => {
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 150, currency: "USD" } });
+    renderBody({ analysis: { ...ANALYSIS, aiModel: "claude-opus-5-5" } });
+    expect(await screen.findByText("EV/EBITDA")).toBeInTheDocument();
+    expect(screen.queryByTestId("produced-by-command")).not.toBeInTheDocument();
+    expect(screen.queryByText("Claude Code")).not.toBeInTheDocument();
+  });
+});
+
 describe("AnalysisDetailBody — one price for the whole page", () => {
   beforeEach(() => {
     panelCalls.props = [];

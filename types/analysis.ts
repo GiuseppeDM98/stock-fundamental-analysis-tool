@@ -65,7 +65,9 @@ export type SavedAnalysis = {
   resultJson?: string | null;
   // The run's metadata. currency/sector come from the model's block (validated and
   // trimmed by the server); aiModel/aiEffort/aiThinking are the settings the SERVER
-  // resolved and wrote when the run started, not the ones the client asked for.
+  // resolved and wrote when the run started, not the ones the client asked for. On an analysis
+  // the /deep-value command wrote, aiModel is `claude-code:<model>`, never a catalog id: read
+  // who wrote it with producedByCommand (lib/report/produced-by.ts).
   currency?: string | null;
   sector?: string | null;
   reportLanguage?: string | null;

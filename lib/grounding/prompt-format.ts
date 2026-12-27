@@ -438,9 +438,10 @@ export function formatLensGatesForPrompt(gates: Gate[]): string {
 /**
  * Recomputes the basis reconciliation + deterministic anchors + reconciliation warnings
  * from a confirmed extract, for injection into a Deep Value or analyst-lens prompt.
- * Shared by /api/ai/deep-value (raw blocks + extract, read from the dataset row) and
+ * Shared by /api/ai/deep-value (raw blocks + extract, read from the dataset row),
  * /api/ai/deep-value/verify (extract only, through readAnalysisGrounding — the lenses get
- * extract + anchors + warnings, never the raw paste, so callers pass `blocks: []` there).
+ * extract + anchors + warnings, never the raw paste, so callers pass `blocks: []` there) and
+ * the /deep-value command, which builds both the same way (scripts/deep-value/commands.ts).
  * Never trusts client-computed anchors — always recomputes server-side from `extract` and
  * the route's own authoritative price/currency.
  *

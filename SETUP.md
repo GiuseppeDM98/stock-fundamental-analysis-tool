@@ -208,7 +208,7 @@ The AI routes call the model with a high reasoning effort plus web search. A Dee
 Every AI phase is one request ≤ 300 s, persisted by the server and retried from its phase (2026-10-27): a cut run leaves its row, and «Retry» on `/analyses` resumes it. What can still exceed the ceiling is one phase (a single request with all its search rounds): see the measured durations in `doc/guide/valutazione.md` § 2.9; localhost remains for that case:
 
 - **The app on localhost**, which has no function-duration limit. Mind the database: `.env` points at the production Turso database, so a plain `npm run dev` writes there — which is what you want for a real analysis, never for a test (WORKFLOW.md § 3).
-- The `/deep-value` Claude Code command (`.claude/commands/deep-value.md`) is suspended until its realignment pass (D-76): it would save analyses in the old format.
+- The `/deep-value` command runs the app's own code from Claude Code, with no function limit; it writes to an isolated database unless `--produzione` is given.
 
 Upgrading to Pro lifts the ceiling to 800s by raising `maxDuration` to 800 in the three long routes (deep-value, verify, research). A queue+polling architecture, or Vercel Workflows (no duration limit), would remove it on Hobby too, at the cost of a new data model and of live streaming — evaluated and not planned for a personal tool.
 

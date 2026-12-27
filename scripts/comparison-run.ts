@@ -40,17 +40,14 @@ import { PrismaClient } from "../generated/prisma/client";
 import { E2E_BASE_URL, E2E_DB_URL, E2E_DIR, assertIsolatedDatabaseUrl } from "../e2e/support/env";
 import { E2E_PASSWORD, USER_A } from "../e2e/support/fixtures";
 import { parseStoredDataset } from "../lib/datasets/parse";
-import { buildDividendProjection } from "../lib/dividends/projection";
-import { checkReportStructure, checkValuationBridges, withDeclaredKillPrice } from "../lib/grounding/postcheck";
+import { exportRow } from "./export-row";
 import { ANALYST_COLUMNS } from "../lib/report/consensus";
 import { lensNextPhase } from "../lib/report/lens-progress";
 import { computeMarginOfSafety, type MarginOfSafety } from "../lib/report/margin-of-safety";
-import { hasFullTriple, parseBlindJson, readSavedResult, stripJsonBlock, type ParsedAnalystResult } from "../lib/report/parse-deep-value-json";
 import { UNIT_SCALE } from "../lib/report/units";
-import { parseUpdateFacts } from "../lib/report/update-facts";
 import { withoutFloatNoise } from "../lib/report/valuation";
 import { readValuation, type Reliability } from "../lib/report/valuation-read";
-import { samplesSpread, type ValuationSample } from "../lib/report/valuation-samples";
+import type { ValuationSample } from "../lib/report/valuation-samples";
 import { getVerdict, type Verdict } from "../lib/report/verdict";
 import type { AnalystResult } from "../components/report/types";
 import { VALUATION_PROFILES, type GroundedFinancials, type ValuationProfile } from "../types/grounding";
@@ -313,26 +310,6 @@ export async function exportDataset(datasetId: string, outFile: string, url: str
   }
 }
 
-/** What each lens said, blind and final, with the gates on its own numbers at the price of
- *  its first phase: a check that was red on the commitment is repaired when it is green on the
- *  final JSON, whatever the lens says. */
-function lensesOf(analysis: SavedAnalysis, extract: GroundedFinancials | null) {
-  const profile = readSavedResult(analysis.resultJson)?.run?.profile ?? null;
-  const facts = parseUpdateFacts(analysis.updateNotesMd);
-  return Object.fromEntries(
-    ANALYST_ANGLES.map((angle) => {
-      const columns = ANALYST_COLUMNS[angle];
-      const blindJson = analysis[columns.blind] as string | null | undefined;
-      const blind = parseBlindJson(blindJson ?? "");
-      const final = readSavedResult(analysis[columns.result] as string | null | undefined);
-      const quote = blind?.phase1Quote ?? (analysis.priceAtAnalysis != null ? { price: analysis.priceAtAnalysis, currency: analysis.priceCurrency ?? "" } : null);
-      const gatesOf = (result: ParsedAnalystResult | null) =>
-        quote && hasFullTriple(result) ? checkValuationBridges(withDeclaredKillPrice(result, angle), analysis.mosPercent, quote.price, quote.currency, extract, facts, { isLens: true, profile })?.gates ?? [] : [];
-      return [angle, { blind, final, blindGates: gatesOf(blind), finalGates: gatesOf(final) }];
-    })
-  );
-}
-
 /** Writes an analysis with its dataset, the durations of its requests and what the app reads
  *  from it (`derived`: gates, verdict, scenarios, recomputed with the app's own functions, at
  *  the price the run was valued at). The keys are those of the earlier exports. `atPrice` adds
@@ -340,58 +317,10 @@ function lensesOf(analysis: SavedAnalysis, extract: GroundedFinancials | null) {
 export async function exportAnalysis(analysisId: string, outFile: string, url: string = E2E_DB_URL, atPrice?: number): Promise<void> {
   const db = openDatabase(url, "comparison-run export");
   try {
-    const analysis = await db.analysis.findUnique({ where: { id: analysisId } });
-    if (!analysis) throw new Error(`analysis ${analysisId} not found`);
-    const dataset = analysis.datasetId ? await db.financialDataset.findUnique({ where: { id: analysis.datasetId } }) : null;
-    const stored = dataset ? parseStoredDataset(dataset) : null;
-    const result = readSavedResult(analysis.resultJson);
-    const price = analysis.priceAtAnalysis;
-    const currency = analysis.priceCurrency ?? "";
-    const saved = { ...analysis, createdAt: analysis.createdAt.toISOString(), runStartedAt: analysis.runStartedAt?.toISOString() ?? null } as unknown as SavedAnalysis;
-    const read = readValuation(saved, price == null ? null : { price, currency });
-    const extract = stored?.dataset ?? null;
-    const postCheck =
-      hasFullTriple(result) && price != null ? checkValuationBridges(result, analysis.mosPercent, price, currency, extract, parseUpdateFacts(analysis.updateNotesMd), { profile: result.run?.profile ?? null }) : null;
-    const derived = {
-      profile: result?.run?.profile ?? null,
-      mosPercent: analysis.mosPercent,
-      price,
-      priceCurrency: analysis.priceCurrency,
-      verdict: read?.verdict ?? null,
-      verdictAtPrice: atPrice == null ? null : { price: atPrice, verdict: readValuation(saved, { price: atPrice, currency })?.verdict ?? null },
-      samples: result?.run?.samples ?? null,
-      samplesSpread: result?.run ? samplesSpread(result.run.samples) : null,
-      storedBuyTargets: { bull: analysis.fairValueBull, base: analysis.fairValueBase, bear: analysis.fairValueBear },
-      storedIntrinsic: read?.intrinsic ?? null,
-      result,
-      gates: postCheck ? [...postCheck.gates, checkReportStructure(stripJsonBlock(analysis.reportMd))] : [],
-      hiddenByProfile: postCheck?.hiddenByProfile ?? [],
-      scenarios: postCheck?.scenarios ?? [],
-      expectedValue: postCheck?.expectedValue ?? null,
-      marketImplied: postCheck?.marketImplied ?? null,
-      priceAnchoringFlag: postCheck?.priceAnchoringFlag ?? false,
-      crossCheckBridge: postCheck?.crossCheckBridge ?? null,
-      basis: postCheck?.basis ?? null,
-      updateFacts: parseUpdateFacts(analysis.updateNotesMd),
-      dividends: hasFullTriple(result) && extract ? buildDividendProjection(result, extract.financials, price) : null,
-      lensRange: read?.lensRange ?? null,
-      lenses: lensesOf(saved, extract),
-      datasetWarnings: stored?.warnings ?? [],
-      datasetResearch: stored?.research ?? null,
-      datasetParsed: stored != null,
-    };
-    const requests = readRecords(analysisId);
-    const file = {
-      exportedAt: new Date().toISOString(),
-      note: `Comparison run on dataset ${analysis.datasetId}, isolated database, fixture user A, MoS ${analysis.mosPercent}, ${analysis.reportLanguage}. Run status: ${analysis.runStatus}.`,
-      ticker: analysis.ticker,
-      run: 1,
-      analysis,
-      dataset,
-      telemetry: { requests, outcome: analysis.runStatus },
-      derived,
-    };
-    fs.writeFileSync(outFile, JSON.stringify(file, null, 2));
+    const head = await db.analysis.findUnique({ where: { id: analysisId }, select: { datasetId: true, mosPercent: true, reportLanguage: true, runStatus: true } });
+    if (!head) throw new Error(`analysis ${analysisId} not found`);
+    const note = `Comparison run on dataset ${head.datasetId}, isolated database, fixture user A, MoS ${head.mosPercent}, ${head.reportLanguage}. Run status: ${head.runStatus}.`;
+    fs.writeFileSync(outFile, JSON.stringify(await exportRow(db, analysisId, { atPrice, note, requests: readRecords(analysisId) }), null, 2));
   } finally {
     await db.$disconnect();
   }

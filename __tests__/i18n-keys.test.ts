@@ -15,6 +15,8 @@ const NEW_KEYS: (keyof Translations)[] = [
   "reportLanguageAria",
   "watchlistAddError",
   "deepValueIncompleteJson",
+  "deepValueAlreadyRunning",
+  "runDatasetGone",
 ];
 
 describe("i18n keys", () => {

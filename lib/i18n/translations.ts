@@ -196,6 +196,8 @@ export type Translations = {
   deepAnalysisBtn: string;
   // A staged run (2026-10-27): the row is written by the server, a cut run is retried.
   deepValueCut: string;
+  deepValueAlreadyRunning: string;
+  runDatasetGone: string;
   deepValueRetry: string;
   deepValueRetryIn: string;
   deepValueOpenSaved: string;
@@ -216,6 +218,12 @@ export type Translations = {
   valuationSampleProgress: string;
   runRetryFrom: string;
   runRetryRestart: string;
+  runResumeWithCommand: string;
+  runRestartWithCommand: string;
+  runCommandAtPhase: string;
+  runCommandPastHour: string;
+  producedByCommand: string;
+  producedByCommandTitle: string;
   runRunningPhase: string;
   runCutAtPhase: string;
   webUpdateTitle: string;
@@ -986,6 +994,8 @@ const en: Translations = {
   deepValueDesc: "Claude values the dataset above by the methods the company's profile sets, searching the web only for what is newer",
   deepAnalysisBtn: "Deep Analysis (AI)",
   deepValueCut: "The run was cut before the end.",
+  deepValueAlreadyRunning: "This analysis was already running: no second one was started. Retry resumes it if it stopped.",
+  runDatasetGone: "The dataset of this analysis is no longer available. Run a new analysis.",
   deepValueRetry: "Retry",
   deepValueRetryIn: "Retry available in {s} s",
   deepValueOpenSaved: "Open the saved report →",
@@ -1004,6 +1014,12 @@ const en: Translations = {
   valuationSampleProgress: "valuation {done} of {total}",
   runRetryFrom: "Retry from: {phase}",
   runRetryRestart: "Retry from the start, with a new quote",
+  runResumeWithCommand: "Started by /deep-value. If its session is still working, leave it; if it stopped, resume it in Claude Code, from the folder it was started in, with {command}",
+  runRestartWithCommand: "Started by /deep-value over an hour ago. If its session is still working, leave it; if it stopped it can no longer be resumed: in Claude Code run {command} for a new analysis, then delete this row",
+  runCommandAtPhase: "/deep-value run, at: {phase}",
+  runCommandPastHour: "/deep-value run, started over an hour ago",
+  producedByCommand: "Claude Code",
+  producedByCommandTitle: "Analysis written by a Claude Code session on {model}",
   runRunningPhase: "Running: {phase}",
   runCutAtPhase: "Interrupted during: {phase}",
   webUpdateTitle: "Web update",
@@ -1770,6 +1786,8 @@ const it: Translations = {
   deepValueDesc: "Claude valuta il dataset qui sopra con i metodi fissati dal profilo della società e cerca sul web solo ciò che è più recente",
   deepAnalysisBtn: "Analisi Profonda (AI)",
   deepValueCut: "La corsa si è interrotta prima della fine.",
+  deepValueAlreadyRunning: "Questa analisi era già in corso: non ne è partita una seconda. «Riprova» la riprende se si è fermata.",
+  runDatasetGone: "Il dataset di questa analisi non è più disponibile. Rilancia un'analisi nuova.",
   deepValueRetry: "Riprova",
   deepValueRetryIn: "Riprova disponibile fra {s} s",
   deepValueOpenSaved: "Apri il report salvato →",
@@ -1788,6 +1806,12 @@ const it: Translations = {
   valuationSampleProgress: "valutazione {done} di {total}",
   runRetryFrom: "Riprova da: {phase}",
   runRetryRestart: "Riprova da capo, con una quotazione nuova",
+  runResumeWithCommand: "Avviata da /deep-value. Se la sua sessione sta ancora lavorando, lasciala; se si è fermata, riprendila in Claude Code, dalla cartella da cui è partita, con {command}",
+  runRestartWithCommand: "Avviata da /deep-value più di un'ora fa. Se la sua sessione sta ancora lavorando, lasciala; se si è fermata non si riprende più: in Claude Code lancia {command} per un'analisi nuova, poi elimina questa riga",
+  runCommandAtPhase: "Corsa di /deep-value, alla fase: {phase}",
+  runCommandPastHour: "Corsa di /deep-value, avviata più di un'ora fa",
+  producedByCommand: "Claude Code",
+  producedByCommandTitle: "Analisi scritta da una sessione di Claude Code su {model}",
   runRunningPhase: "In corso: {phase}",
   runCutAtPhase: "Interrotta durante: {phase}",
   webUpdateTitle: "Aggiornamento dal web",

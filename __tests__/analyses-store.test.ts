@@ -24,6 +24,7 @@ import {
   finishValuationPhase,
   finishReportPart,
   failAnalysisRun,
+  findTwinRun,
   saveLensBlind,
   saveLensCritique,
   saveLensResult,
@@ -71,6 +72,47 @@ beforeEach(() => {
   create.mockReset().mockResolvedValue({ id: "new1" });
 });
 afterEach(() => vi.useRealTimers());
+
+const VALUED = { method: "DCF", sector: "S", currency: "EUR", bull: { fairValue: 12 }, base: { fairValue: 10 }, bear: { fairValue: 8 } };
+const TWIN_KEY = { ticker: "AAA", datasetId: "ds1", reportLanguage: "Italiano", aiModel: "claude-opus-5-5", aiEffort: "high", aiThinking: true };
+
+describe("findTwinRun", () => {
+  it("looks for a running row of the same user, ticker and dataset made within the time a request can be alive, never one of the command", async () => {
+    findFirst.mockResolvedValue({ id: "an-first" });
+    expect(await findTwinRun("u1", TWIN_KEY, "operating", NOW)).toBe("an-first");
+    expect(findFirst.mock.calls[0][0].where).toEqual({
+      userId: "u1",
+      ticker: "AAA",
+      datasetId: "ds1",
+      // Another language or model is another request, not a twin.
+      reportLanguage: "Italiano",
+      aiModel: "claude-opus-5-5",
+      aiEffort: "high",
+      aiThinking: true,
+      runStatus: "running",
+      createdAt: { gte: new Date(NOW.getTime() - 330_000) },
+      NOT: { aiModel: { startsWith: "claude-code:" } },
+    });
+  });
+
+  it("answers null when there is none", async () => {
+    findFirst.mockResolvedValue(null);
+    expect(await findTwinRun("u1", TWIN_KEY, "operating", NOW)).toBeNull();
+  });
+
+  it("a row whose valuation was written on another profile than the dataset has today is no twin; on the same profile, or not valued yet, it is", async () => {
+    const valued = (profile: string) => ({ id: "an-first", resultJson: JSON.stringify({ ...VALUED, run: { samples: [{ method: "DCF", bear: 8, base: 10, bull: 12 }], failedGates: [], profile } }) });
+    findFirst.mockResolvedValue(valued("operating"));
+    expect(await findTwinRun("u1", TWIN_KEY, "financial", NOW)).toBeNull();
+    expect(await findTwinRun("u1", TWIN_KEY, "operating", NOW)).toBe("an-first");
+    // Nothing that says a profile: still the twin, never a second paid run.
+    const unvalued = [null, "{", JSON.stringify(VALUED), JSON.stringify({ ...VALUED, run: { samples: [{ method: "DCF", bear: 8, base: 10, bull: 12 }], failedGates: [] } })];
+    for (const resultJson of unvalued) {
+      findFirst.mockResolvedValue({ id: "an-first", resultJson });
+      expect(await findTwinRun("u1", TWIN_KEY, "financial", NOW)).toBe("an-first");
+    }
+  });
+});
 
 describe("claimRunPhase", () => {
   // A row between two phases: running, no request in flight, at `runPhase`.

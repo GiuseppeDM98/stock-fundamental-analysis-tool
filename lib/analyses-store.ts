@@ -19,8 +19,9 @@ import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { ANALYST_COLUMNS } from "@/lib/report/consensus";
-import { canRetry, retryPlanOf } from "@/lib/report/run-status";
-import type { Phase1Quote } from "@/lib/report/parse-deep-value-json";
+import { canRetry, retryPlanOf, RUN_RETRY_AFTER_MS } from "@/lib/report/run-status";
+import { COMMAND_MODEL_PREFIX } from "@/lib/report/produced-by";
+import { readSavedResult, type Phase1Quote } from "@/lib/report/parse-deep-value-json";
 import { AnalysisRunConflict, AnalysisRunNotFound } from "@/lib/analysis-run-errors";
 import type { AnalystAngle } from "@/types/analysis";
 import type { DeepValuePhase } from "@/types/ai-run";
@@ -74,6 +75,42 @@ const CLEARED_FROM: Record<DeepValuePhase, Prisma.AnalysisUpdateManyMutationInpu
   report1: { reportMd: "" },
   report2: {},
 };
+
+/** What makes two runs the same request: the ticker, the dataset, and what the row records of
+ *  the language and the AI settings. */
+export type TwinKey = Pick<NewRunInput, "ticker" | "datasetId" | "reportLanguage" | "aiModel" | "aiEffort" | "aiThinking">;
+
+/** The id of a run of the app the same user made moments ago with the same ticker, dataset,
+ *  language and AI settings, still «running»: the twin a second Generate would pay for again.
+ *  A first request can be lost on its way back (the client then knows no row) while the
+ *  server works on. The window is the one that first request can be alive in
+ *  (RUN_RETRY_AFTER_MS from the row's creation), not the whole run: past it, or with another
+ *  language, model, effort or thinking, a new run is what the user asked for and is made. So
+ *  it is when the row's valuation was written on another profile than the dataset has today
+ *  (`profile`: a profile is corrected on the same dataset, and a Retry of that row would
+ *  write the report on the old one). A run of the /deep-value command is not a twin: the app
+ *  does not continue it. */
+export async function findTwinRun(userId: string, input: TwinKey, profile: string, now: Date = new Date()): Promise<string | null> {
+  const twin = await db.analysis.findFirst({
+    where: {
+      userId,
+      ticker: input.ticker,
+      datasetId: input.datasetId,
+      reportLanguage: input.reportLanguage,
+      aiModel: input.aiModel,
+      aiEffort: input.aiEffort,
+      aiThinking: input.aiThinking,
+      runStatus: "running",
+      createdAt: { gte: new Date(now.getTime() - RUN_RETRY_AFTER_MS) },
+      NOT: { aiModel: { startsWith: COMMAND_MODEL_PREFIX } },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, resultJson: true },
+  });
+  if (!twin) return null;
+  const valuedOn = readSavedResult(twin.resultJson)?.run?.profile;
+  return valuedOn != null && valuedOn !== profile ? null : twin.id;
+}
 
 /** Creates the row of a new valuation, "running" at its first phase, dated now. */
 export async function startAnalysisRun(userId: string, input: NewRunInput): Promise<RunHandle> {
@@ -204,6 +241,13 @@ export async function claimRunPhase(userId: string, analysisId: string, wanted: 
     valuationMemo: after.valuationMemo,
     reportMd: after.reportMd,
   };
+}
+
+/** The model the row records for its run, read before any claim (a claim writes). Undefined for a
+ *  row that is missing or another user's: the caller goes on and the claim answers for it. */
+export async function readRunModel(userId: string, analysisId: string): Promise<string | null | undefined> {
+  const row = await db.analysis.findFirst({ where: { id: analysisId, userId }, select: { aiModel: true } });
+  return row?.aiModel;
 }
 
 function attemptWhere(handle: RunHandle): Prisma.AnalysisWhereInput {

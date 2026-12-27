@@ -5,8 +5,9 @@
 // "Retry" enables) and the lists (the status line) — modelled on isRunStale in
 // net-worth-tracker's staged "Consulente" run.
 //
-// `now` is always a parameter, never Date.now() inside: a component takes one instant at
-// mount and passes it down, so a render never reads a clock (and a test fixes it).
+// `now` is always a parameter, never Date.now() inside: a component takes an instant in an
+// effect (at mount, and again when a run's hour ends: components/use-run-clock.ts) and passes
+// it down, so a render never reads a clock (and a test fixes it).
 //
 // `runStartedAt` is the start of the request in flight, null between two phases of a
 // staged Deep Value run (2026-11-22): a row with no request in flight can be retried at

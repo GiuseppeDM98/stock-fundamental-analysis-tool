@@ -133,8 +133,9 @@ export async function readAnalysisExtract(userId: string, analysis: AnalysisGrou
 }
 
 /** readAnalysisExtract plus the warnings and the research notes stored with the dataset —
- *  none for a legacy groundingJson, which never kept them. Used by the verify route, whose
- *  prompt shows them: a lens reads the notes the report read (since 2026-11-09). */
+ *  none for a legacy groundingJson, which never kept them. Used wherever a lens's
+ *  prompt is built (the verify route, the /deep-value command): a lens reads the notes the
+ *  report read (since 2026-11-09). */
 export async function readAnalysisGrounding(
   userId: string,
   analysis: AnalysisGroundingColumns

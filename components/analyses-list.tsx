@@ -28,6 +28,7 @@ import { computeEvolutionChain, type Evolution, type SourceDelta } from "@/lib/r
 import { EarningsBadge } from "@/components/earnings-badge";
 import AnalysisRunStatus from "@/components/analysis-run-status";
 import { isDone } from "@/lib/report/run-status";
+import { useRunClock } from "@/components/use-run-clock";
 import { lensNextPhase } from "@/lib/report/lens-progress";
 import { isAnalysisStalePreEarnings, isFutureEarnings, formatEarningsDate } from "@/lib/earnings";
 import { fetchEarnings, refreshEarnings } from "@/lib/earnings-client";
@@ -652,10 +653,13 @@ export default function AnalysesList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
-  // One instant taken at mount for the status lines ("in progress for N min", "interrupted"):
-  // never a clock read in render, and null on the server render.
+  // The instants the status lines read, never a clock read in render and null on the server
+  // render: one taken at mount ("in progress for N min", "interrupted": the rows are read
+  // once, so their state is said as of then), and the clock that is read again when the hour
+  // of a run that has not finished ends (what Retry will do: use-run-clock.ts).
   const [openedAt, setOpenedAt] = useState<number | null>(null);
   useEffect(() => setOpenedAt(Date.now()), []);
+  const runClock = useRunClock(analyses);
   const [currentPrices, setCurrentPrices] = useState<Record<string, number>>({});
   const [quoteCurrencies, setQuoteCurrencies] = useState<Record<string, string>>({});
   // AI-fetched next-earnings estimates per ticker, loaded once from the DB store.
@@ -947,7 +951,7 @@ export default function AnalysesList() {
             return (
               <div key={ticker} className="space-y-2">
                 {pending.map((a) => (
-                  <AnalysisRunStatus key={a.id} analysis={a} now={openedAt} deleting={deleting === a.id} onDelete={handleDelete} />
+                  <AnalysisRunStatus key={a.id} analysis={a} now={runClock} readAt={openedAt} deleting={deleting === a.id} onDelete={handleDelete} />
                 ))}
                 {done.length > 0 && (
                   <TickerGroup

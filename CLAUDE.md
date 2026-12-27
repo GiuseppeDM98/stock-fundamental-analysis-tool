@@ -12,7 +12,7 @@ Current project state and context for AI assistants. Implementation patterns & g
 
 **Version**: `1.0.0` · **Status**: Active Development
 
-**Last Updated**: December 26, 2026 — **Series two is planned and re-read, no code changed**: the reading that tries to disprove the 32 specs (`/pianifica rileggi`) is done: one independent reader per spec with a verifier behind it, then four cross-spec readers; 749 findings, 745 confirmed on the code and written into the specs in place; 23 new decisions of the owner (D-293 to D-315, `doc/evoluzioni/00-INDICE.md` § 3.25), the low-risk choices adopted beside rows T-213 to T-281, two new shared contracts (C-47, C-48), the index realigned to the specs. The specs are still 32, 10 to 25, each headed «Riletta il 2026-12-26». Still open, at the first new analyses in production: the profile proposed, the margin and its JSON, the badge and the card, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (index § 5, rows 18, 19, 20a, 20b, 22). Next: spec 10 (`/implementa doc/evoluzioni/10-deep-value-sul-codice.md`).
+**Last Updated**: December 27, 2026 — **The `/deep-value` command runs the app's own code** (spec 10 of series two): a Claude Code session writes the research and the text with its agents, and the app's code does the rest (the prompts, the checks on the research, the median of five valuations, the margin, the gates, every write), on an isolated database or, with `--produzione`, on Turso after the owner's yes. The saved page names such an analysis with the chip «Claude Code», and the app never continues a run the command started. Documented in doc/guide/collaudo.md § 6 and valutazione.md § 2.9. Still open, at the first new analyses in production: the profile proposed, the margin and its JSON, the badge and the card, no internal name in the report, the facts, the checks, five samples, and Vercel's own durations (index § 5, rows 18, 19, 20a, 20b, 22). Next: spec 11 (`/implementa doc/evoluzioni/11-non-so-valutarla.md`).
 
 ---
 
@@ -52,6 +52,7 @@ One line each: the page, the question it answers, where its detail lives (`doc/g
 | **Deep Dive** (`/analyze`) | From a ticker to a confirmed dataset to a Deep Value run: the one path | shell.md § Deep Dive |
 | **Financial dataset** (web research or paste) | Which sourced figures does the valuation stand on? | dataset.md § 5, § 5.2, § 5.3 |
 | **Deep Value Analysis** (AI-autonomous) | What is the stock worth (bull/base/bear), by the methods its profile sets, and at what price is it a buy? | valutazione.md § 1, § 2, § 4 |
+| **`/deep-value` command** (Claude Code) | Can a Claude Code session write the same analysis, with the app's own code, no function limit and no API bill? | collaudo.md § 6; valutazione.md § 2.9 |
 | **Analyst panel** (Skeptic, Optimist, Quality) | Does the valuation hold against three independent, blind-first second opinions? | valutazione.md § 3 |
 | **Dividend outlook** (`/analyses/[id]`) | What has it paid, what will it pay per scenario, is it covered by FCF, what does it yield on the price and on my cost? | dataset.md § 5.4 |
 | **Deterministic checks** (25 gates) | Does the model's own arithmetic hold, recomputed in code? | dataset.md § 5.1 |
@@ -99,7 +100,7 @@ components/      # client components; report/ = the shared report rendering
 app/             # pages + api/ route handlers; manifest.ts, icon.tsx, print.css
 context/language-context.tsx  public/sw.js  public/icons/
 prisma/  generated/prisma/ (gitignored)  vercel.json  WORKFLOW.md
-__tests__/       # Vitest          e2e/  # Playwright, isolated DB          scripts/  # seed-e2e.ts, ci-local.sh
+__tests__/       # Vitest          e2e/  # Playwright, isolated DB          scripts/  # seed-e2e.ts, ci-local.sh, deep-value/ (the /deep-value command)
 doc/guide/       # domain guides   doc/evoluzioni/  # the spec series (the roadmap)
 ```
 
@@ -121,7 +122,7 @@ DB schema changes (`prisma migrate dev`, then Turso): AGENTS.md § Prisma 7 + Tu
 
 ## Required ENV Vars
 
-`DATABASE_URL` (Prisma CLI only), `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY` (optional), `DISABLE_REGISTRATION`, `CRON_SECRET`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`. Template with comments: `.env.example`; what each is for and how to get it: SETUP.md § Environment Variables.
+`DATABASE_URL` (Prisma CLI only), `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `NEXTAUTH_SECRET`, `NEXTAUTH_URL`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY` (optional), `DISABLE_REGISTRATION`, `CRON_SECRET`, `RESEND_API_KEY`, `RESEND_FROM_EMAIL`. Template with comments: `.env.example`; what each is for and how to get it: SETUP.md § Environment Variables. The `/deep-value` command alone also reads `DEEP_VALUE_USER_EMAIL` (needed with `--produzione` when the database has more than one user) and `DEEP_VALUE_PROVE_DIR` (optional, from the shell): collaudo.md § 6.
 
 ---
 
@@ -151,7 +152,7 @@ Things the series deliberately left out, one line each (added by the spec that l
 ---
 
 ## Next Priorities
-The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 10, 11, 12a, 12b, 13a, 13b, 14, 15, 16a, 16b, 17, 18, 07b, 07b2, 19a, 19b, 19c, 20, 21, 22, 23a, 23b, 23c, 23d, 24, 08a1, 08a2, 08b1, 08b2, 08b3, 08c, 25 (series two, all written 2026-12-26). Series two (index § 3.24, § 5) runs in three blocks: the quality of the analyses (10 to 18, with a round of 33 tickers run through `/deep-value`, which spec 10 realigns first), product (07b, 07b2, 19a to 24), redesign and themes (08a1 to 08c, then 25, which closes the series). At its end § Not yet present is empty.
+The roadmap is the «Evoluzioni» spec series in `doc/evoluzioni/` (one session per spec, in order); its index `00-INDICE.md` holds the series' state, when each spec was closed, the owner's decisions and, in § 8, how to close one. Live: 11, 12a, 12b, 13a, 13b, 14, 15, 16a, 16b, 17, 18, 07b, 07b2, 19a, 19b, 19c, 20, 21, 22, 23a, 23b, 23c, 23d, 24, 08a1, 08a2, 08b1, 08b2, 08b3, 08c, 25 (series two, all written 2026-12-26). Series two (index § 3.24, § 5) runs in three blocks: the quality of the analyses (10 to 18; spec 10, merged on 2026-12-27, realigned `/deep-value`, through which a round of 33 tickers is run), product (07b, 07b2, 19a to 24), redesign and themes (08a1 to 08c, then 25, which closes the series). At its end § Not yet present is empty.
 1. Caching layer for `/api/quote` (`createTtlMap`, `lib/cache/ttl-map.ts`, is ready): spec 24.
 2. Yield-on-cost in the portfolio exit signal from received dividends (forward YoC now on the analysis page): spec 22.
 

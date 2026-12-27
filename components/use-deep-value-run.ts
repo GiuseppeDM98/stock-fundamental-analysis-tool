@@ -19,7 +19,7 @@ import { useRouter } from "next/navigation";
 import { useLanguage } from "@/context/language-context";
 import { fetchAnalysis } from "@/lib/analyses";
 import { forEachSseEvent } from "@/lib/sse-reader";
-import { deepValuePhaseWritten } from "@/lib/report/run-status";
+import { canRetry, deepValuePhaseWritten, isDone, retryPlanOf } from "@/lib/report/run-status";
 import { DEEP_VALUE_PHASES, isDeepValuePhase, nextDeepValuePhase, type AiRunEvent, type DeepValuePhase } from "@/types/ai-run";
 import type { AiEffort, AiModelId } from "@/types/ai-settings";
 import type { SavedAnalysis } from "@/types/analysis";
@@ -77,12 +77,23 @@ export function useDeepValueRun() {
   // The valuations of the phase in flight; null in every other phase.
   const [samples, setSamples] = useState<SampleProgress | null>(null);
   const [error, setError] = useState<RunError | null>(null);
+  // The run stopped and its row could not be read: what the screen says of it (which phase,
+  // whether Retry is taken) is a guess until `reread` gets the row.
+  const [rowUnread, setRowUnread] = useState(false);
+  // A new run the server did not start because the same one was already running: the row on
+  // screen is that run's, and the panel says so instead of «cut».
+  const [tookUp, setTookUp] = useState(false);
   // A second start while one is in flight is refused: it would pay for the same phase twice.
   const inFlight = useRef(false);
   // The texts as streamed, read inside the async chain (a state value would be stale there).
   const notesRef = useRef("");
   const reportRef = useRef("");
   const idRef = useRef<string | null>(null);
+  // Whether the run in flight has opened a phase: from then on the row the screen holds (the
+  // one a Retry started from) is older than the server's.
+  const stagedRef = useRef(false);
+  // The row a Retry started from, kept for the texts it showed.
+  const seedRef = useRef<SavedAnalysis | null>(null);
 
   function setTexts(nextNotes: string, nextReport: string) {
     notesRef.current = nextNotes;
@@ -113,7 +124,12 @@ export function useDeepValueRun() {
     try {
       const res = await fetch("/api/ai/deep-value", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) {
-        const payload = (await res.json().catch(() => ({}))) as { error?: string };
+        const payload = (await res.json().catch(() => ({}))) as { error?: string; analysisId?: string };
+        // A refusal after the row was made names it: the run can be retried from the row.
+        if (typeof payload.analysisId === "string" && payload.analysisId) {
+          idRef.current = payload.analysisId;
+          setAnalysisId(payload.analysisId);
+        }
         return { kind: "refused", status: res.status, message: payload.error ?? `Request failed (${res.status})` };
       }
       if (!res.body) return { kind: "cut", phase };
@@ -121,6 +137,7 @@ export function useDeepValueRun() {
         if (event.type === "stage") {
           if (!isDeepValuePhase(event.stage)) return;
           phase = event.stage;
+          stagedRef.current = true;
           // The row's id arrives first, so a run cut a second later is already retryable.
           if (event.analysisId) {
             idRef.current = event.analysisId;
@@ -159,20 +176,50 @@ export function useDeepValueRun() {
     }
   }
 
-  /** Shows a row the run stopped on: its texts, its phases, and the state it ended in. */
+  /** Shows a row the run stopped on: its texts, its phases, and the state it ended in. A row
+   *  that finished meanwhile ends the run done; one the server would not take yet (still
+   *  «running», its request under 330 s old) is a cut, whose Retry waits, whatever the caller
+   *  asked: an error box would offer a button the server refuses. With no row read, see
+   *  stopUnread. */
   function showStopped(read: SavedAnalysis | null, ended: "cut" | "error", runError: RunError | null) {
+    // Finished meanwhile (in another tab, or just before the connection dropped): the run is done.
+    if (read && isDone(read)) return finish(read);
     if (read) {
+      setRowUnread(false);
       setRow(read);
       setTexts(read.updateNotesMd ?? "", read.reportMd ?? "");
       setPhases(phasesOfRow(read));
+      if (!canRetry(read, Date.now())) {
+        setError(null);
+        setState("cut");
+        return;
+      }
+    } else {
+      stopUnread();
     }
     setError(runError);
     setState(ended);
   }
 
+  /** The run stops with no row read: the phase in flight is closed and a row the run has moved
+   *  past is dropped, so a Retry (where one is offered) says only «Retry», not what an older
+   *  row would promise. When no
+   *  phase had opened, the screen goes back to what the row it started from showed, its texts
+   *  and its phases (a Retry past the hour hides them; if the server did take the row before
+   *  it failed, it has cleared them, and the next read says so). */
+  function stopUnread() {
+    setRowUnread(true);
+    closeOpenPhase();
+    dropStaleRow();
+    if (stagedRef.current || !seedRef.current) return;
+    setTexts(seedRef.current.updateNotesMd ?? "", seedRef.current.reportMd ?? "");
+    setPhases(phasesOfRow(seedRef.current));
+  }
+
   /** The run is over: the row as the server wrote it, or (when it cannot be read) the
    *  report as streamed and no row — the panel then offers a reload for the numbers. */
   function finish(read: SavedAnalysis | null) {
+    setRowUnread(false);
     setPhases(phasesAt("report2", "done"));
     if (read) {
       setRow(read);
@@ -184,6 +231,22 @@ export function useDeepValueRun() {
     setState("done");
   }
 
+  /** The run stops with no row to read its phases from (a request refused, or one that never
+   *  reached the server): a phase still marked in flight stops being so, failed when the
+   *  row's id is known, waiting when none is. Without it the mark, and its seconds, would stay
+   *  beside the error and carry over to the next run. */
+  function closeOpenPhase() {
+    const closed: DeepValuePhaseState = idRef.current ? "failed" : "waiting";
+    setPhases((prev) => Object.fromEntries(DEEP_VALUE_PHASES.map((p) => [p, prev[p] === "running" ? closed : prev[p]])) as Record<DeepValuePhase, DeepValuePhaseState>);
+  }
+
+  /** The row on screen is the one a Retry started from: once the run has opened a phase the
+   *  server's row has moved on, and what the old one says (its phase, its error, when it may
+   *  be retried) is no longer true. */
+  function dropStaleRow() {
+    if (stagedRef.current) setRow(null);
+  }
+
   /** Sends `first`, then each next phase, until the run ends or stops. */
   async function runChain(first: object) {
     let body: object = first;
@@ -193,12 +256,16 @@ export function useDeepValueRun() {
       if (out.kind === "refused") {
         if (out.status === 401) {
           router.push("/login");
+          closeOpenPhase();
           setState("idle");
           return;
         }
         // The dataset is gone: no retry can succeed, only a new run on a new dataset.
         if (out.status === 409 && out.message === "dataset no longer available") {
-          setError({ message: out.message, retryable: false });
+          stopUnread();
+          // The server's text is a code here: the sentence is the one the row holds, in the
+          // app's language.
+          setError({ message: t("runDatasetGone"), retryable: false });
           setState("error");
           return;
         }
@@ -206,9 +273,18 @@ export function useDeepValueRun() {
         if (out.status === 409 && idRef.current) {
           const read = await readRow();
           if (read && (read.runStatus == null || read.runStatus === "done")) return finish(read);
+          setTookUp(out.message === "this analysis is already running");
           return showStopped(read, "cut", null);
         }
-        setError({ message: out.status === 404 ? t("analysisGone") : out.message, retryable: idRef.current != null && (out.status >= 500 || out.status === 429) });
+        const message = out.status === 404 ? t("analysisGone") : out.message;
+        // The row, when its id is known, says where the run stands now: its phases, its texts
+        // and what Retry will do come from it, not from what the screen held before. Such a
+        // row can be retried whatever status the refusal had (the server answers 400 for a
+        // database or network failure too), as its line on /analyses offers.
+        if (idRef.current && out.status !== 404) return showStopped(await readRow(), "error", { message, retryable: true });
+        closeOpenPhase();
+        if (out.status === 404) setRow(null);
+        setError({ message, retryable: false });
         setState("error");
         return;
       }
@@ -227,11 +303,14 @@ export function useDeepValueRun() {
       // An error the provider gave as final (a refusal, a deleted row) would repeat: no re-read.
       if (out.kind === "error" && !out.retryable) {
         if (out.phase) setPhases(phasesAt(out.phase, "failed"));
+        else closeOpenPhase();
+        dropStaleRow();
         setError({ message: out.message, retryable: false });
         setState("error");
         return;
       }
       if (!idRef.current) {
+        closeOpenPhase();
         setError({ message: out.kind === "error" ? out.message : t("deepValueCut"), retryable: false });
         setState("error");
         return;
@@ -250,7 +329,13 @@ export function useDeepValueRun() {
       }
       if (!read) {
         // The row cannot be read: what the stream brought stays on screen.
-        if (out.phase) setPhases(phasesAt(out.phase, "failed"));
+        if (out.phase) {
+          setRowUnread(true);
+          setPhases(phasesAt(out.phase, "failed"));
+          dropStaleRow();
+        } else {
+          stopUnread();
+        }
         setError(out.kind === "error" ? { message: out.message, retryable: true } : null);
         setState(out.kind === "error" ? "error" : "cut");
         return;
@@ -263,6 +348,9 @@ export function useDeepValueRun() {
     if (inFlight.current) return;
     inFlight.current = true;
     idRef.current = id;
+    stagedRef.current = false;
+    setTookUp(false);
+    setRowUnread(false);
     setAnalysisId(id);
     setError(null);
     setState("running");
@@ -276,21 +364,60 @@ export function useDeepValueRun() {
   /** A new run: its first request creates the row and runs the web update. */
   function start(body: NewDeepValueBody): void {
     if (inFlight.current) return;
+    seedRef.current = null;
     setRow(null);
     setTexts("", "");
     setPhases(phasesAt("update", "running"));
     void guarded(body, null);
   }
 
-  /** Retry of a cut or failed row: the server chooses the phase, the stage names it. */
-  function retry(id: string): void {
+  /** Retry of a cut or failed row: the server chooses the phase, the stage names it. `from`
+   *  is the row the screen shows (the panel's ?resume= row, or the one the last run stopped
+   *  on): its notes, its report and its phases stay on screen while the request is in
+   *  flight, with the phase the server is expected to take marked in flight (`now` is the
+   *  click's instant). The stage then says what the server really chose. */
+  function retry(id: string, from?: SavedAnalysis | null, now: number = Date.now()): void {
     if (inFlight.current) return;
+    seedRef.current = from ?? null;
+    if (from) {
+      const plan = retryPlanOf(from, now);
+      setRow(from);
+      // A restart clears the row's notes and report on the server: they are not shown as if
+      // they were arriving.
+      if (plan.restart) setTexts("", "");
+      else setTexts(from.updateNotesMd ?? "", from.reportMd ?? "");
+      setPhases(phasesAt(plan.phase, "running"));
+    }
     void guarded({ analysisId: id }, id);
+  }
+
+  /** Reads again the row of a run that stopped unread (the connection is back, some seconds
+   *  have passed): the screen then says what the server holds, done included, and a Retry the
+   *  server would refuse waits. Does nothing while a run is in flight, or when the row still
+   *  cannot be read. */
+  async function reread(): Promise<void> {
+    const id = idRef.current;
+    if (inFlight.current || !id) return;
+    const read = await readRow();
+    // A run started or the panel was reset while the read was away: its answer is of a row
+    // the screen no longer shows.
+    if (!read || inFlight.current || idRef.current !== id) return;
+    if (isDone(read)) return finish(read);
+    setRowUnread(false);
+    setRow(read);
+    setTexts(read.updateNotesMd ?? "", read.reportMd ?? "");
+    setPhases(phasesOfRow(read));
+    if (!canRetry(read, Date.now())) {
+      setError(null);
+      setState("cut");
+    }
   }
 
   /** Back to a fresh panel (a new run on another dataset). */
   function reset(): void {
     if (inFlight.current) return;
+    setTookUp(false);
+    setRowUnread(false);
     idRef.current = null;
     setAnalysisId(null);
     setRow(null);
@@ -300,5 +427,5 @@ export function useDeepValueRun() {
     setState("idle");
   }
 
-  return { state, phases, samples, notes, report, row, analysisId, error, start, retry, reset };
+  return { state, phases, samples, notes, report, row, analysisId, error, rowUnread, tookUp, start, retry, reread, reset };
 }
