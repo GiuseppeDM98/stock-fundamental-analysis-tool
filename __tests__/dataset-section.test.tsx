@@ -436,6 +436,14 @@ describe("DatasetSection — web research", () => {
 describe("DatasetSection — the research in three parts", () => {
   const marketFailed = () => new ResearchPartError("Research returned an invalid dataset", { status: 502, runId: "run1", part: "market", lost: false });
 
+  it("says in words that the research refuses a fund", async () => {
+    fetchLatestMock.mockResolvedValue(null);
+    researchMock.mockRejectedValueOnce(new Error("not a share"));
+    renderSection("AAA.MI");
+    fireEvent.click(await screen.findByRole("button", { name: "Search the web for the data" }));
+    expect(await screen.findByText("Statements failed: This instrument is not a company's share: the app does not value it.")).toBeInTheDocument();
+  });
+
   it("offers no Continue without on failed statements, even with a run to skip on", async () => {
     fetchLatestMock.mockResolvedValue(null);
     researchMock.mockRejectedValueOnce(new ResearchPartError("No financial data found", { status: 502, runId: "run1", part: "statements", lost: false }));

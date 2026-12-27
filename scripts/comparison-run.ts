@@ -345,6 +345,8 @@ export function marginsOfFolder(folder: string): Record<string, MarginOfRun[]> {
     const match = /^(.+)-run(\d+)\.json$/.exec(name);
     if (!match) continue;
     const exported = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8")) as ExportedRun;
+    // A run that could not value the stock has no margin, and is no sample for the others.
+    if (exported.derived.result.run?.unvaluable?.length) continue;
     byTicker.set(match[1], [...(byTicker.get(match[1]) ?? []), { run: Number(match[2]), exported }]);
   }
   const sampleOf = ({ derived: { result } }: ExportedRun): ValuationSample => {

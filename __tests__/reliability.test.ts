@@ -109,25 +109,36 @@ describe("computeReliability", () => {
 
 describe("dataWeaknessOf — what is thin in the data", () => {
   const source = (verified: boolean): DataSource => ({ kind: "web", url: "https://example.com/bilancio", title: null, asOf: null, blockId: null, verified });
-  const rows = (sources: Partial<RowSources>) => threeYears({ revenue: 1000 }, { sources: { ...emptyRowSources(), ...sources } });
+  const rows = (sources: Partial<RowSources>, figures: object = {}) => threeYears({ revenue: 1000 }, { sources: { ...emptyRowSources(), ...sources }, ...figures });
   const years = (field: "evEbitda" | "pe" | "pb", n: number) => Array.from({ length: n }, (_, i) => makeMultiplesRow({ fiscalYear: 2025 - i, [field]: 8 }));
   const gate = (overrides: Partial<Gate>): Gate => ({ code: "lever_basis", status: "unavailable", detail: "", missingData: true, ...overrides });
 
   it("counts a statement of the last year whose only source nobody opened; the cash flow on a DCF alone", () => {
-    const of = (sources: Partial<RowSources>, method: string) => dataWeaknessOf(makeExtract({ financials: rows(sources), multiples: years("pb", 3) }), method, []);
+    const FIGURES = { revenue: 1000, totalEquity: 500, cfo: 90 };
+    const opened = { income: source(true), balance: source(true), cashFlow: source(true) };
+    const of = (sources: Partial<RowSources>, method: string, figures: object = FIGURES) => dataWeaknessOf(makeExtract({ financials: rows({ ...opened, ...sources }, figures), multiples: years("pb", 3) }), method, []);
     expect(of({ balance: source(false) }, "P/B")).toEqual(["unverified_sources"]);
     expect(of({ income: source(false), balance: source(true) }, "DCF")).toEqual(["unverified_sources"]);
     expect(of({ cashFlow: source(false) }, "Discounted Cash Flow")).toEqual(["unverified_sources"]);
     expect(of({ cashFlow: source(false) }, "P/B")).toEqual([]);
-    // No source at all is a dataset saved before sources, not an unopened page.
-    expect(of({}, "DCF")).toEqual([]);
+    // A statement with no figure in it weighs nothing, whatever page it names.
+    expect(of({ balance: source(false) }, "P/B", { ...FIGURES, totalEquity: null })).toEqual([]);
     // An older year is not what the valuation stands on.
     const older = threeYears({ sources: { ...emptyRowSources(), income: source(false) } }, { sources: { ...emptyRowSources(), income: source(true) } });
     expect(dataWeaknessOf(makeExtract({ financials: older }), "DCF", [])).toEqual([]);
   });
 
+  it("counts figures a research left without any source", () => {
+    const of = (sources: Partial<RowSources>, figures: object, method = "P/B") => dataWeaknessOf(makeExtract({ financials: rows(sources, figures), multiples: years("pb", 3) }), method, []);
+    const income = source(true);
+    expect(of({ income }, { revenue: 1000, totalEquity: 500 })).toEqual(["unverified_sources"]);
+    expect(of({ income, balance: source(true) }, { revenue: 1000, totalEquity: 500 })).toEqual([]);
+    expect(of({ income }, { revenue: 1000, cfo: 90 })).toEqual([]);
+    expect(of({ income }, { revenue: 1000, cfo: 90 }, "DCF")).toEqual(["unverified_sources"]);
+  });
+
   it("counts a multiple with under three years of its own history", () => {
-    const of = (method: string, multiples: ReturnType<typeof years>) => dataWeaknessOf(makeExtract({ financials: rows({}), multiples }), method, []);
+    const of = (method: string, multiples: ReturnType<typeof years>) => dataWeaknessOf(makeExtract({ financials: rows({ income: source(true) }), multiples }), method, []);
     expect(of("EV/EBITDA (peers)", years("evEbitda", 2))).toEqual(["history_short"]);
     expect(of("EV/EBITDA", years("evEbitda", 3))).toEqual([]);
     // The history of another multiple is not its own.
@@ -137,7 +148,7 @@ describe("dataWeaknessOf — what is thin in the data", () => {
   });
 
   it("counts a check that redoes a sum and lacked a figure of the dataset, and no other unavailable one", () => {
-    const of = (gates: Gate[]) => dataWeaknessOf(makeExtract({ financials: rows({}) }), "DCF", gates);
+    const of = (gates: Gate[]) => dataWeaknessOf(makeExtract({ financials: rows({ income: source(true) }) }), "DCF", gates);
     expect(of([gate({})])).toEqual(["check_unavailable"]);
     expect(of([gate({ missingData: undefined })])).toEqual([]);
     expect(of([gate({ code: "cross_check" })])).toEqual([]);

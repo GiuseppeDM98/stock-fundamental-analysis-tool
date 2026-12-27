@@ -56,7 +56,7 @@ import { commandModelId, producedByCommand } from "@/lib/report/produced-by";
 import { retryPlanOf } from "@/lib/report/run-status";
 import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { candidateFromText, closeValuation, type ValuationCandidate } from "@/lib/report/valuation-close";
-import { runBlockers, unvaluableLines, type BlockReason } from "@/lib/report/valuability";
+import { isShare, runBlockers, unvaluableLines, type BlockReason } from "@/lib/report/valuability";
 import { readUnvaluable, readValuation } from "@/lib/report/valuation-read";
 import { MIN_VALID_SAMPLES, VALUATION_SAMPLES } from "@/lib/report/valuation-samples";
 import { normalizeTicker } from "@/lib/ticker";
@@ -414,6 +414,8 @@ export async function ricercaPrompt(ctx: Ctx, ticker: string, step: string): Pro
   const dir = tickerDir(ctx, ticker);
   const researchDir = path.join(dir, "research");
   const quote = readQuote(ctx, ticker);
+  // As the app's research: four agents on a fund would end on the refusal of `avvia`.
+  if (!isShare(quote.quoteType)) fail(`la ricerca non parte: ${BLOCK_WORDS.not_a_share}`);
   const listing = { ticker: normalizeTicker(ticker), companyName: quote.shortName, exchange: quote.exchange, quoteCurrency: quote.currency };
   const write = (system: string, user: string, answer: string) => {
     const files = { system: path.join(researchDir, `${part}.system.md`), user: path.join(researchDir, `${part}.user.md`) };
@@ -1018,7 +1020,7 @@ export async function chiudi(ctx: Ctx, analysisId: string, phase: string, given:
   // takes no new claim, would otherwise send a finished analysis back to its valuation).
   // `next` is where the row is, not the phase after the one asked: the two differ when the
   // command is typed on a run that went further.
-  if (reachedPhase(row) > DEEP_VALUE_PHASES.indexOf(step.kind)) return { phase: step.kind, next: row.runStatus === "done" ? null : row.runPhase, giaChiusa: true };
+  if (reachedPhase(row) > DEEP_VALUE_PHASES.indexOf(step.kind)) return { phase: step.kind, next: row.runStatus === "done" ? null : row.runPhase, giaChiusa: true, ...(saysNotValuable(row) && { esito: NOT_VALUABLE }) };
 
   if (step.kind === "update") {
     const notes = afterMarker(answerOf(files[0]), NOTES_START_MARKER, files[0]);

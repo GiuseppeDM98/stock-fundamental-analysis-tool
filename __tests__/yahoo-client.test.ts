@@ -10,6 +10,7 @@ vi.mock("yahoo-finance2", () => ({
   },
 }));
 
+import { buildIsolatedEnv } from "../e2e/support/env";
 import { extractRawNumber, getPriceHistory, getQuote, mapFundamentalsFromTimeSeries, NO_PRICE_MESSAGE } from "../lib/yahoo-client";
 
 describe("yahoo mapper", () => {
@@ -175,6 +176,10 @@ describe("getQuote — what kind of instrument it is", () => {
     expect((await getQuote("X")).quoteType).toBe("ETF");
     quoted({});
     expect((await getQuote("X")).quoteType).toBeNull();
+  });
+
+  it("the browser suite's environment keeps the server off Yahoo", () => {
+    expect(buildIsolatedEnv().E2E_NO_YAHOO).toBe("1");
   });
 
   it("in the browser suite fails at once, without asking Yahoo", async () => {

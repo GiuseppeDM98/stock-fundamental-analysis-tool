@@ -384,7 +384,7 @@ export function DatasetSection({ ticker, quote, value, onChange }: Props) {
           {editor === null && failedPart && (
             <div className="space-y-3">
               <p className="text-sm text-red-400" role="alert">
-                {t("researchPartFailed").replace("{part}", t(PART_LABEL[failedPart.part])).replace("{message}", failedPart.message || t("datasetResearchError"))}
+                {t("researchPartFailed").replace("{part}", t(PART_LABEL[failedPart.part])).replace("{message}", failedPart.message === "not a share" ? t("notAShare") : failedPart.message || t("datasetResearchError"))}
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 <button onClick={() => continueResearch(research.retry)} disabled={researching || merging} className={PRIMARY_BTN}>

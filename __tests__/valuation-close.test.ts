@@ -26,8 +26,11 @@ function candidate(base: number, index: number, overrides: Record<string, unknow
   return made;
 }
 
+const OPENED = { kind: "web" as const, url: "https://example.com/bilancio", title: "Bilancio", asOf: null, blockId: null, verified: true };
+const SOURCED = { ...emptyRowSources(), income: OPENED, balance: OPENED, cashFlow: OPENED };
+
 const CONTEXT: CloseContext = {
-  extract: makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }), financials: threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }, { sharesOutstanding: 100 }) }),
+  extract: makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }), financials: threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }, { sharesOutstanding: 100, sources: SOURCED }) }),
   currentPrice: 10,
   currency: "EUR",
   updateNotesMd: null,
@@ -152,8 +155,7 @@ describe("closeValuation — «I cannot value it»", () => {
   });
 
   it("records what is thin in the data of a valuation it accepts", () => {
-    const unopened = { kind: "web" as const, url: "https://example.com/bilancio", title: "Bilancio", asOf: null, blockId: null, verified: false };
-    const financials = threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }, { sharesOutstanding: 100, sources: { ...emptyRowSources(), cashFlow: unopened } });
+    const financials = threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }, { sharesOutstanding: 100, sources: { ...SOURCED, cashFlow: { ...OPENED, verified: false } } });
     const closed = closeValuation([10, 11, 12].map((base, i) => candidate(base, i + 1)), withYears(financials), 3)!;
     expect(closed.unvaluable).toEqual([]);
     expect(closed.result.run?.dataWeak).toEqual(["unverified_sources"]);

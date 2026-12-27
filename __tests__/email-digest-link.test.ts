@@ -1,4 +1,7 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
+import { UNVALUABLE_REASON_KEY } from "@/components/report/unvaluable-badge";
+import { translations } from "@/lib/i18n/translations";
+import { UNVALUABLE_REASONS } from "@/lib/report/valuability";
 import { renderWatchlistDigestHtml, type UnvaluableItem, type ValuedItem } from "@/lib/email";
 
 // Round, invented figures: buy target 80 on a fair value of 100.
@@ -118,6 +121,13 @@ describe("renderWatchlistDigestHtml — a ticker that could not be valued", () =
     ...overrides,
   });
   const cardOf = (overrides?: Partial<UnvaluableItem>) => renderWatchlistDigestHtml({ runDate: "2026-10-29", items: [notValued(overrides)] });
+
+  it("says each reason in the app's own Italian words", () => {
+    for (const reason of UNVALUABLE_REASONS) {
+      const words = translations.it[UNVALUABLE_REASON_KEY[reason]];
+      expect(cardOf({ reasons: [reason] })).toContain(`${words.charAt(0).toUpperCase()}${words.slice(1)}: nessun prezzo`);
+    }
+  });
 
   it("says so, why, and gives no value, no verdict and no buy target", () => {
     const html = cardOf();

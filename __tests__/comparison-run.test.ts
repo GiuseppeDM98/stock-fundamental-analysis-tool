@@ -96,6 +96,8 @@ describe("comparison-run margin", () => {
       fs.writeFileSync(path.join(folder, name), JSON.stringify({ dataset: { units: "millions" }, derived: { price: 80, result: { method: "DCF", units: "thousands", bull: scenario(base + 20), base: scenario(base), bear: scenario(base - 20) } } }));
     write("QKKA-run2.json", 120);
     write("QKKA-run1.json", 100);
+    // A run that could not value the stock: no margin of its own, and no sample for the others.
+    fs.writeFileSync(path.join(folder, "QKKA-run3.json"), JSON.stringify({ derived: { price: 80, result: { method: "DCF", bull: scenario(900), base: scenario(800), bear: scenario(700), run: { unvaluable: ["methods_far"] } } } }));
     fs.writeFileSync(path.join(folder, "QKKA-research.json"), "{}");
 
     const { QKKA } = marginsOfFolder(folder);

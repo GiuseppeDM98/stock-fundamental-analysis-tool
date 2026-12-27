@@ -13,6 +13,7 @@ import type { SignalStrength } from "@/lib/report/signal";
 import { withoutFloatNoise } from "@/lib/report/valuation";
 import type { Reliability, ReliabilityReason } from "@/lib/report/valuation-read";
 import { samplesSpread, type ValuationSample } from "@/lib/report/valuation-samples";
+import { STATEMENT_FIELD_KIND, type FinancialField, type StatementKind } from "@/types/dataset";
 import type { GroundedFinancials } from "@/types/grounding";
 
 /** The gates that redo a sum, and the one that holds a bank's multiple to its own history: a
@@ -57,20 +58,21 @@ export type ReliabilityInput = {
 // The history a multiple of the primary method is read against; a method without one has none.
 const HISTORY_FIELD: Partial<Record<MethodFamily, "evEbitda" | "pe" | "pb">> = { evebitda: "evEbitda", pe: "pe", pb: "pb" };
 const MIN_HISTORY_YEARS = 3;
+const FINANCIAL_FIELDS = Object.keys(STATEMENT_FIELD_KIND) as FinancialField[];
 
 /** What is thin in the data under a valuation: the server records it with the run, so an
  *  analysis saved before keeps the reasons it had.
- *  - a statement of the last year the method stands on has only a source nobody opened (a DCF
- *    alone reads the cash flow; a statement with no source at all was saved before sources, and
- *    is not counted);
+ *  - a statement of the last year the method stands on has figures whose source nobody opened,
+ *    or that name none: a research can leave a row without one (a DCF alone reads the cash flow);
  *  - the multiple's own history is under three years;
  *  - a check that redoes a sum could not, for a figure the dataset lacks (Gate.missingData). */
 export function dataWeaknessOf(extract: GroundedFinancials, method: string, gates: Gate[]): DataWeakness[] {
   const weak: DataWeakness[] = [];
   const family = methodFamily(method);
   const last = extract.financials.at(-1);
-  const sources = last ? [last.sources.income, last.sources.balance, ...(family === "dcf" ? [last.sources.cashFlow] : [])] : [];
-  if (sources.some((source) => source != null && !source.verified)) weak.push("unverified_sources");
+  const statements: StatementKind[] = ["income", "balance", ...(family === "dcf" ? (["cashFlow"] as const) : [])];
+  const hasFigures = (statement: StatementKind) => FINANCIAL_FIELDS.some((field) => STATEMENT_FIELD_KIND[field] === statement && last?.[field] != null);
+  if (statements.some((statement) => hasFigures(statement) && !last?.sources[statement]?.verified)) weak.push("unverified_sources");
   const field = family ? HISTORY_FIELD[family] : undefined;
   if (field && extract.multiples.filter((m) => m[field] != null).length < MIN_HISTORY_YEARS) weak.push("history_short");
   if (gates.some((gate) => gate.status === "unavailable" && gate.missingData && ARITHMETIC_GATES.includes(gate.code))) weak.push("check_unavailable");

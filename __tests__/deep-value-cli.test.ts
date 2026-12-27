@@ -888,6 +888,8 @@ describe("a run, from `avvia` to the lenses", () => {
     getQuoteMock.mockResolvedValueOnce({ ...QUOTE, ticker: T, quoteType: "ETF" });
     expect(await commands.quotazione(ctx, T)).toMatchObject({ quoteType: "ETF" });
     await expect(commands.avvia(ctx, T, datasetId, { modello: MODEL })).rejects.toThrow(/non è l'azione di una società/);
+    // Nor does its research: four agents would work for a refusal.
+    for (const step of ["profile", "statements"]) await expect(commands.ricercaPrompt(ctx, T, step)).rejects.toThrow(/la ricerca non parte: non è l'azione di una società/);
     await commands.quotazione(ctx, T);
 
     const stored = await db.financialDataset.findUniqueOrThrow({ where: { id: datasetId } });
@@ -1302,6 +1304,14 @@ describe("an analysis that could not value its stock", () => {
     expect(titoli[0]).toMatchObject({ esito: "non so valutarla", lenti: [], da: null });
     await expect(commands.prompt(ctx, id, "lens-blind:skeptic")).rejects.toThrow(/non so valutarla/);
     expect(fs.existsSync(path.join(dirOf("NVS"), "phases"))).toBe(false);
+  });
+
+  it("a valuation closed again still says so: the first answer may have been lost", async () => {
+    const id = await plantNotValuable("NVG", DAY);
+    write(path.join(dirOf("NVG"), "run.json"), JSON.stringify({ id, userId, runStartedAt: null }));
+    expect(await commands.chiudi(ctx, id, "valuation", [])).toEqual({ phase: "valuation", next: null, giaChiusa: true, esito: "non so valutarla" });
+    await db.analysis.update({ where: { id }, data: { runStatus: "running", runPhase: "report1" } });
+    expect(await commands.chiudi(ctx, id, "valuation", [])).toEqual({ phase: "valuation", next: "report1", giaChiusa: true, esito: "non so valutarla" });
   });
 
   it("`esporta` writes no expected value: it would carry a buy target and an upside", async () => {

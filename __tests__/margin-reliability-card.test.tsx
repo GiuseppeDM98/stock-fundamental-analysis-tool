@@ -232,6 +232,6 @@ describe("MarginReliabilityCard — which data is thin", () => {
     expect(screen.getByText("the data under the valuation is thin")).toBeInTheDocument();
     expect(screen.getByText("the multiple's own history is under three years")).toBeInTheDocument();
     expect(screen.getByText("an arithmetic check could not be made: a figure is missing")).toBeInTheDocument();
-    expect(screen.queryByText("a statement of the last year has only a source nobody opened")).not.toBeInTheDocument();
+    expect(screen.queryByText("a statement of the last year has a source nobody opened, or none")).not.toBeInTheDocument();
   });
 });
