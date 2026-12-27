@@ -64,16 +64,18 @@ Si salta con `--riusa-dataset` quando `stato` trova un dataset (l'ultimo, qualun
 
 1. `DV quotazione <T>`, sempre: dopo una ricerca, con `--riusa-dataset`, e quando `da` è `"analisi"`. `avvia` rifiuta una quotazione di più di 30 minuti.
 2. Su un dataset riusato che `stato` dà con `profileSource: "default"`: `DV profilo <T> <profilo> --dataset <id>` (il profilo dal lotto, o chiesto all'owner).
-3. `DV avvia <T> <datasetId> --modello <id>` → `analysisId`.
+3. `DV avvia <T> <datasetId> --modello <id>` → `analysisId`. Se esce con 1 perché lo strumento non è l'azione di una società, il titolo si ferma, col motivo; se è il profilo non confermato, vale il punto 2.
 4. **Nota web**: `DV prompt <id> update` → un agente `deep-value-nota` legge `phases/update.system.md` e `phases/update.messages.json` e scrive `phases/update.answer.md` → `DV chiudi <id> update phases/update.answer.md`.
 5. **Valutazione**: `DV prompt <id> valuation` → **cinque** agenti `deep-value-testo` insieme, sullo stesso prompt, ciascuno col suo file `phases/valuation.<n>.answer.md` → `DV chiudi <id> valuation`, senza percorsi. Se esce con 1 perché i campioni validi sono meno di tre, il titolo si ferma: riportalo.
 6. **Report**: `DV prompt <id> report1` → un agente `deep-value-testo` → `DV chiudi <id> report1 phases/report1.answer.md`; poi `DV prompt <id> report2` → un agente → `DV chiudi <id> report2 phases/report2.answer.md`.
+
+Se `chiudi <id> valuation` stampa `esito: "non so valutarla"` (coi `motivi`), la corsa **prosegue**: è un esito dell'analisi, non un errore. I due passi del report si fanno come sempre (spiega che cosa è stato provato e perché non regge); le lenti no.
 
 Un `chiudi` che esce con 1 perché la risposta non va non ha toccato la riga. Se invece si interrompe a metà (il processo cade, la rete cade), si rilancia lo stesso `chiudi` con gli stessi file: o scrive la fase, o risponde `giaChiusa: true` perché era già scritta. In tutti e due i casi si prosegue.
 
 ### Lenti
 
-Si saltano con `--senza-lenti`. Gli angoli sono `skeptic`, `optimist`, `quality`: insieme fra angoli, in fila fra fasi.
+Si saltano con `--senza-lenti`, e **sempre su un'analisi «non so valutarla»** (`esito` nell'uscita di `chiudi <id> valuation` e in quella di `stato`): non ha numeri su cui dare un secondo parere, e `prompt` di una lente esce con 1. In un lotto quel titolo è già fra i `fatti`. Gli angoli sono `skeptic`, `optimist`, `quality`: insieme fra angoli, in fila fra fasi.
 
 1. Per ogni angolo `DV prompt <id> lens-blind:<angolo>` → tre agenti `deep-value-lente` insieme → per ogni angolo `DV chiudi <id> lens-blind:<angolo> <file>`. Un `degraded: true` non è un errore: la lente prosegue. Un `giaChiusa: true` vuol dire che quella fase della lente era già scritta (da un `chiudi` di prima la cui risposta si era persa): si va avanti. Se un `prompt` o un `chiudi` di una lente dice che la lente «è cambiata», o che «non è vuota e il comando non l'ha scritta in questa cartella», può averla scritta l'app (dalla pagina dell'analisi), prima o mentre il comando lavorava: niente è stato scritto, e quell'angolo si ferma. Non rilanciare da solo e non aggiungere `--rifai` da solo: di' all'utente quale angolo, e chiedi se tenere la lente che c'è o rifarla. Per rifarla, col suo sì: `DV prompt <id> lens-blind:<angolo> --rifai`, poi le tre fasi. Gli altri angoli proseguono. Vale anche in un lotto: l'angolo fermato va nel resoconto.
 2. `DV prompt <id> lens-reconcile:<angolo>` → tre agenti `deep-value-lente` → `DV chiudi <id> lens-reconcile:<angolo> <file>`.
@@ -86,7 +88,7 @@ Si saltano con `--senza-lenti`. Gli angoli sono `skeptic`, `optimist`, `quality`
 
 ## 3. Il resoconto
 
-Per ogni titolo, `DV confronta <T>` e una tabella con: metodo, ribassista / base / rialzista, margine, verdetto al prezzo salvato, affidabilità coi motivi, controlli falliti. Poi:
+Per ogni titolo, `DV confronta <T>` e una tabella con: metodo, ribassista / base / rialzista, margine, verdetto al prezzo salvato, affidabilità coi motivi, controlli falliti; di un'analisi «non so valutarla» (`esito`), al loro posto, i `motivi` con le misure e l'intervallo dei campioni. Poi:
 
 - le fonti non verificate (`unverified`) e le righe del registro scartate;
 - le parti della ricerca saltate, col motivo dell'ultimo fallimento: «multipli storici e concorrenti non raccolti», «stime non raccolte» (da `saltate` di `ricerca-chiudi`, o di `stato` su un dataset riusato);

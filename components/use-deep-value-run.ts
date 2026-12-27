@@ -17,9 +17,11 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "@/context/language-context";
+import { BLOCK_REASON_KEY } from "@/components/report/unvaluable-badge";
 import { fetchAnalysis } from "@/lib/analyses";
 import { forEachSseEvent } from "@/lib/sse-reader";
 import { canRetry, deepValuePhaseWritten, isDone, retryPlanOf } from "@/lib/report/run-status";
+import { BLOCK_REASONS } from "@/lib/report/valuability";
 import { DEEP_VALUE_PHASES, isDeepValuePhase, nextDeepValuePhase, type AiRunEvent, type DeepValuePhase } from "@/types/ai-run";
 import type { AiEffort, AiModelId } from "@/types/ai-settings";
 import type { SavedAnalysis } from "@/types/analysis";
@@ -124,12 +126,16 @@ export function useDeepValueRun() {
     try {
       const res = await fetch("/api/ai/deep-value", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) {
-        const payload = (await res.json().catch(() => ({}))) as { error?: string; analysisId?: string };
+        const payload = (await res.json().catch(() => ({}))) as { error?: string; analysisId?: string; blockers?: unknown };
         // A refusal after the row was made names it: the run can be retried from the row.
         if (typeof payload.analysisId === "string" && payload.analysisId) {
           idRef.current = payload.analysisId;
           setAnalysisId(payload.analysisId);
         }
+        // The panel's button is off on these; the dataset or the quote changed since it was drawn.
+        const named = Array.isArray(payload.blockers) ? payload.blockers : [];
+        const blockers = BLOCK_REASONS.filter((reason) => named.includes(reason));
+        if (blockers.length > 0) return { kind: "refused", status: res.status, message: blockers.map((reason) => t(BLOCK_REASON_KEY[reason])).join(" · ") };
         return { kind: "refused", status: res.status, message: payload.error ?? t("requestFailed").replace("{status}", String(res.status)) };
       }
       if (!res.body) return { kind: "cut", phase };

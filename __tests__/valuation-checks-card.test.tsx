@@ -327,3 +327,30 @@ it("leaves the valuations the run weighed to the card above it", () => {
   expect(screen.getByText(/checks against the live price/)).toBeInTheDocument();
   expect(screen.queryByText(/base intrinsic value/)).not.toBeInTheDocument();
 });
+
+describe("ValuationChecksCard — an analysis that could not value the stock", () => {
+  const weighted = (extra: object = {}): DeepValueResult => ({ ...RESULT, bear: { ...RESULT.bear, probability: 0.25 }, base: { ...RESULT.base, probability: 0.5 }, bull: { ...RESULT.bull, probability: 0.25 }, ...extra });
+  const run = { samples: [{ method: "EV/EBITDA", bear: 1, base: 2, bull: 3 }], failedGates: [] };
+
+  it("keeps the arithmetic and the gates, and drops the buy target, the upside and the margin's tick", () => {
+    renderCard({ result: weighted({ run: { ...run, unvaluable: ["samples_disagree"] } }) });
+    expect(screen.getAllByText(/Bridge arithmetic/)).toHaveLength(3);
+    expect(screen.getByText(/Scenario order bear < base < bull/)).toBeInTheDocument();
+    expect(screen.queryByText(/Intrinsic value matches its bridge/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Expected value/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Buy target/)).not.toBeInTheDocument();
+  });
+
+  it("shows all of them on any other analysis", () => {
+    renderCard({ result: weighted({ run }) });
+    expect(screen.getAllByText(/Intrinsic value matches its bridge/)).toHaveLength(3);
+    expect(screen.getByText(/Expected value/)).toBeInTheDocument();
+    expect(screen.getByText(/Buy target/)).toBeInTheDocument();
+  });
+
+  it("draws no line for a bridge whose arithmetic has no tick of its own, a DCF's", () => {
+    const flat = (s: Scenario): Scenario => ({ ...s, bridge: { ...s.bridge!, multiple: undefined } });
+    renderCard({ result: { ...weighted({ run: { ...run, unvaluable: ["samples_disagree"] } }), method: "DCF", bear: flat(RESULT.bear), base: flat(RESULT.base), bull: flat(RESULT.bull) } });
+    for (const label of ["Bear", "Base", "Bull"]) expect(screen.queryByText(label, { exact: true })).not.toBeInTheDocument();
+  });
+});

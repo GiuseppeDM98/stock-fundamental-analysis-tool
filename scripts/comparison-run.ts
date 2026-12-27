@@ -44,9 +44,10 @@ import { exportRow } from "./export-row";
 import { ANALYST_COLUMNS } from "../lib/report/consensus";
 import { lensNextPhase } from "../lib/report/lens-progress";
 import { computeMarginOfSafety, type MarginOfSafety } from "../lib/report/margin-of-safety";
+import { readSavedResult } from "../lib/report/parse-deep-value-json";
 import { UNIT_SCALE } from "../lib/report/units";
 import { withoutFloatNoise } from "../lib/report/valuation";
-import { readValuation, type Reliability } from "../lib/report/valuation-read";
+import { readUnvaluable, readValuation, type Reliability } from "../lib/report/valuation-read";
 import type { ValuationSample } from "../lib/report/valuation-samples";
 import { getVerdict, type Verdict } from "../lib/report/verdict";
 import type { AnalystResult } from "../components/report/types";
@@ -68,7 +69,8 @@ const telemetryPath = (id: string) => path.join(E2E_DIR, `comparison-${id}.json`
 /** Plants the `dataset` of an export as a row of fixture user A, dated now so that it is
  *  neither stale nor confused with the original.
  *  @param profile the classifier's answer, written as its own; without it the dataset keeps
- *    what the export has (undecided, on one made before profiles). @returns its id. */
+ *    what the export has (undecided, on one made before profiles: a run on it is refused until
+ *    someone picks the profile). @returns its id. */
 export async function importDataset(file: string, url: string = E2E_DB_URL, profile?: ValuationProfile): Promise<string> {
   const db = openDatabase(url, "comparison-run import");
   try {
@@ -197,12 +199,16 @@ export async function clearLenses(analysisId: string, url: string = E2E_DB_URL):
   }
 }
 
+/** The analysis says it cannot value the stock: the app refuses its lenses (409). */
+const isUnvaluable = (resultJson: string | null | undefined) => (readSavedResult(resultJson)?.run?.unvaluable?.length ?? 0) > 0;
+
 /** The three lenses of a finished analysis, run again from their first phase; stops at the
  *  first request that is not done (`run … --resume <id> --lenses` finishes what is left).
  *  The telemetry starts over: it is that of the lenses on the row. @returns the analysis's id. */
 export async function rerunLenses(analysisId: string): Promise<string> {
-  const { ticker, runStatus } = await readRow(analysisId);
+  const { ticker, runStatus, resultJson } = await readRow(analysisId);
   if (runStatus !== "done") throw new Error(`analysis ${analysisId} is not finished`);
+  if (isUnvaluable(resultJson)) throw new Error(`analysis ${analysisId} could not value the stock: no lens runs on it`);
   const cookie = await signIn();
   await clearLenses(analysisId);
   const records: RequestRecord[] = [];
@@ -250,7 +256,8 @@ export async function runComparison(ticker: string, datasetId: string, { lenses 
 
   if (lenses) {
     const row = await readRow(analysisId!);
-    for (const angle of ANALYST_ANGLES) {
+    if (isUnvaluable(row.resultJson)) console.error("[comparison-run] the analysis could not value the stock: no lenses");
+    else for (const angle of ANALYST_ANGLES) {
       const from = lensNextPhase(row, angle);
       for (const lensPhase of from ? LENS_PHASES.slice(LENS_PHASES.indexOf(from)) : []) {
         note(await runPhase(cookie, "/api/ai/deep-value/verify", `${angle} ${lensPhase}`, { ticker, analysisId, angle, language: "Italiano", phase: lensPhase }));
@@ -378,6 +385,8 @@ export function reliabilityOfExports(files: string[]): ReliabilityOfRun[] {
   return files.map((file) => {
     const { analysis } = JSON.parse(fs.readFileSync(file, "utf8")) as { analysis: SavedAnalysis };
     const [price, currency] = [analysis.priceAtAnalysis ?? null, analysis.priceCurrency ?? null];
+    // Finished, and no price to buy at: neither figure exists, and that is no error.
+    if (readUnvaluable(analysis)) return { file: path.basename(file), price, currency, verdict: null, reliability: null };
     const read = readValuation(analysis, { price, currency });
     if (!read) throw new Error(`${file}: no finished valuation to read`);
     return { file: path.basename(file), price, currency, verdict: read.verdict, reliability: read.reliability };

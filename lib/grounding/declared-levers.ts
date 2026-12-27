@@ -218,7 +218,7 @@ export function checkLeverBasis(
     return { code, status: matches ? "pass" : "fail", detail: `(${exact(basis.roe, 1)} − ${exact(basis.growth, 1)}) / (${exact(costOfEquity)} − ${exact(basis.growth, 1)}) = ${justified.toFixed(2)}x · applied ${baseMultiple.toFixed(2)}x` };
   }
   // history
-  if (!anchors || anchors.length === 0) return { code, status: "unavailable", detail: "no history of this multiple in the dataset" };
+  if (!anchors || anchors.length === 0) return { code, status: "unavailable", detail: "no history of this multiple in the dataset", missingData: true };
   if (!num(basis.anchorValue)) return { code, status: "fail", detail: "history: no anchor value" };
   if (basis.anchorValue <= 0) return { code, status: "fail", detail: "history: anchor not positive" };
   // The model quotes the statistic as the prompt prints it, to one decimal, so the band is
@@ -286,7 +286,9 @@ function checkCeiling(income: number, book: number, highest: number, rows: BankY
   return { onTheirBasis, isOver, isUnclear: isOver && isEarned };
 }
 
-type BookCheck = { ok: boolean; isSeen: boolean; part: string };
+// `bookMissing`: the last row has no tangible book, the one reason among those the driver is not
+// seen for (two currencies, shares that moved since) that a fuller dataset would lift.
+type BookCheck = { ok: boolean; isSeen: boolean; part: string; bookMissing?: true };
 
 /** The driver against the book the company reports at the end of its last fiscal year, the only
  *  date every run can agree on (four valuations of one bank had used three, 2026-12-26). Where the
@@ -317,10 +319,10 @@ function checkBankBook(base: EquityBridge, rows: BankYear[], isComparable: boole
     return { ok: isMatch, isSeen: true, part: `${used} vs tangible book ${amount(row.tangibleBookValue)} (${base.driverYear})` };
   }
   const missing = `no tangible book value for ${base.driverYear} in the dataset`;
-  if (!row?.totalEquity) return unclear(`${missing}: the driver is not checked`);
+  if (!row?.totalEquity) return { ...unclear(`${missing}: the driver is not checked`), bookMissing: true };
   // Only more shares make room for a larger book: a buyback takes from it.
   const isOverEquity = book > row.totalEquity * (1 + DRIVER_TOLERANCE) + FLOAT_SLACK;
-  return { ok: book <= row.totalEquity * (1 + explainedBy(Math.max(move, 0))), isSeen: false, part: `${missing}: ${used}, at most the whole book ${amount(row.totalEquity)}${moved > DRIVER_TOLERANCE || (moved > 0 && isOverEquity) ? `, moved with the shares (${(move * 100).toFixed(1)}% from that year's average)` : ""}` };
+  return { ok: book <= row.totalEquity * (1 + explainedBy(Math.max(move, 0))), isSeen: false, bookMissing: true, part: `${missing}: ${used}, at most the whole book ${amount(row.totalEquity)}${moved > DRIVER_TOLERANCE || (moved > 0 && isOverEquity) ? `, moved with the shares (${(move * 100).toFixed(1)}% from that year's average)` : ""}` };
 }
 
 /** Banks and insurers only. Three things the justified multiple rests on: the return the model
@@ -344,12 +346,15 @@ export function checkJustifiedPtbv(
   const history = rows.map((r) => r.rote).filter(num);
   const noHistory = "no RoTE history in the dataset";
   if (!basis || basis.kind !== "formula" || !num(basis.roe) || !base) {
-    return history.length === 0 ? { code, status: "unavailable", detail: noHistory } : { code, status: "fail", detail: "no justified multiple declared" };
+    return history.length === 0 ? { code, status: "unavailable", detail: noHistory, missingData: true } : { code, status: "fail", detail: "no justified multiple declared" };
   }
   const income = checkOneNetIncome({ ...basis, roe: basis.roe }, base, peBridge, costOfEquity);
   const driver = checkBankBook(base, rows, isDriverComparable, today);
   const parts = [...income.parts, driver.part];
-  if (history.length === 0) return { code, status: income.ok && driver.ok ? "unavailable" : "fail", detail: [noHistory, ...parts].join(" · ") };
+  if (history.length === 0) {
+    const detail = [noHistory, ...parts].join(" · ");
+    return income.ok && driver.ok ? { code, status: "unavailable", detail, missingData: true } : { code, status: "fail", detail };
+  }
   // The published returns are on the whole book, excess included: the assumed one is brought there.
   const excess = base.excessCapital ?? 0;
   const book = base.driverValue + excess;
@@ -365,7 +370,10 @@ export function checkJustifiedPtbv(
   const isOk = income.ok && driver.ok && (!ceiling.isOver || ceiling.isUnclear);
   // Never a pass where no tangible book shows the driver right: the whole book valued at a tangible
   // return reads the same here, and so does an excess left in the driver.
-  return { code, status: !isOk ? "fail" : !driver.isSeen || ceiling.isUnclear ? "unavailable" : "pass", detail: parts.join(" · ") };
+  const detail = parts.join(" · ");
+  if (!isOk) return { code, status: "fail", detail };
+  if (driver.isSeen && !ceiling.isUnclear) return { code, status: "pass", detail };
+  return { code, status: "unavailable", detail, ...(driver.bookMissing && { missingData: true as const }) };
 }
 
 const bridgePerShare = (bridge: ValuationBridge): number =>

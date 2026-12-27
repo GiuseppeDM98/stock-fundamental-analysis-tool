@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ANALYSIS_SUMMARY_SELECT } from "@/lib/analyses-select";
+import { notValuable } from "./unvaluable-test-helpers";
 
 const positionFindMany = vi.fn();
 const analysisFindMany = vi.fn();
@@ -79,6 +80,15 @@ describe("POST /api/ai/advisor — per-ticker summaries", () => {
     earningsFindMany.mockReset().mockResolvedValue([]);
     getQuoteMock.mockReset().mockImplementation(async (ticker: string) => quote(ticker, 85));
     runStreamMock.mockReset().mockResolvedValue({ stopReason: "end_turn", hitIterationCap: false, servedBy: null, text: "" });
+  });
+
+  it("should quote a ticker not held whose latest analysis could not value it: its line has today's price", async () => {
+    analysisFindMany.mockResolvedValue([row("SEEN", { ...notValuable({ ticker: "SEEN" }), createdAt: new Date("2026-03-02T00:00:00.000Z") }), row("SEEN")]);
+    const lines = summaryLines(await systemPromptOf());
+    expect(getQuoteMock.mock.calls.map((c) => c[0]).sort()).toEqual(["HELD", "SEEN"]);
+    const line = lines.find((l) => l.startsWith("- SEEN ["))!;
+    expect(line).toContain("not valuable (its valuations are over 50% apart) · price 85.00 USD");
+    expect(line).not.toContain("verdict");
   });
 
   it("should quote a held ticker and an analysed-only one, and give both a verdict", async () => {

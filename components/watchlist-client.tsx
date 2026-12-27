@@ -21,11 +21,11 @@ import type { Translations } from "@/lib/i18n/translations";
 import { ValuationRuler, ComparisonTable, LensRangeLine, type Triple } from "@/components/report/valuation-ruler";
 import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict";
 import { ReliabilityBadge } from "@/components/report/reliability-badge";
+import { UnvaluableBadge, UnvaluableLine } from "@/components/report/unvaluable-badge";
 import { priceDigits } from "@/lib/format";
 import { grossUpTriple } from "@/lib/report/valuation";
 import { presentAnalysts } from "@/lib/report/consensus";
-import { latestAnalysisWithValues } from "@/lib/report/latest-analysis";
-import { readValuation } from "@/lib/report/valuation-read";
+import { readLatest } from "@/lib/report/valuation-read";
 import { EarningsBadge } from "@/components/earnings-badge";
 import { isAnalysisStalePreEarnings, isFutureEarnings } from "@/lib/earnings";
 import { fetchEarnings, refreshEarnings } from "@/lib/earnings-client";
@@ -144,8 +144,8 @@ interface CardProps {
   // against an analysis in the same currency (readValuation). The values are formatted in
   // the analysis's own currency (Analysis.currency, since 2026-10-29), EUR as last resort.
   priceCurrency: string | null;
-  // Latest saved Deep Value analysis for this ticker, or null if not analyzed yet.
-  analysis: SavedAnalysis | null;
+  // The finished analyses of this ticker, newest first; empty if not analyzed yet.
+  analyses: SavedAnalysis[];
   // AI-fetched next-earnings estimate for this ticker, or null if never fetched.
   earnings: EarningsEstimate | null;
   refreshingEarnings: boolean;
@@ -161,7 +161,7 @@ interface CardProps {
  * the two pages read identically, buy target included; the lenses are secondary
  * marks (verdict/Δ% are read on the analysis alone, as on /analyses).
  */
-function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, refreshingEarnings, onRefreshEarnings, onDelete, onSave, t }: CardProps) {
+function WatchlistCard({ item, currentPrice, priceCurrency, analyses, earnings, refreshingEarnings, onRefreshEarnings, onDelete, onSave, t }: CardProps) {
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editNotes, setEditNotes] = useState(item.notes ?? "");
@@ -170,10 +170,13 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
   // Ruler/table level: intrinsic fair value vs the buy target.
   const [level, setLevel] = useState<"intrinsic" | "buyTarget">("intrinsic");
 
+  // Which analysis speaks for the ticker (the rule of every page), read against the quote:
+  // verdict, margin, buy target, distance and reliability all come from it.
+  const speaks = readLatest(analyses, { price: currentPrice, currency: priceCurrency });
+  const read = speaks.kind === "valued" ? speaks.read : null;
+  const unvaluable = speaks.kind === "unvaluable" ? speaks.read : null;
+  const analysis = (read ?? unvaluable)?.analysis ?? null;
   const currency = analysis?.currency || priceCurrency || "EUR";
-  // One read of the analysis against the quote: verdict, margin, buy target, distance and
-  // reliability all come from it.
-  const read = analysis ? readValuation(analysis, { price: currentPrice, currency: priceCurrency }) : null;
   // The price the ruler dot sits on: null when the quote is in another currency than the
   // analysis (the read then carries no verdict either), and then a note says so.
   const isCurrencyMismatch = read?.currencyMismatch ?? false;
@@ -286,7 +289,9 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
                     ? `${verdictLabel(verdict)} ${buyTargetPct > 0 ? "+" : ""}${buyTargetPct.toFixed(0)}%`
                     : verdictLabel(verdict)}
                 </span>
-              ) : !hasFV ? (
+              ) : unvaluable ? (
+                <UnvaluableBadge reasons={unvaluable.reasons} />
+              ) : speaks.kind === "none" ? (
                 <span className="text-[10px] text-slate-600">{t("watchlistNoLastRun")}</span>
               ) : null}
               {verdict && <ReliabilityBadge reliability={read?.reliability ?? null} />}
@@ -294,7 +299,11 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
           )}
 
           {expanded && analysis && (
-            <p className="mt-1 text-xs text-slate-500">{formatDate(analysis.createdAt)}</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {formatDate(analysis.createdAt)}
+              {/* No ruler to read it on: the price stays in words. */}
+              {unvaluable && currentPrice != null && ` · ${t("currentPriceLabel")} ${formatPrice(currentPrice, priceCurrency || currency)}`}
+            </p>
           )}
         </button>
         </div>
@@ -412,6 +421,8 @@ function WatchlistCard({ item, currentPrice, priceCurrency, analysis, earnings, 
               />
               {read?.lensRange && <LensRangeLine range={read.lensRange} base={read.intrinsic.base} mos={mos} level={level} />}
             </>
+          ) : unvaluable ? (
+            <UnvaluableLine reasons={unvaluable.reasons} />
           ) : (
             <p className="text-xs text-slate-500">{t("watchlistNoLastRun")}</p>
           )}
@@ -613,9 +624,9 @@ export default function WatchlistClient() {
   // AI-fetched next-earnings estimates per ticker, loaded once from the DB store.
   const [earnings, setEarnings] = useState<Record<string, EarningsEstimate>>({});
   const [refreshingEarnings, setRefreshingEarnings] = useState<Record<string, boolean>>({});
-  // Latest saved Deep Value analysis per ticker — the full row, so the card can read the
-  // reviewers' fair values (not just a lossy derived shape).
-  const [latestAnalyses, setLatestAnalyses] = useState<Record<string, SavedAnalysis>>({});
+  // The finished Deep Value analyses per ticker, newest first — whole rows: the card picks the
+  // one that speaks for the ticker and reads the lenses' values from it.
+  const [analysesByTicker, setAnalysesByTicker] = useState<Record<string, SavedAnalysis[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [manualRunLoading, setManualRunLoading] = useState(false);
@@ -630,17 +641,11 @@ export default function WatchlistClient() {
   useEffect(() => {
     fetchAnalyses()
       .then((analyses) => {
-        // The API returns newest first; group per ticker keeping that order, then pick the
-        // newest save with a full triple — the shared rule (lib/report/latest-analysis.ts).
-        const groups = new Map<string, SavedAnalysis[]>();
-        // Finished analyses only (a run in progress or cut has no valuation to weigh).
-        for (const a of analyses.filter(isDone)) groups.set(a.ticker, [...(groups.get(a.ticker) ?? []), a]);
-        const latest: Record<string, SavedAnalysis> = {};
-        for (const [ticker, groupNewestFirst] of groups) {
-          const l = latestAnalysisWithValues(groupNewestFirst);
-          if (l) latest[ticker] = l;
-        }
-        setLatestAnalyses(latest);
+        // The API returns newest first; grouped per ticker keeping that order. Finished
+        // analyses only (a run in progress or cut has no valuation to weigh).
+        const groups: Record<string, SavedAnalysis[]> = {};
+        for (const a of analyses.filter(isDone)) groups[a.ticker] = [...(groups[a.ticker] ?? []), a];
+        setAnalysesByTicker(groups);
       })
       .catch(() => {});
   }, []);
@@ -734,7 +739,7 @@ export default function WatchlistClient() {
     });
     if (!res.ok) {
       const data = await res.json();
-      throw new Error(data.error ?? t("errorFailedSave"));
+      throw new Error(data.error === "not a share" ? t("notAShareNotAdded") : (data.error ?? t("errorFailedSave")));
     }
     // Reload the full list to get the server-generated id and addedAt
     const listRes = await fetch("/api/watchlist");
@@ -820,7 +825,7 @@ export default function WatchlistClient() {
               item={item}
               currentPrice={prices[item.ticker] ?? null}
               priceCurrency={currencies[item.ticker] ?? null}
-              analysis={latestAnalyses[item.ticker] ?? null}
+              analyses={analysesByTicker[item.ticker] ?? []}
               earnings={earnings[item.ticker] ?? null}
               refreshingEarnings={refreshingEarnings[item.ticker] ?? false}
               onRefreshEarnings={handleRefreshEarnings}

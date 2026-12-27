@@ -63,7 +63,7 @@ export function computeEvolution(prev: SavedAnalysis, curr: SavedAnalysis): Evol
  * @param analysesNewestFirst - A ticker's saved analyses in newest-first order (as
  *   grouped for display). Fewer than 2 comparable saves yields an empty array.
  * @returns One step per adjacent pair, newest step first; pairs whose base value is
- *   missing on either side are skipped (a gap collapses rather than breaking the chain).
+ *   missing on either side are skipped, so an analysis without values hides both its steps.
  */
 export function computeEvolutionChain(analysesNewestFirst: SavedAnalysis[]): Evolution[] {
   const steps: Evolution[] = [];

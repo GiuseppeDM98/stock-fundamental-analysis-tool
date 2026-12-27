@@ -136,6 +136,8 @@ async function prepareLens(userId: string, body: z.infer<typeof requestSchema>):
   if (!row) return NextResponse.json({ error: "analysis not found" }, { status: 404 });
   // A lens reviews a finished report: a row still running (or failed) has none yet.
   if (row.runStatus !== "done") return NextResponse.json({ error: "analysis run not finished" }, { status: 409 });
+  // No numbers of its own to second: the analysis says it could not value the stock.
+  if (readSavedResult(row.resultJson)?.run?.unvaluable?.length) return NextResponse.json({ error: "analysis not valuable" }, { status: 409 });
   // One path since 2026-11-09: a lens commits blind on the analysis's data, so an older
   // analysis without one (a report that gathered its own figures) is re-run with a
   // dataset instead; the UI disables Run on it.

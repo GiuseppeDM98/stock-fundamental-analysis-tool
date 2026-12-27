@@ -31,6 +31,8 @@ vi.mock("@/e2e/support/env", async (importOriginal) => ({
 
 import { clearLenses, exportAnalysis, importDataset, marginsOfFolder, reliabilityOfExports, runComparison } from "@/scripts/comparison-run";
 
+import { notValuable } from "./unvaluable-test-helpers";
+
 const REMOTE = "libsql://example.turso.io";
 
 describe("comparison-run", () => {
@@ -118,6 +120,9 @@ describe("comparison-run reliability", () => {
     };
     fs.writeFileSync(file, JSON.stringify({ analysis }));
     const rows = reliabilityOfExports([file]);
+    // Finished, and it could not value the stock: neither figure exists, and that is no error.
+    fs.writeFileSync(file, JSON.stringify({ analysis: { ...notValuable(), priceAtAnalysis: 8, priceCurrency: "EUR" } }));
+    expect(reliabilityOfExports([file])).toEqual([{ file: "QKKA-1.json", price: 8, currency: "EUR", verdict: null, reliability: null }]);
     fs.writeFileSync(file, JSON.stringify({ analysis: { ...analysis, runStatus: "failed" } }));
     expect(() => reliabilityOfExports([file])).toThrow("no finished valuation to read");
     fs.rmSync(folder, { recursive: true });

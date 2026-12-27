@@ -197,6 +197,7 @@ The primary container unit. Every data section is a card.
 - **Source Badge** (Smart defaults, Generic defaults, Custom): `text-xs`, `border`, `rounded-full`, colored per source: emerald for smart, slate for generic, amber for custom. Uppercase label convention does not apply; these are inline annotation elements.
 - **Method Badges**: the same chip shape, one pill each: the sector (neutral), the method (violet) and, since 2026-12-25, the company's valuation profile (neutral), without the semantic color mapping.
 - **Reliability Badge**: beside the verdict badge, same size and radius, outlined (`border-slate-600/70`, `text-slate-300`) and never filled or coloured: it qualifies the verdict, it is not a second one. Its reasons are in the `title` and, for touch, on the analysis page.
+- **«Not valuable» Badge**: in the verdict badge's place when the analysis could not value the stock, with the Reliability Badge's outline and grey: «I cannot tell» is neither good nor bad news, so no semantic colour. Its reasons are in the `title` and written out beside it on open cards.
 - **Scenario Labels** (BULL / BASE / BEAR): `text-xs font-semibold uppercase tracking-wider text-muted` — same as section labels. Not colored; the card border does the scenario coloring.
 
 ### Navigation

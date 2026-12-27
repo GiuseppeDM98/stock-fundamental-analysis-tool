@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import { digestPriceRead, getExitSignal, verdictBasis, watchlistBuyTarget } from "@/lib/report/latest-analysis";
 import type { SignalStrength } from "@/lib/report/signal";
-import { readLatestValuation, readValuation } from "@/lib/report/valuation-read";
+import { readSavedResult } from "@/lib/report/parse-deep-value-json";
+import { readLatest, readLatestValuation, readUnvaluable, readValuation } from "@/lib/report/valuation-read";
 import type { Verdict } from "@/lib/report/verdict";
 import type { SavedAnalysis } from "@/types/analysis";
+import { NOT_VALUABLE_RESULT, notValuable } from "./unvaluable-test-helpers";
 
 // Invented figures. Stored values are buy targets: at a 25% margin 52.5 / 75 / 93.75 gross
 // up to 70 / 100 / 125; at no margin the stored triple is 70 / 100 / 125 itself.
@@ -393,5 +395,58 @@ describe("getExitSignal", () => {
     expect(signal.triggered).toBe(true);
     expect(signal.fairValueBase).toBeCloseTo(100, 10);
     expect(getExitSignal(99.99, "EUR", [makeAnalysis()]).triggered).toBe(false);
+  });
+});
+
+describe("readUnvaluable and readLatest — an analysis that says it cannot value the stock", () => {
+  const eurAt = (price: number) => ({ price, currency: "EUR" });
+  const older = makeAnalysis({ id: "old", createdAt: "2026-09-01T00:00:00.000Z" });
+  const withRun = (run: object, overrides: Partial<SavedAnalysis> = {}) => notValuable({ resultJson: JSON.stringify({ ...NOT_VALUABLE_RESULT, run: { ...NOT_VALUABLE_RESULT.run, ...run } }), ...overrides });
+
+  it("reads the reasons and the range of what was tried, and nothing on any other row", () => {
+    expect(readUnvaluable(notValuable())).toMatchObject({ reasons: ["samples_disagree"], samplesRange: { low: 4, high: 9, count: 5 } });
+    expect(readValuation(notValuable(), eurAt(8))).toBeNull();
+    expect(readUnvaluable(older)).toBeNull();
+    // Without its triple for another cause: the JSON was incomplete.
+    expect(readUnvaluable(makeAnalysis({ fairValueBase: null }))).toBeNull();
+    expect(readUnvaluable(notValuable({ runStatus: "failed" }))).toBeNull();
+    expect(readUnvaluable(withRun({ samples: NOT_VALUABLE_RESULT.run!.samples.slice(0, 1) }))?.samplesRange).toBeNull();
+  });
+
+  it("the newest finished analysis speaks for the ticker, also to say it cannot: no older verdict shows through", () => {
+    const latest = readLatest([notValuable(), older], eurAt(60));
+    expect(latest.kind).toBe("unvaluable");
+    expect(readLatestValuation([notValuable(), older], eurAt(60))).toBeNull();
+    expect(getExitSignal(500, "EUR", [notValuable(), older])).toEqual({ triggered: false, fairValueBase: null, currencyMismatch: false });
+
+    const valuedSince = readLatest([older, notValuable()], eurAt(60));
+    expect(valuedSince.kind === "valued" && valuedSince.read.verdict).toBe("buy");
+  });
+
+  it("skips a run that did not finish and a finished row that says neither", () => {
+    const skipped = [notValuable({ runStatus: "failed" }), notValuable({ runStatus: "running" }), makeAnalysis({ id: "incomplete", fairValueBear: null })];
+    const latest = readLatest([...skipped, older], eurAt(60));
+    expect(latest.kind === "valued" && latest.read.analysis.id).toBe("old");
+    expect(readLatest(skipped, eurAt(60))).toEqual({ kind: "none" });
+    expect(readLatest([], null)).toEqual({ kind: "none" });
+  });
+
+  it("a list with a value this code does not know is left out, and the run stays readable", () => {
+    const run = (extra: object) => readSavedResult(withRun(extra).resultJson)!.run!;
+    expect(run({ unvaluable: ["samples_disagree", "too_hard"], dataGaps: ["few_years"], dataWeak: ["history_short"] })).toMatchObject({ dataGaps: ["few_years"], dataWeak: ["history_short"], failedGates: [] });
+    expect(run({ unvaluable: ["samples_disagree", "too_hard"] })).not.toHaveProperty("unvaluable");
+    expect(run({ dataGaps: "few_years" })).not.toHaveProperty("dataGaps");
+    expect(run({ dataWeak: [] })).not.toHaveProperty("dataWeak");
+    expect(readUnvaluable(withRun({ unvaluable: ["too_hard"] }))).toBeNull();
+  });
+
+  it("a run saved before the data was weighed keeps its reasons; one that recorded it gains one", () => {
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic * 0.75, intrinsic });
+    const samples = [90, 95, 100, 105, 110].map((base) => ({ method: "DCF", bear: base - 30, base, bull: base + 25 }));
+    const saved = (extra: object) =>
+      makeAnalysis({ resultJson: JSON.stringify({ method: "DCF", sector: "S", currency: "EUR", bear: scenario(70), base: scenario(100), bull: scenario(125), run: { samples, failedGates: [], ...extra } }) });
+    const reliabilityOf = (extra: object) => readValuation(saved(extra), eurAt(60))!.reliability;
+    expect(reliabilityOf({})).toEqual({ level: "medium", reasons: ["samples_spread"] });
+    expect(reliabilityOf({ dataWeak: ["unverified_sources"] })).toEqual({ level: "low", reasons: ["samples_spread", "data_weak"] });
   });
 });

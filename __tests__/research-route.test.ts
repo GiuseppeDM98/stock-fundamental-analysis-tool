@@ -591,3 +591,14 @@ describe("POST /api/ai/research — the company's valuation profile", () => {
     expect(decideMock).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/ai/research — shares only", () => {
+  it("answers 400 on a fund before any run or model call", async () => {
+    getQuoteMock.mockResolvedValueOnce({ shortName: "Fondo", exchange: "MIL", currency: "EUR", regularMarketPrice: 25, quoteType: "ETF" });
+    const res = await POST(post({ ticker: "ETFX" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "not a share" });
+    expect(runStreamMock).not.toHaveBeenCalled();
+    expect(runRows).toEqual([]);
+  });
+});

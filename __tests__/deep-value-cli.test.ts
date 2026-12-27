@@ -36,7 +36,7 @@ import { readSavedResult } from "@/lib/report/parse-deep-value-json";
 import { readValuation } from "@/lib/report/valuation-read";
 import { useTarget, type Target } from "@/scripts/deep-value/target";
 import { ANALYST_ANGLES, type AnalystAngle, type SavedAnalysis } from "@/types/analysis";
-import { makeExtract, makeFinancialsRow, makeMeta } from "./grounding-test-helpers";
+import { makeExtract, makeMeta, threeYears } from "./grounding-test-helpers";
 
 type Commands = typeof import("@/scripts/deep-value/commands");
 type Ctx = { target: Target; workDir: string };
@@ -52,7 +52,7 @@ let userId: string;
 let server: http.Server;
 let base: string;
 
-const QUOTE = { ticker: "X", shortName: "Società Inventata SpA", currency: "EUR", exchange: "MIL", region: "EU", regularMarketPrice: 10, regularMarketChange: 0, regularMarketChangePercent: 0, marketCap: null, sharesOutstanding: null, fetchedAt: "2026-01-01T00:00:00.000Z" };
+const QUOTE = { ticker: "X", shortName: "Società Inventata SpA", currency: "EUR", exchange: "MIL", region: "EU", regularMarketPrice: 10, regularMarketChange: 0, regularMarketChangePercent: 0, marketCap: null, sharesOutstanding: null, quoteType: "EQUITY", fetchedAt: "2026-01-01T00:00:00.000Z" };
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "dv-cli-"));
@@ -568,13 +568,13 @@ describe("a run, from `avvia` to the lenses", () => {
     expect(fs.readdirSync(path.join(dirOf(T), "phases")).filter((name) => name.startsWith("valuation") && name.endsWith(".answer.md"))).toEqual([]);
 
     // An agent that writes the server's own fields is ignored in them.
-    const five = [18, 10, 14, 16, 12].map((value, i) => answer(`valuation.${i + 1}.answer.md`, sample(value, { marginOfSafety: { percent: 1, factors: [] }, run: { samples: [], failedGates: [] }, contract: 99, bull: { intrinsicValue: value * 1.3, probability: 0.25, fairValue: 999 } })));
+    const five = [16, 12, 14, 15, 13].map((value, i) => answer(`valuation.${i + 1}.answer.md`, sample(value, { marginOfSafety: { percent: 1, factors: [] }, run: { samples: [], failedGates: [] }, contract: 99, bull: { intrinsicValue: value * 1.3, probability: 0.25, fairValue: 999 } })));
     const out = (await commands.chiudi(ctx, analysisId, "valuation", five)) as { chosenSample: number; mosPercent: number; validSamples: number };
     expect(out).toMatchObject({ chosenSample: 3, validSamples: 5 });
     const row = await rowOf(analysisId);
     const result = readSavedResult(row.resultJson)!;
     expect(row).toMatchObject({ runPhase: "report1", runStartedAt: null, mosPercent: out.mosPercent, currency: "EUR", valuationMethod: "DCF" });
-    expect(result.run?.samples.map((s) => s.base)).toEqual([10, 12, 14, 16, 18]);
+    expect(result.run?.samples.map((s) => s.base)).toEqual([12, 13, 14, 15, 16]);
     expect(result.marginOfSafety?.percent).toBe(out.mosPercent);
     expect(out.mosPercent).toBeGreaterThanOrEqual(15);
     // The buy prices are the code's: intrinsic less the computed margin, never 999.
@@ -626,7 +626,7 @@ describe("a run, from `avvia` to the lenses", () => {
     expect(read.reliability).not.toBeNull();
     expect(read.marginOfSafety).not.toBeNull();
     expect(read.mosSource).toBe("analysis");
-    expect(read.samplesRange).toEqual({ low: 10, high: 18, count: 5 });
+    expect(read.samplesRange).toEqual({ low: 12, high: 16, count: 5 });
 
     const { file } = (await commands.esporta(ctx, analysisId)) as { file: string };
     expect(path.dirname(file)).toBe(ctx.target.proveDir);
@@ -881,6 +881,24 @@ describe("a run, from `avvia` to the lenses", () => {
     forgetLens("quality");
   });
 
+  it("`avvia` stops where the app would not start: a fund, or a profile nobody confirmed; no row is made", async () => {
+    const quoteFile = path.join(dirOf(T), "quote.json");
+    const rows = () => db.analysis.count({ where: { userId, ticker: T } });
+    const before = await rows();
+    getQuoteMock.mockResolvedValueOnce({ ...QUOTE, ticker: T, quoteType: "ETF" });
+    expect(await commands.quotazione(ctx, T)).toMatchObject({ quoteType: "ETF" });
+    await expect(commands.avvia(ctx, T, datasetId, { modello: MODEL })).rejects.toThrow(/non è l'azione di una società/);
+    await commands.quotazione(ctx, T);
+
+    const stored = await db.financialDataset.findUniqueOrThrow({ where: { id: datasetId } });
+    const data = JSON.parse(stored.dataJson);
+    await db.financialDataset.update({ where: { id: datasetId }, data: { dataJson: JSON.stringify({ ...data, meta: { ...data.meta, profileSource: "default" } }) } });
+    await expect(commands.avvia(ctx, T, datasetId, { modello: MODEL })).rejects.toThrow(/profilo della società non è confermato/);
+    await db.financialDataset.update({ where: { id: datasetId }, data: { dataJson: stored.dataJson } });
+    expect(await rows()).toBe(before);
+    expect(fs.existsSync(quoteFile)).toBe(true);
+  });
+
   it("a lens does not run on an analysis that is not finished, nor a phase on an unknown name", async () => {
     await commands.quotazione(ctx, T);
     const { analysisId: second } = (await commands.avvia(ctx, T, datasetId, { modello: MODEL })) as { analysisId: string };
@@ -1007,7 +1025,7 @@ const MINUTE = MINUTE_MS;
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 20, 10);
 
-const DATA = makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }), financials: [makeFinancialsRow({ fiscalYear: 2025, revenue: 1000 })] });
+const DATA = makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }), financials: threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }, { sharesOutstanding: 100 }) });
 
 async function plantDataset(ticker: string, ageMs: number, warnings: unknown[] = []): Promise<string> {
   const createdAt = new Date(NOW - ageMs);
@@ -1056,6 +1074,18 @@ async function plantAnalysis(ticker: string, ageMs: number, state: { runStatus: 
     },
   });
   return row.id;
+}
+
+/** A finished analysis whose five valuations, from 4 to 9, are too far apart. */
+async function plantNotValuable(ticker: string, ageMs: number): Promise<string> {
+  const id = await plantAnalysis(ticker, ageMs, { runStatus: "done", datasetId: await plantDataset(ticker, ageMs) });
+  const scenario = (value: number) => ({ fairValue: value, intrinsic: value, probability: value === 6 ? 0.5 : 0.25 });
+  const run = { samples: [4, 5, 6, 7.5, 9].map((base) => ({ method: "DCF", bear: base - 2, base, bull: base + 2 })), failedGates: [], profile: "operating", unvaluable: ["samples_disagree"] };
+  await db.analysis.update({
+    where: { id },
+    data: { mosPercent: 0, fairValueBull: null, fairValueBase: null, fairValueBear: null, resultJson: JSON.stringify({ method: "DCF", sector: "Industrials", currency: "EUR", bull: scenario(8), base: scenario(6), bear: scenario(4), contract: 4, run }) },
+  });
+  return id;
 }
 
 /** The working folder of a run the command started here: `run.json` names its analysis. */
@@ -1230,6 +1260,14 @@ describe("stato --lotto", () => {
     ]);
   });
 
+  it("counts a ticker that could not be valued as done: no lens is left on it", async () => {
+    writeLots({ lotti: { "4": ["LNV"] }, iniziati: { "4": new Date(NOW - 10 * DAY).toISOString() } });
+    await plantNotValuable("LNV", DAY);
+    const state = await lot("4");
+    expect(state.fatti).toEqual(["LNV"]);
+    expect(state.daFare).toEqual([]);
+  });
+
   it("resumes within the hour, and never reuses a dataset born before the lot", async () => {
     writeLots({ lotti: { "3": ["LRA", "LRB"] }, iniziati: { "3": new Date(NOW - 60 * MINUTE).toISOString() } });
     const resumable = await plantAnalysis("LRA", 30 * MINUTE, { runStatus: "running", runPhase: "report2" });
@@ -1254,6 +1292,39 @@ describe("confronta", () => {
     const compared = (await commands.confronta(ctx, "CFR")) as { ultima: Record<string, unknown>; precedente: Record<string, unknown> };
     expect(compared.ultima).toMatchObject({ analysisId: newer, metodo: "DCF", base: 12.5, ribassista: 10, rialzista: 15, margine: 20, verdetto: "buy", controlliFalliti: [] });
     expect(compared.precedente).toMatchObject({ analysisId: older, base: 10 });
+  });
+});
+
+describe("an analysis that could not value its stock", () => {
+  it("`stato` says so, and a lens is asked neither its prompt nor its close: exit with the reason, no file written", async () => {
+    const id = await plantNotValuable("NVS", DAY);
+    const { titoli } = (await commands.stato(ctx, ["NVS"], { now: NOW })) as { titoli: Record<string, unknown>[] };
+    expect(titoli[0]).toMatchObject({ esito: "non so valutarla", lenti: [], da: null });
+    await expect(commands.prompt(ctx, id, "lens-blind:skeptic")).rejects.toThrow(/non so valutarla/);
+    expect(fs.existsSync(path.join(dirOf("NVS"), "phases"))).toBe(false);
+  });
+
+  it("`esporta` writes no expected value: it would carry a buy target and an upside", async () => {
+    const id = await plantNotValuable("NVE", DAY);
+    await db.analysis.update({ where: { id }, data: { priceAtAnalysis: 5, priceCurrency: "EUR" } });
+    const { file } = (await commands.esporta(ctx, id)) as { file: string };
+    expect(JSON.parse(fs.readFileSync(file, "utf8")).derived).toMatchObject({ verdict: null, reliability: null, expectedValue: null, scenarios: [{}, {}, {}] });
+  });
+
+  it("`confronta` gives its reasons with the measure and the range of its valuations, beside the values of the other", async () => {
+    const valued = await plantAnalysis("NVC", 5 * DAY, { runStatus: "done", base: 8 });
+    const id = await plantNotValuable("NVC", DAY);
+    const { ultima, precedente } = (await commands.confronta(ctx, "NVC")) as { ultima: Record<string, unknown>; precedente: Record<string, unknown> };
+    expect(precedente).toMatchObject({ analysisId: valued, ribassista: 8, base: 10, rialzista: 12, verdetto: "buy" });
+    expect(ultima).toMatchObject({
+      analysisId: id,
+      metodo: "DCF",
+      esito: "non so valutarla",
+      motivi: ["the run's valuations are more than 50% apart (lowest 4.00, highest 9.00)"],
+      campioni: { low: 4, high: 9, count: 5 },
+    });
+    // Its gates were never run: an empty list would read as «none failed».
+    for (const key of ["base", "margine", "verdetto", "affidabilita", "controlliFalliti"]) expect(ultima).not.toHaveProperty(key);
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import type { SavedAnalysis } from "@/types/analysis";
+import { notValuable } from "./unvaluable-test-helpers";
 
 const fetchAnalysesMock = vi.fn();
 
@@ -19,7 +20,7 @@ vi.mock("@/lib/earnings-client", () => ({
   refreshEarnings: vi.fn(),
 }));
 vi.mock("@/components/report/valuation-ruler", () => ({
-  ValuationRuler: () => null,
+  ValuationRuler: () => <div data-testid="ruler" />,
   ComparisonTable: () => null,
 }));
 
@@ -140,5 +141,43 @@ describe("AnalysesList — the Under FV filter keeps what the card calls a buy",
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ regularMarketPrice: 0.102, currency: "EUR" }) })));
     render(<AnalysesList />);
     expect(await screen.findByText(/0[.,]102/)).toBeInTheDocument();
+  });
+});
+
+describe("AnalysesList — a ticker that could not be valued", () => {
+  const nv = (overrides: Partial<SavedAnalysis> = {}) => notValuable({ ticker: "UNDR", companyName: "UNDR Test Co", ...overrides });
+  const older = analysis("UNDR", { id: "old", createdAt: "2026-09-01T00:00:00.000Z" });
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ regularMarketPrice: 70, currency: "EUR" }) })));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the badge with its reasons, and nothing of an older verdict; the filter leaves it out", async () => {
+    fetchAnalysesMock.mockResolvedValue([nv(), older]);
+    render(<AnalysesList />);
+    const badge = await screen.findByText("NOT VALUABLE");
+    expect(badge).toHaveAttribute("title", "the valuations are more than 50% apart");
+    await screen.findByText(/70[.,]00/);
+    expect(screen.queryByText(/^(BUY|WATCH|OVER FV)/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("ruler")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(screen.getByText(/the valuations are more than 50% apart/)).toBeInTheDocument();
+    // With no ruler the open card still says today's price.
+    expect(screen.getByText(/Current price: .*70[.,]00/)).toBeInTheDocument();
+    expect(screen.queryByText("No valuation data for this analysis.")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Under FV" }));
+    await waitFor(() => expect(screen.queryByText("NOT VALUABLE")).not.toBeInTheDocument());
+  });
+
+  it("an older one in the history has the badge in place of three dashes", async () => {
+    fetchAnalysesMock.mockResolvedValue([analysis("UNDR", { createdAt: "2026-11-01T00:00:00.000Z" }), nv()]);
+    render(<AnalysesList />);
+    fireEvent.click(await screen.findByRole("button", { name: "Expand" }));
+    expect(screen.queryByText("NOT VALUABLE")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /1 older/ }));
+    expect(screen.getByText("NOT VALUABLE")).toBeInTheDocument();
+    expect(screen.queryByText(/—$/)).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import type { SavedAnalysis } from "@/types/analysis";
+import { notValuable } from "./unvaluable-test-helpers";
 
 const fetchAnalysesMock = vi.fn();
 vi.mock("@/lib/analyses", () => ({ fetchAnalyses: () => fetchAnalysesMock() }));
@@ -93,5 +94,18 @@ describe("HubClient — recent analyses", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: /AAA/ })).toHaveTextContent("AAABUYmedium reliability"));
     await waitFor(() => expect(screen.getByRole("link", { name: /BBB/ })).toHaveTextContent(/^BBBBUY$/));
     expect(screen.getByRole("link", { name: /CCC/ })).toHaveTextContent(/^CCC$/);
+  });
+});
+
+describe("HubClient — a ticker that could not be valued", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("has its badge in the strip, and no older verdict", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ items: [], regularMarketPrice: 50, currency: "EUR" }) })));
+    const valued = { fairValueBear: 60, fairValueBase: 80, fairValueBull: 100, mosPercent: 20, currency: "EUR" };
+    fetchAnalysesMock.mockResolvedValue([notValuable({ ticker: "AAA" }), { ...analysis("old", "AAA"), ...valued, createdAt: "2026-09-01T00:00:00.000Z" }]);
+    render(<HubClient isAuthed />);
+    expect(await screen.findByText("NOT VALUABLE")).toBeInTheDocument();
+    expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$/)).not.toBeInTheDocument();
   });
 });

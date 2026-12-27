@@ -2,7 +2,7 @@
 // price says against it, how the estimate moved, what the user holds and whether they watch it. One
 // computation for every surface that sums a ticker up (the Advisor's prompt, the hub's
 // recent strip), so they cannot disagree on the verdict the lists already show: the verdict,
-// its base, the distance, the signal and the reliability are readLatestValuation's (lib/report/valuation-read.ts),
+// its base, the distance, the signal and the reliability are readLatest's (lib/report/valuation-read.ts),
 // only gathered with the rest. Pure — no I/O, shared by client and server.
 //
 // Scales: `intrinsic`, `lensRange` and `analysts` are fair values (grossed up with the
@@ -22,7 +22,8 @@ import type { SignalStrength } from "@/lib/report/signal";
 import { formatBarePrice } from "@/lib/format";
 import { formatEstimate, formatLensRange } from "@/lib/format-estimate";
 import { grossUpTriple, type Triple } from "@/lib/report/valuation";
-import { readLatestValuation, type Reliability, type ReliabilityReason } from "@/lib/report/valuation-read";
+import { readLatest, type Reliability, type ReliabilityReason } from "@/lib/report/valuation-read";
+import type { UnvaluableReason } from "@/lib/report/valuability";
 import type { Verdict } from "@/lib/report/verdict";
 
 export type TickerSummaryInput = {
@@ -44,8 +45,11 @@ export type TickerSummaryInput = {
 
 export type TickerSummary = {
   ticker: string;
-  /** The newest finished analysis with a full triple: the one every figure below reads. */
+  /** The analysis every figure below reads: the newest finished one that values the ticker.
+   *  Null when the newest says it cannot (`unvaluable`): an older verdict never shows. */
   latest: SavedAnalysis | null;
+  /** The newest analysis ran and could not value the ticker, and why. */
+  unvaluable: { reasons: UnvaluableReason[]; savedAt: string } | null;
   /** Finished analyses only: a run in progress or cut is not an analysis. */
   analysisCount: number;
   basis: VerdictBasis | null;
@@ -82,7 +86,8 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
   const analyses = input.analyses.filter(isDone);
   // One read against the quote: which analysis speaks, and what the price says against it.
   // A quote in another currency leaves verdict, distance, signal and reliability null.
-  const read = readLatestValuation(analyses, { price: input.price, currency: input.currency });
+  const speaks = readLatest(analyses, { price: input.price, currency: input.currency });
+  const read = speaks.kind === "valued" ? speaks.read : null;
   const latest = read?.analysis ?? null;
   const mos = (latest?.mosPercent ?? 0) / 100;
 
@@ -108,6 +113,7 @@ export function buildTickerSummary(input: TickerSummaryInput): TickerSummary {
   return {
     ticker: input.ticker,
     latest,
+    unvaluable: speaks.kind === "unvaluable" ? { reasons: speaks.read.reasons, savedAt: speaks.read.analysis.createdAt } : null,
     analysisCount: analyses.length,
     basis: read ? { buyTargetBase: read.buyTarget.base, intrinsicBase: read.intrinsic.base, source: read.source } : null,
     intrinsic,
@@ -148,7 +154,19 @@ const REASON_WORDS: Record<ReliabilityReason, string> = {
   lens_outside: "lens outside",
   gate_failed: "gate failed",
   weak_signal: "weak signal",
+  data_weak: "weak data",
 };
+const UNVALUABLE_WORDS: Record<UnvaluableReason, string> = {
+  data_insufficient: "not enough data",
+  value_not_positive: "base value zero or negative",
+  samples_disagree: "its valuations are over 50% apart",
+  methods_far: "its two methods are over 60% apart",
+};
+
+// UTC, so the same row reads the same date on the server and in a test.
+const savedDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+/** The live price as a part of the line, with a note when there is one; nothing without a price. */
+const pricePart = (s: TickerSummary, note = ""): string[] => (s.price == null ? [] : [`price ${formatBarePrice(s.price)} ${s.currency ?? ""}`.trimEnd() + note]);
 
 function reliabilityPart({ level, reasons }: Reliability): string {
   return `reliability ${level}${reasons.length ? ` (${reasons.map((r) => REASON_WORDS[r]).join(", ")})` : ""}`;
@@ -159,22 +177,21 @@ function reliabilityPart({ level, reasons }: Reliability): string {
  * from saved analyses and the live quote: the model reads a verdict, it does not derive
  * one. Parts with nothing to say are left out (no price: no verdict, reliability or P&L; a past
  * or missing earnings date; a ticker not on the watchlist), and a ticker with no valued analysis reads
- * "no valuation" — it still has a line when the user holds it.
+ * "no valuation" — it still has a line when the user holds it. One whose newest analysis could
+ * not value it reads "not valuable" with the reasons, and never an older verdict.
  */
 export function formatTickerSummaryForPrompt(s: TickerSummary): string {
   const count = counted(s.analysisCount, "analysis", "analyses");
+  if (s.unvaluable) {
+    const reasons = s.unvaluable.reasons.map((r) => UNVALUABLE_WORDS[r]).join(", ");
+    const head = `- ${s.ticker} [${count}, saved ${savedDate(s.unvaluable.savedAt)}] not valuable (${reasons})`;
+    return [head, ...pricePart(s), s.onWatchlist ? "on watchlist" : null, holdingPart(s.holding)].filter(Boolean).join(" · ");
+  }
   if (!s.latest || !s.intrinsic || !s.basis) {
     return [`- ${s.ticker} [no valuation, ${count}]`, holdingPart(s.holding)].filter(Boolean).join(" · ");
   }
 
-  // UTC, so the same row reads the same date on the server and in a test.
-  const saved = new Date(s.latest.createdAt).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
-  const tag = [s.latest.valuationMethod, count, `saved ${saved}`].filter(Boolean).join(", ");
+  const tag = [s.latest.valuationMethod, count, `saved ${savedDate(s.latest.createdAt)}`].filter(Boolean).join(", ");
 
   const mos = s.latest.mosPercent ?? 0;
   const parts: string[] = [];
@@ -189,10 +206,7 @@ export function formatTickerSummaryForPrompt(s: TickerSummary): string {
   if (s.lensRange) parts.push(formatLensRange(s.lensRange, { range: "lenses {low}–{high} ({count})", single: "lens {value} (1)" }, "en"));
   if (s.verdict) parts.push(`verdict ${s.verdict.toUpperCase()}`);
   if (s.verdict && s.reliability) parts.push(reliabilityPart(s.reliability));
-  if (s.price != null) {
-    const note = s.currencyMismatch ? ` (analysis in ${s.latest.currency ?? "an unknown currency"}: no verdict)` : "";
-    parts.push(`price ${formatBarePrice(s.price)} ${s.currency ?? ""}`.trimEnd() + note);
-  }
+  parts.push(...pricePart(s, s.currencyMismatch ? ` (analysis in ${s.latest.currency ?? "an unknown currency"}: no verdict)` : ""));
   if (s.earnings?.nextEarningsDate && isFutureEarnings(s.earnings.nextEarningsDate)) {
     parts.push(`next earnings ${s.earnings.nextEarningsDate.slice(0, 10)} (${s.earnings.confidence})`);
   }

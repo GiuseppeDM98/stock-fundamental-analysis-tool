@@ -579,9 +579,17 @@ test("/analyze asks to confirm a profile nobody chose, and the choice is written
   await page.goto(`/analyze?ticker=${TICKERS.skipped}`);
   const section = page.getByTestId("dataset-section");
   await expect(section.getByText("Not decided: confirm the profile before running.")).toBeVisible();
+  // Until then the dataset can be used and the analysis cannot start: the button says why.
+  await section.getByRole("button", { name: "Use this dataset" }).click();
+  const generate = page.getByRole("button", { name: "Deep Analysis (AI)" });
+  const reason = page.getByText("Confirm the company's profile before valuing it");
+  await expect(reason).toBeVisible();
+  await expect(generate).toBeDisabled();
   // Confirmed as it is, then corrected.
   await section.getByRole("button", { name: "Confirm" }).click();
   await expect(section.getByText("chosen by you")).toBeVisible();
+  await expect(reason).toHaveCount(0);
+  await expect(generate).toBeEnabled();
   expect(await meta()).toMatchObject({ profile: "operating", profileSource: "user" });
   await section.getByRole("combobox", { name: "Profile" }).selectOption({ label: "Holding" });
   await expect(section.getByRole("combobox", { name: "Profile" })).toHaveValue("holding");
@@ -734,8 +742,8 @@ test("the grounded ticker shows one reliability on every surface, the ones saved
     await page.goto(`/analyses/${IDS.analysisGrounded}`);
     await expect(page.locator(".print-report").filter({ has: page.getByRole("heading", { name: DECOY.groundedCompany }) }).getByText(badge, { exact: true })).toBeVisible();
     await expect(page.getByTestId("margin-reliability").getByRole("heading", { name: `Reliability: ${level}` })).toBeVisible();
-    // The bank carries a run too: a second badge, on the list alone.
-    for (const [url, count] of [["/analyses", 2], ["/watchlist", 1]] as const) {
+    // The bank and the ticker with thin data carry a run too: their badges, on the list alone.
+    for (const [url, count] of [["/analyses", 3], ["/watchlist", 1]] as const) {
       await page.goto(url);
       await expect(page.locator(".card").filter({ hasText: DECOY.groundedCompany }).getByText(badge, { exact: true })).toBeVisible();
       await expect(page.locator(".card").filter({ hasText: DECOY.panelCompany }).getByText(/^WATCH/)).toBeVisible();
@@ -892,11 +900,67 @@ test("portfolio shows open positions, the closed-positions archive and the histo
   await expect(panelCard.getByText("⚠ At Fair Value")).toBeVisible();
 });
 
+test("a ticker that could not be valued says so on every surface, and shows no value, verdict or lens", async ({ page }) => {
+  await fixClock(page);
+  const row = await queryOne<{ reasons: string; base: number | null }>("SELECT json_extract(resultJson, '$.run.unvaluable') AS reasons, fairValueBase AS base FROM Analysis WHERE id = ?", [IDS.analysisUnvaluable]);
+  expect(JSON.parse(row!.reasons)).toEqual(["samples_disagree"]);
+  expect(row!.base).toBeNull();
+
+  for (const url of ["/analyses", "/watchlist"]) {
+    await page.goto(url);
+    const card = page.locator(".card").filter({ hasText: DECOY.unvaluableCompany });
+    await expect(card.getByText("NOT VALUABLE", { exact: true })).toBeVisible();
+    await expect(card.getByText(/^(BUY|WATCH|OVER FV)/)).toHaveCount(0);
+    await expect(card.getByText("Not yet analyzed")).toHaveCount(0);
+    await card.getByRole("button", { name: "Expand" }).click();
+    await expect(card.getByText(/the valuations are more than 50% apart/)).toBeVisible();
+  }
+
+  await page.goto(`/analyses/${IDS.analysisUnvaluable}`);
+  const card = page.getByTestId("unvaluable-card");
+  await expect(card.getByRole("heading", { name: "I cannot value it" })).toBeVisible();
+  await expect(card.getByText("the valuations are more than 50% apart · 83%")).toBeVisible();
+  await expect(card.getByText("5 valuations, base EUR 4.00–9.00")).toBeVisible();
+  await expect(page.getByText(DECOY.unvaluableReport)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Deterministic checks" })).toBeVisible();
+  for (const gone of ["Valuation Summary", "Analyst Panel", "Dividend outlook"]) await expect(page.getByText(gone, { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("margin-reliability")).toHaveCount(0);
+  await expect(page.getByText(/Buy target/i)).toHaveCount(0);
+});
+
+test("thin data alone brings a verdict's reliability to medium, and the page says which data", async ({ page }) => {
+  await fixClock(page);
+  const row = await queryOne<{ weak: string }>("SELECT json_extract(resultJson, '$.run.dataWeak') AS weak FROM Analysis WHERE id = ?", [IDS.analysisThinData]);
+  expect(JSON.parse(row!.weak)).toEqual(["history_short"]);
+  await page.goto(`/analyses/${IDS.analysisThinData}`);
+  const card = page.getByTestId("margin-reliability");
+  await expect(card.getByRole("heading", { name: "Reliability: medium" })).toBeVisible();
+  // One reason, and under it the one way the data is thin.
+  await expect(card.locator("ul").first().locator("> li")).toHaveCount(1);
+  await expect(card.getByText("the data under the valuation is thin")).toBeVisible();
+  await expect(card.getByText("the multiple's own history is under three years")).toBeVisible();
+});
+
+test("/analyze shows a fund's price and goes no further", async ({ page, forbiddenCalls }) => {
+  await page.route("**/api/quote/ETFX", (route) =>
+    route.fulfill({
+      status: 200,
+      json: { ticker: "ETFX", shortName: "Fondo Inventato", currency: "EUR", exchange: "MIL", region: "EU", regularMarketPrice: 25, regularMarketChange: 0, regularMarketChangePercent: 0, marketCap: null, sharesOutstanding: null, quoteType: "ETF", fetchedAt: "2026-01-01T00:00:00.000Z" },
+    })
+  );
+  await page.goto("/analyze?ticker=ETFX");
+  await expect(page.getByText("Fondo Inventato")).toBeVisible();
+  await expect(page.getByText("This instrument is not a company's share: the app does not value it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Deep Analysis (AI)" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Search the web for the data" })).toHaveCount(0);
+  expect(forbiddenCalls).toEqual([]);
+});
+
 test("watchlist lists A's items and shows notes when expanded", async ({ page }) => {
   await fixClock(page);
   await page.goto("/watchlist");
   const items = await queryAll<{ companyName: string }>("SELECT companyName FROM WatchlistItem WHERE userId = ?", [USER_A.id]);
-  expect(items.length).toBe(4);
+  expect(items.length).toBe(5);
   for (const item of items) {
     await expect(page.getByText(item.companyName, { exact: true })).toBeVisible();
   }
@@ -964,7 +1028,7 @@ test("the watchlist adds, edits and removes a row without asking for a margin", 
   await card.getByRole("button", { name: "Delete" }).click();
   await card.getByRole("button", { name: "Delete" }).click();
   await expect(card).toHaveCount(0);
-  await expect.poll(() => count("SELECT COUNT(*) AS n FROM WatchlistItem WHERE userId = ?", [USER_A.id])).toBe(4);
+  await expect.poll(() => count("SELECT COUNT(*) AS n FROM WatchlistItem WHERE userId = ?", [USER_A.id])).toBe(5);
 });
 
 test("/analyze has no margin to set, and says where it comes from", async ({ page }) => {

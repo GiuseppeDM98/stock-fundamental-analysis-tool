@@ -6,6 +6,7 @@ import { formatEstimate, formatLensRange, lensSide, type LensSideWords } from "@
 import { sameCurrency } from "@/lib/grounding/currency";
 import type { LensRange } from "@/lib/report/consensus";
 import type { Verdict } from "@/lib/report/verdict";
+import type { UnvaluableReason } from "@/lib/report/valuability";
 import type { ReliabilityLevel } from "@/lib/report/valuation-read";
 
 // Lazily initialized — avoids throwing during build when the env var is absent.
@@ -34,11 +35,20 @@ const LENS_SIDE_IT: LensSideWords = { allAbove: "tutte sopra la valutazione", al
 
 const RELIABILITY_LABEL_IT: Record<ReliabilityLevel, string> = { high: "alta", medium: "media", low: "bassa" };
 
+// The app's Italian words for why an analysis could not value its stock (translations.ts).
+const UNVALUABLE_IT: Record<UnvaluableReason, string> = {
+  data_insufficient: "i dati non bastano per valutarla",
+  value_not_positive: "il valore base è zero o negativo",
+  samples_disagree: "le valutazioni distano più del 50%",
+  methods_far: "i due metodi distano più del 60%",
+};
+
 // One watched ticker, priced against the user's latest saved Deep Value analysis. All
 // fair-value fields are on the intrinsic scale; `adjustedBase` is the buy target (intrinsic
 // base discounted by the analysis's margin). The analyst opinions stand beside it and never
 // move it: empty, and their range null, when no analyst-panel pass has run on the analysis.
-export interface DigestItem {
+export interface ValuedItem {
+  kind: "valued";
   ticker: string;
   companyName: string;
   method: string;
@@ -84,6 +94,27 @@ export interface DigestItem {
   nextEarningsDate: string | null;
   earningsConfidence: EarningsConfidence | null;
 }
+
+/** What every card shows, whether or not the analysis values the ticker. */
+export type DigestCommon = Pick<
+  ValuedItem,
+  | "ticker"
+  | "companyName"
+  | "currency"
+  | "priceCurrency"
+  | "currentPrice"
+  | "holdingShares"
+  | "holdingWeightedAvgCost"
+  | "holdingCurrency"
+  | "nextEarningsDate"
+  | "earningsConfidence"
+  | "analysisDate"
+>;
+
+/** A watched ticker whose latest analysis could not value it: no values, no buy target. */
+export type UnvaluableItem = DigestCommon & { kind: "unvaluable"; reasons: UnvaluableReason[] };
+
+export type DigestItem = ValuedItem | UnvaluableItem;
 
 // ─── Ledger palette (inline for email clients) ────────────────────────────────
 const C = {
@@ -144,7 +175,7 @@ function daysUntil(dateIso: string, now: Date): number {
 // ticker. Three cases: today, N days from now (future, still the "next" report), or N
 // days ago (the stored date has already passed — a nudge to refresh, since the AI never
 // persists a past date, only a future one that later became stale).
-function earningsNote(item: DigestItem, now: Date): string {
+function earningsNote(item: DigestCommon, now: Date): string {
   if (!item.nextEarningsDate) return "";
   const days = daysUntil(item.nextEarningsDate, now);
   const approx = item.earningsConfidence !== "confirmed" ? "~" : "";
@@ -160,7 +191,7 @@ function earningsNote(item: DigestItem, now: Date): string {
   return `<div style="margin-top:6px;font-size:12px;color:${C.muted};">${text}</div>`;
 }
 
-function verdictBadge(verdict: DigestItem["verdict"]): string {
+function verdictBadge(verdict: ValuedItem["verdict"]): string {
   if (!verdict) return `<span style="color:${C.muted};">—</span>`;
   const { label, background, color } = VERDICT_IT[verdict];
   return `<span style="background:${background};color:${color};padding:2px 8px;border-radius:4px;font-size:11px;font-weight:600;">${label}</span>`;
@@ -169,7 +200,7 @@ function verdictBadge(verdict: DigestItem["verdict"]): string {
 // The price's distance from the buy target — the actionable number. Negative = below target
 // (an opportunity), positive = still above target. It is measured on the analysis's own value,
 // the first row of the valuation table below.
-function priceVsTargetCell(item: DigestItem): string {
+function priceVsTargetCell(item: ValuedItem): string {
   if (item.currencyMismatch) {
     return `<span style="color:${C.muted};">quotazione in ${escapeHtml(item.priceCurrency ?? "?")}, analisi in ${escapeHtml(item.currency)}: nessun confronto</span>`;
   }
@@ -211,34 +242,83 @@ function stockPageUrl(ticker: string): string {
   return `${baseUrl}/stocks/${encodeURIComponent(ticker)}`;
 }
 
-// A single ticker card: header + price/target line + optional under-target note + a
-// valuation table (analysis and each lens), the lenses' range + the buy target + footer
-// + the link to the ticker's page in the app.
-function buildCard(item: DigestItem, now: Date): string {
-  const priceStr = item.currentPrice !== null ? formatPrice(item.currentPrice, item.priceCurrency ?? item.currency) : "—";
+const priceText = (item: DigestCommon) => (item.currentPrice !== null ? formatPrice(item.currentPrice, item.priceCurrency ?? item.currency) : "—");
+const isHeld = (item: DigestCommon) => item.holdingShares !== null && item.holdingWeightedAvgCost !== null;
 
-  const hasPosition = item.holdingShares !== null && item.holdingWeightedAvgCost !== null;
+/** The open position, shown whenever the user holds the ticker: live P&L context is useful
+ *  whatever the price says against the buy target, or with no buy target at all. */
+function positionLine(item: DigestCommon): string {
+  if (!isHeld(item)) return "";
   // A P&L only on a price in the lots' own currency.
   const pnlPercent =
-    hasPosition && item.currentPrice !== null && sameCurrency(item.priceCurrency, item.holdingCurrency)
+    item.currentPrice !== null && sameCurrency(item.priceCurrency, item.holdingCurrency)
       ? ((item.currentPrice - item.holdingWeightedAvgCost!) / item.holdingWeightedAvgCost!) * 100
       : null;
 
-  // Shown whenever the user already holds this ticker, regardless of buy-target status —
-  // live P&L context is useful even when the price is currently above the buy target.
-  const positionLine = hasPosition
-    ? `<div style="margin-top:6px;font-size:12px;color:${C.muted};">
+  return `<div style="margin-top:6px;font-size:12px;color:${C.muted};">
          In portafoglio: <span style="color:${C.text};">${item.holdingShares}</span> az. · PMC ${formatPrice(item.holdingWeightedAvgCost!, item.holdingCurrency ?? item.currency)}
          ${pnlPercent !== null ? `· <span style="color:${pnlPercent >= 0 ? C.emerald : C.rose};font-weight:600;">${pnlPercent >= 0 ? "+" : ""}${pnlPercent.toFixed(1)}%</span>` : ""}
-       </div>`
-    : "";
+       </div>`;
+}
 
+/** The card's first line: ticker and company on the left, a badge on the right. Tables, not
+ *  flexbox, for every justified row: Outlook and several webmail clients have no flex. */
+function cardHeader(item: DigestCommon, badge: string): string {
+  return `<table role="presentation" width="100%" style="border-collapse:collapse;">
+        <tr>
+          <td style="text-align:left;vertical-align:middle;">
+            <span style="color:${C.accent};font-weight:700;font-size:15px;">${escapeHtml(item.ticker)}</span>
+            <span style="color:${C.muted};font-size:12px;">&nbsp; ${escapeHtml(item.companyName)}</span>
+          </td>
+          <td style="text-align:right;vertical-align:middle;white-space:nowrap;">${badge}</td>
+        </tr>
+      </table>`;
+}
+
+function stockPageLink(item: DigestCommon): string {
+  return `<div style="margin-top:10px;font-size:12px;">
+        <a href="${stockPageUrl(item.ticker)}" style="color:${C.accent};text-decoration:none;font-weight:600;">Apri la pagina del titolo →</a>
+      </div>`;
+}
+
+const CARD_STYLE = `background:${C.card};border:1px solid ${C.border};border-radius:16px;padding:18px 20px;margin:0 0 14px;`;
+
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The card of a ticker whose latest analysis could not value it: the reasons where the verdict
+ *  and the values would be, on a neutral badge (outlined: it is no verdict). */
+function buildUnvaluableCard(item: UnvaluableItem, now: Date): string {
+  const badge = `<span style="border:1px solid ${C.faint};color:#cbd5e1;padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600;">NON SO VALUTARLA</span>`;
+  return `
+    <div style="${CARD_STYLE}">
+      ${cardHeader(item, badge)}
+
+      <div style="margin-top:8px;font-size:13px;color:${C.text};">
+        <span style="font-weight:600;">${priceText(item)}</span>
+      </div>
+
+      ${positionLine(item)}
+
+      ${earningsNote(item, now)}
+
+      <p style="margin:10px 0 0;color:#94a3b8;font-size:12px;">${capitalized(item.reasons.map((reason) => UNVALUABLE_IT[reason]).join(" · "))}: nessun prezzo d'acquisto.</p>
+
+      <div style="margin-top:12px;border-top:1px solid ${C.border};padding-top:10px;text-align:right;font-size:11px;color:${C.faint};">${formatDate(item.analysisDate)}</div>
+
+      ${stockPageLink(item)}
+    </div>`;
+}
+
+// The card of a valued ticker: header + price/target line + optional under-target note + a
+// valuation table (analysis and each lens), the lenses' range + the buy target + footer
+// + the link to the ticker's page in the app.
+function buildValuedCard(item: ValuedItem, now: Date): string {
   // Framing differs when the user already holds the ticker: an under-target price on an
   // existing position is a "top up" decision, not a fresh "buying opportunity".
   const underNote =
     item.verdict === "buy"
       ? `<p style="margin:10px 0 0;padding:8px 10px;background:rgba(16,185,129,0.12);border-radius:8px;color:${C.emerald};font-size:12px;">
-           ⚠ Il prezzo è sotto il buy target — ${hasPosition ? "valuta se incrementare la posizione." : "potenziale opportunità di acquisto."}
+           ⚠ Il prezzo è sotto il buy target — ${isHeld(item) ? "valuta se incrementare la posizione." : "potenziale opportunità di acquisto."}
          </p>`
       : "";
 
@@ -246,26 +326,16 @@ function buildCard(item: DigestItem, now: Date): string {
     .map((a) => fvRow(ANALYST_LABEL_IT[a.angle], a.bear, a.base, a.bull, item.currency))
     .join("");
 
-  // Tables (not flexbox) for the two justified rows — Outlook and several webmail clients
-  // don't support flex; a two-cell table is the portable layout primitive for email.
   return `
-    <div style="background:${C.card};border:1px solid ${C.border};border-radius:16px;padding:18px 20px;margin:0 0 14px;">
-      <table role="presentation" width="100%" style="border-collapse:collapse;">
-        <tr>
-          <td style="text-align:left;vertical-align:middle;">
-            <span style="color:${C.accent};font-weight:700;font-size:15px;">${escapeHtml(item.ticker)}</span>
-            <span style="color:${C.muted};font-size:12px;">&nbsp; ${escapeHtml(item.companyName)}</span>
-          </td>
-          <td style="text-align:right;vertical-align:middle;white-space:nowrap;">${verdictBadge(item.verdict)}</td>
-        </tr>
-      </table>
+    <div style="${CARD_STYLE}">
+      ${cardHeader(item, verdictBadge(item.verdict))}
 
       <div style="margin-top:8px;font-size:13px;color:${C.text};">
-        <span style="font-weight:600;">${priceStr}</span>
+        <span style="font-weight:600;">${priceText(item)}</span>
         &nbsp;·&nbsp; ${priceVsTargetCell(item)}
       </div>
 
-      ${positionLine}
+      ${positionLine(item)}
 
       ${earningsNote(item, now)}
 
@@ -298,9 +368,7 @@ function buildCard(item: DigestItem, now: Date): string {
         </tr>
       </table>
 
-      <div style="margin-top:10px;font-size:12px;">
-        <a href="${stockPageUrl(item.ticker)}" style="color:${C.accent};text-decoration:none;font-weight:600;">Apri la pagina del titolo →</a>
-      </div>
+      ${stockPageLink(item)}
     </div>`;
 }
 
@@ -312,7 +380,7 @@ function buildCard(item: DigestItem, now: Date): string {
  */
 export function renderWatchlistDigestHtml(params: { runDate: string; items: DigestItem[]; now?: Date }): string {
   const { runDate, items, now = new Date() } = params;
-  const cards = items.map((item) => buildCard(item, now)).join("");
+  const cards = items.map((item) => (item.kind === "valued" ? buildValuedCard(item, now) : buildUnvaluableCard(item, now))).join("");
 
   return `
     <div style="background:${C.bg};color:${C.text};font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;max-width:640px;margin:0 auto;padding:32px 24px;">
@@ -336,7 +404,8 @@ export function renderWatchlistDigestHtml(params: { runDate: string; items: Dige
  * that verdict (with an under-target note when applicable), an open-position line when held, a next/last-earnings note when the
  * user has fetched one, a bear/base/bull table for the analysis, each analyst-panel lens (with
  * the lenses' range under it), the MoS-adjusted buy target, the source analysis date, and
- * a link to the ticker's page in the app.
+ * a link to the ticker's page in the app. A ticker whose latest analysis could not value it
+ * has a card with the reasons, and none of the values.
  * Native currency is used per ticker — no forced EUR conversion.
  */
 export async function sendWatchlistDigest(params: {

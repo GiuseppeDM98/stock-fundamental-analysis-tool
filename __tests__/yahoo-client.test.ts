@@ -166,3 +166,25 @@ describe("getQuote", () => {
     await expect(getQuote("SUSP")).rejects.toThrow(NO_PRICE_MESSAGE);
   });
 });
+
+describe("getQuote — what kind of instrument it is", () => {
+  const quoted = (extra: object) => quoteMock.mockReset().mockResolvedValue({ symbol: "X", regularMarketPrice: 10, currency: "EUR", ...extra });
+
+  it("passes Yahoo's type as it is, and null when it gives none", async () => {
+    quoted({ quoteType: "ETF" });
+    expect((await getQuote("X")).quoteType).toBe("ETF");
+    quoted({});
+    expect((await getQuote("X")).quoteType).toBeNull();
+  });
+
+  it("in the browser suite fails at once, without asking Yahoo", async () => {
+    quoted({ quoteType: "EQUITY" });
+    vi.stubEnv("E2E_NO_YAHOO", "1");
+    try {
+      await expect(getQuote("X")).rejects.toThrow("Ticker not found or unavailable on Yahoo Finance.");
+      expect(quoteMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

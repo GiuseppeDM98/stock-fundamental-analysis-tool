@@ -17,6 +17,7 @@ vi.mock("@/components/analyst-panel", () => ({
 
 import AnalysisDetailBody from "@/components/analysis-detail-body";
 import { makeExtract, makeFinancialsRow, makeMeta } from "./grounding-test-helpers";
+import { NOT_VALUABLE_RESULT, notValuable } from "./unvaluable-test-helpers";
 
 // Round, invented figures: intrinsic 220 / 180 / 130 at MoS 25 → buy targets 165 / 135 / 97.5.
 const RESULT: DeepValueResult = {
@@ -468,5 +469,54 @@ describe("AnalysisDetailBody — the verdict of this analysis beside the method 
     expect(await screen.findByText(/checks against the live price · 150\.00 USD/)).toBeInTheDocument();
     expect(screen.getAllByText("USD 135").length).toBeGreaterThan(0);
     expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$/)).not.toBeInTheDocument();
+  });
+});
+
+describe("AnalysisDetailBody — an analysis that could not value the stock", () => {
+  const dividends = { policy: "Metà degli utili.", lastDps: 0.4, path: [2026, 2027, 2028].map((year) => ({ year, bull: 0.5, base: 0.4, bear: 0.3 })) } as unknown as DividendPath;
+  const renderIt = (result: DeepValueResult, extra: Partial<BodyProps> = {}) =>
+    renderBody({ analysis: notValuable({ ticker: "ORNT", resultJson: JSON.stringify(result) }), result, mosPercent: 0, priceAtAnalysis: 8, priceCurrency: "EUR", ...extra });
+  beforeEach(() => {
+    panelCalls.props = [];
+    stubQuote({ ok: true, status: 200, body: { regularMarketPrice: 8, currency: "EUR" } });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows why, with the measure, and what was tried, in place of the values and all that hangs on them", async () => {
+    renderIt({ ...NOT_VALUABLE_RESULT, dividends });
+    const card = await screen.findByTestId("unvaluable-card");
+    expect(card).toHaveTextContent("I cannot value it");
+    expect(card).toHaveTextContent("the valuations are more than 50% apart · 83%");
+    expect(card).toHaveTextContent("Primary method: DCF, base EUR 6.00");
+    expect(card).toHaveTextContent("Cross-check: EV/EBITDA, EUR 7.00");
+    expect(card).toHaveTextContent("5 valuations, base EUR 4.00–9.00");
+    expect(card).toHaveTextContent("These are attempts, not a price to buy at.");
+
+    // The checks and the report stay.
+    expect(await screen.findByText("Deterministic checks")).toBeInTheDocument();
+    expect(screen.getByText("Body.")).toBeInTheDocument();
+    expect(screen.queryByText("Valuation Summary")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("margin-reliability")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("dividend-outlook")).not.toBeInTheDocument();
+    expect(panelCalls.props).toHaveLength(0);
+  });
+
+  it("writes the other measures: the gaps in the data, the base, the distance of the two methods", async () => {
+    const run = { ...NOT_VALUABLE_RESULT.run!, unvaluable: ["data_insufficient", "methods_far"] as const, dataGaps: ["few_years", "rows_missing"] as const };
+    // 9.601 against 6 is 60.02%: rounded it would read «more than 60% · 60%».
+    renderIt({ ...NOT_VALUABLE_RESULT, crossCheck: { method: "EV/EBITDA", intrinsicPerShare: 9.601, reconciliation: "" }, run: { ...run, unvaluable: [...run.unvaluable], dataGaps: [...run.dataGaps] } });
+    const card = await screen.findByTestId("unvaluable-card");
+    expect(card).toHaveTextContent("the data is not enough to value it · fewer than three fiscal years, the rows the method needs or the number of shares are missing");
+    expect(card).toHaveTextContent("the two methods are more than 60% apart · 61%");
+  });
+
+  it("a base under zero is written as it is, with no line for what was not declared", async () => {
+    const run = { ...NOT_VALUABLE_RESULT.run!, samples: NOT_VALUABLE_RESULT.run!.samples.slice(0, 1), unvaluable: ["value_not_positive" as const] };
+    renderIt({ ...NOT_VALUABLE_RESULT, base: { fairValue: -2, intrinsic: -2 }, crossCheck: undefined, run });
+    const card = await screen.findByTestId("unvaluable-card");
+    expect(card).toHaveTextContent("the base value is zero or negative · EUR -2.00");
+    expect(card).not.toHaveTextContent("Cross-check");
+    expect(card).not.toHaveTextContent("valuations, base");
   });
 });

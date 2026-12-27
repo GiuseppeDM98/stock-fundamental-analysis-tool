@@ -15,6 +15,9 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+const getQuoteMock = vi.fn();
+vi.mock("@/lib/yahoo-client", () => ({ getQuote: (...args: unknown[]) => getQuoteMock(...args) }));
+
 import { GET, POST } from "@/app/api/watchlist/route";
 import { PATCH } from "@/app/api/watchlist/[id]/route";
 
@@ -28,6 +31,7 @@ describe("the watchlist routes carry no margin of safety", () => {
   beforeEach(() => {
     for (const mock of Object.values(item)) mock.mockReset().mockResolvedValue(ROW);
     item.findMany.mockResolvedValue([ROW]);
+    getQuoteMock.mockReset().mockRejectedValue(new Error("no network in a test"));
   });
 
   it("POST ignores a margin in the body", async () => {
@@ -52,5 +56,45 @@ describe("the watchlist routes carry no margin of safety", () => {
     const res = await PATCH(send("PATCH", { notes: "nota" }), context);
     expect(res.status).toBe(404);
     expect(item.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/watchlist — shares only", () => {
+  beforeEach(() => {
+    item.create.mockReset().mockResolvedValue(ROW);
+    getQuoteMock.mockReset();
+  });
+  const quoteOf = (quoteType: string | null) => ({ regularMarketPrice: 10, currency: "EUR", quoteType });
+
+  it("refuses what Yahoo says is not a share, and writes nothing", async () => {
+    getQuoteMock.mockResolvedValue(quoteOf("ETF"));
+    const res = await POST(send("POST", { ticker: "QKKA", companyName: "Quokka Test Co" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "not a share" });
+    expect(item.create).not.toHaveBeenCalled();
+  });
+
+  it("adds a share, one whose type is unknown, and one whose quote failed", async () => {
+    for (const answer of [() => Promise.resolve(quoteOf("EQUITY")), () => Promise.resolve(quoteOf(null)), () => Promise.reject(new Error("429"))]) {
+      getQuoteMock.mockImplementation(answer);
+      expect((await POST(send("POST", { ticker: "QKKA", companyName: "Quokka Test Co" }))).status).toBe(201);
+    }
+    expect(item.create).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits four seconds for a quote that never comes, then adds it", async () => {
+    vi.useFakeTimers();
+    try {
+      getQuoteMock.mockReturnValue(new Promise(() => {}));
+      let status: number | null = null;
+      const answered = POST(send("POST", { ticker: "QKKA", companyName: "Quokka Test Co" })).then((res) => (status = res.status));
+      await vi.advanceTimersByTimeAsync(3900);
+      expect(status).toBeNull();
+      await vi.advanceTimersByTimeAsync(200);
+      await answered;
+      expect(status).toBe(201);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

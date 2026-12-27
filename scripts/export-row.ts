@@ -74,7 +74,8 @@ export async function exportRow(db: PrismaClient, analysisId: string, options: {
     gates: postCheck ? [...postCheck.gates, checkReportStructure(stripJsonBlock(analysis.reportMd))] : [],
     hiddenByProfile: postCheck?.hiddenByProfile ?? [],
     scenarios: postCheck?.scenarios ?? [],
-    expectedValue: postCheck?.expectedValue ?? null,
+    // A buy price and an upside: an analysis that could not value the stock has neither.
+    expectedValue: result?.run?.unvaluable?.length ? null : (postCheck?.expectedValue ?? null),
     marketImplied: postCheck?.marketImplied ?? null,
     priceAnchoringFlag: postCheck?.priceAnchoringFlag ?? false,
     crossCheckBridge: postCheck?.crossCheckBridge ?? null,

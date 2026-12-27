@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SavedAnalysis } from "@/types/analysis";
+import { notValuable } from "./unvaluable-test-helpers";
 
 const fetchAnalysesMock = vi.fn();
 
@@ -171,5 +172,46 @@ describe("WatchlistClient — the lenses beside the number", () => {
     expect(await screen.findByTestId("lens-range")).toHaveTextContent("80–80 · 1 · intrinsic");
     fireEvent.click(screen.getByRole("button", { name: "Buy Target" }));
     expect(screen.getByTestId("lens-range")).toHaveTextContent("80–80 · 1 · buyTarget");
+  });
+});
+
+describe("WatchlistClient — a ticker that could not be valued", () => {
+  const older = { ...ANALYSIS, id: "old", currency: "EUR", createdAt: "2026-09-01T00:00:00.000Z" };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the badge and no ruler, and never says the ticker was not analysed", async () => {
+    fetchAnalysesMock.mockResolvedValue([notValuable({ ticker: "ORNT" }), older]);
+    stubFetch({ regularMarketPrice: 70, currency: "EUR" });
+    render(<WatchlistClient />);
+    expect(await screen.findByText("NOT VALUABLE")).toBeInTheDocument();
+    expect(screen.queryByTestId("ruler")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(OVER FV|WATCH|BUY)/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^MoS/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Not yet analyzed")).not.toBeInTheDocument();
+
+    await screen.findByText(/70[.,]00/);
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(screen.getByText(/the valuations are more than 50% apart/)).toBeInTheDocument();
+    // With no ruler the open card still says today's price.
+    expect(screen.getByText(/Current price: .*70[.,]00/)).toBeInTheDocument();
+    expect(screen.queryByText("Not yet analyzed")).not.toBeInTheDocument();
+  });
+
+  it("the form says in words that a fund cannot be watched", async () => {
+    fetchAnalysesMock.mockResolvedValue([]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) =>
+        init?.method === "POST"
+          ? { ok: false, status: 400, json: async () => ({ error: "not a share" }) }
+          : { ok: true, json: async () => ({ items: [], settings: { watchlistEmail: null, watchlistEnabled: true } }) }
+      )
+    );
+    render(<WatchlistClient />);
+    fireEvent.change(await screen.findByPlaceholderText("AAPL"), { target: { value: "ETFX" } });
+    fireEvent.change(screen.getByPlaceholderText("Apple Inc."), { target: { value: "Fondo Inventato" } });
+    fireEvent.click(screen.getByRole("button", { name: "+ Add ticker" }));
+    expect(await screen.findByText("This instrument is not a company's share: the app does not value it, so it was not added.")).toBeInTheDocument();
+    expect(screen.queryByText("not a share")).not.toBeInTheDocument();
   });
 });

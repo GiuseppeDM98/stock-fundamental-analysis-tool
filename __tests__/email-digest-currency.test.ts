@@ -7,11 +7,12 @@ vi.mock("resend", () => ({
   },
 }));
 
-import { sendWatchlistDigest, type DigestItem } from "@/lib/email";
+import { sendWatchlistDigest, type ValuedItem } from "@/lib/email";
 
 // Round, invented figures: buy target 80 on intrinsic 100, a lot of 10 shares at 50.
-function item(overrides: Partial<DigestItem>): DigestItem {
+function item(overrides: Partial<ValuedItem>): ValuedItem {
   return {
+    kind: "valued",
     ticker: "ORNT",
     companyName: "Orient Co",
     method: "DCF",
@@ -39,7 +40,7 @@ function item(overrides: Partial<DigestItem>): DigestItem {
   };
 }
 
-async function renderDigest(overrides: Partial<DigestItem>): Promise<string> {
+async function renderDigest(overrides: Partial<ValuedItem>): Promise<string> {
   await sendWatchlistDigest({ to: "owner@example.com", runDate: "2026-10-29", items: [item(overrides)] });
   return sendMock.mock.calls[sendMock.mock.calls.length - 1][0].html;
 }
@@ -121,7 +122,7 @@ describe("watchlist digest — whose margin the buy target line names", () => {
 });
 
 describe("watchlist digest — the lenses beside the number", () => {
-  const three: Partial<DigestItem> = {
+  const three: Partial<ValuedItem> = {
     analysts: [
       { angle: "skeptic", bear: 60, base: 80, bull: 100 },
       { angle: "optimist", bear: 110, base: 140, bull: 170 },

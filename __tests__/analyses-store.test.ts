@@ -274,7 +274,7 @@ describe("phase writes", () => {
   });
 
   it("finishValuationPhase writes the numbers and the memo and leaves the row running", async () => {
-    await finishValuationPhase(HANDLE, { result: FULL as never, memo: "x".repeat(5000), mosPercent: 30 });
+    await finishValuationPhase(HANDLE, { result: FULL as never, memo: "x".repeat(5000), mosPercent: 30, unvaluable: [] });
     const { where, data } = updateMany.mock.calls[0][0];
     expect(where).toEqual({ id: "an1", userId: "u1", runStartedAt: HANDLE.runStartedAt });
     expect(data).toMatchObject({ mosPercent: 30, fairValueBull: 30, fairValueBase: 20, fairValueBear: 10, currency: "EUR", sector: "Utilities", runPhase: "report1", runStartedAt: null });
@@ -284,8 +284,16 @@ describe("phase writes", () => {
     expect(JSON.parse(data.resultJson).base.fairValue).toBe(20);
   });
 
+  it("finishValuationPhase leaves the buy-price columns empty and the margin at 0 on a valuation that is no price", async () => {
+    await finishValuationPhase(HANDLE, { result: FULL as never, memo: "Memo.", mosPercent: 30, unvaluable: ["samples_disagree"] });
+    const { data } = updateMany.mock.calls[0][0];
+    expect(data).toMatchObject({ mosPercent: 0, fairValueBull: null, fairValueBase: null, fairValueBear: null, currency: "EUR", valuationMemo: "Memo.", runPhase: "report1" });
+    // The attempt is in the column that says so, whole.
+    expect(JSON.parse(data.resultJson).base.fairValue).toBe(20);
+  });
+
   it("finishValuationPhase drops a currency that is not ISO", async () => {
-    await finishValuationPhase(HANDLE, { result: { ...FULL, currency: "EUR (euro)" } as never, memo: "", mosPercent: 25 });
+    await finishValuationPhase(HANDLE, { result: { ...FULL, currency: "EUR (euro)" } as never, memo: "", mosPercent: 25, unvaluable: [] });
     expect(updateMany.mock.calls[0][0].data.currency).toBeNull();
   });
 

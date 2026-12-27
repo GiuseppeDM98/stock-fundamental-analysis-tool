@@ -38,6 +38,7 @@ import { hasNoFinancialRows, preprocessResearchOutput, RESEARCH_PART_SCHEMAS } f
 import { combineResearchParts, nextResearchPart, RESEARCH_PART_BUDGET, researchPartsSummary } from "@/lib/ai/research-parts";
 import { collectSeenUrls } from "@/lib/ai/transcript-urls";
 import { lastJsonFence } from "@/lib/report/parse-deep-value-json";
+import { isShare } from "@/lib/report/valuability";
 import { computeDatasetAnchors } from "@/lib/datasets/anchors-bundle";
 import { DATASET_WARNING_CODES } from "@/lib/datasets/parse";
 import { getFinancialDataset, saveFinancialDataset, userChosenProfile } from "@/lib/datasets/store";
@@ -251,6 +252,7 @@ async function answerAfterWrite(userId: string, runId: string, part: ResearchPar
 
 async function start(userId: string, body: z.infer<typeof startSchema>): Promise<NextResponse> {
   const quote = await getQuote(body.ticker);
+  if (!isShare(quote.quoteType)) return fail("not a share", 400);
   const settings = await researchAiSettings(userId, body.aiSettings);
   const keyError = missingKeyError(settings.model);
   if (keyError) return fail(keyError, 503);

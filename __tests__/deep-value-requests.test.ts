@@ -66,7 +66,7 @@ afterAll(() => vi.useRealTimers());
 
 // Invented, round figures.
 const EXTRACT = makeExtract({
-  meta: makeMeta({ reportingCurrency: "EUR", units: "millions", latestPeriodLabel: "FY2025", fiscalYearEnd: "December" }),
+  meta: makeMeta({ reportingCurrency: "EUR", units: "millions", latestPeriodLabel: "FY2025", fiscalYearEnd: "December", profile: "operating", profileSource: "decider" }),
   financials: [
     makeFinancialsRow({ fiscalYear: 2024, revenue: 900, ebitda: 180, netIncome: 80, eps: 0.8, netDebt: 320, sharesDiluted: 100, freeCashFlow: 70 }),
     makeFinancialsRow({ fiscalYear: 2025, revenue: 1000, ebitda: 200, netIncome: 90, eps: 0.9, netDebt: 300, sharesDiluted: 100, freeCashFlow: 80 }),

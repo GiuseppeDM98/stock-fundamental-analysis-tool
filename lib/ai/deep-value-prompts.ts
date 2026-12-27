@@ -281,7 +281,15 @@ function dateClauseFor(currentDate: string): string {
 export const UPDATE_MAX_SEARCHES = 8;
 
 /** The ten report sections, the same text the single-request report asked for. */
-export function reportSections(language: string, mosPercent: number): string {
+export function reportSections(language: string, mosPercent: number, unvaluable = false): string {
+  // A valuation the code did not accept as a price to buy at has no buy target to head a
+  // scenario with, nor a margin of safety to explain.
+  const scenarioHeading = unvaluable
+    ? "Intrinsic Value (attempt): [intrinsic_value] | Probability: [probability]"
+    : `Intrinsic Value: [intrinsic_value] | Buy Target (−${mosPercent}% MoS): [buy_target] | Probability: [probability]`;
+  const summary = unvaluable
+    ? "A concise synthesis: summarize the moat rating and the base case intrinsic value."
+    : `A concise synthesis: is this stock attractively valued at the current price? Summarize the moat rating, the base case intrinsic value, and the buy target after the ${mosPercent}% margin of safety. State clearly whether the current price is above or below the buy target. Then explain the margin of safety in one short paragraph: it was computed by the tool, and FIXED VALUATION's "marginOfSafety.factors" lists what it is made of (the starting ${MOS_BASE} points and each addition with its measure). Name the factors that added points and what each one means for this company. The margin stops at ${MOS_CAP}%: when the points add up to more, say so. Do NOT judge whether the margin is adequate and do NOT propose another figure: it is not an input of yours.`;
   return `## Report sections (write in ${language})
 ## 1. Company Overview
 Brief description of the business model, revenue segments, key markets, and recent developments.
@@ -314,15 +322,15 @@ What pays each projected dividend is an amount PER SHARE, never a ratio: "coverP
 
 Then add a **"What must be true for the current price to be right"** subsection. Starting from the *authoritative current price*, do not stop at reporting what multiple it implies — SOLVE FOR WHAT MUST BE TRUE at your independently-anchored (history + peers) base multiple: the EBITDA/earnings level, or — for a commodity/cyclical name — the commodity price (once you FIX the multiple, per rigor check 10), that the current price would require to be correct. This is a **CONTROL, not the source of your base multiple** (rigor check 10). Then JUDGE whether those implied conditions are plausible — that judgment, not the bare gap, is the signal (e.g. "at ${language === "Italiano" ? "il prezzo corrente" : "the current price"} to be right at my Wx anchored multiple, EBITDA would need to be €Y bn, ${language === "Italiano" ? "il" : ""} Z% below/above the latest reported figure — I judge this [plausible/unlikely] because …"). If the price-implied level coincides with your anchored base, say so as a finding ("the market already prices my anchored multiple; there is little valuation edge here"), not as your method.
 
-## 5. Bull Case — Intrinsic Value: [intrinsic_value] | Buy Target (−${mosPercent}% MoS): [buy_target] | Probability: [probability]
+## 5. Bull Case — ${scenarioHeading}
 What would need to go right? Key assumptions and catalysts. State the same year horizon as the bear case (rigor check 14 — horizon symmetry).
 
-## 6. Base Case — Intrinsic Value: [intrinsic_value] | Buy Target (−${mosPercent}% MoS): [buy_target] | Probability: [probability]
+## 6. Base Case — ${scenarioHeading}
 The most likely scenario. Moderate growth assumptions and current trends.
 
 ### Sensitivity — the 3×3 table (lever A rows × lever B columns), centre = base
 
-## 7. Bear Case — Intrinsic Value: [intrinsic_value] | Buy Target (−${mosPercent}% MoS): [buy_target] | Probability: [probability]
+## 7. Bear Case — ${scenarioHeading}
 What could go wrong? Key downside risks. State explicitly whether this bear-case intrinsic value BREAKS the current market price (falls below it) — per rigor check 13, a bear that stays above the current price never contemplates the market being right. If you cannot construct a bear that breaks the price, say so and defend why no coherent adverse scenario exists at this price, rather than silently leaving the bear timid.
 
 ## 8. Key Risks
@@ -333,7 +341,7 @@ First, upcoming events or triggers (earnings releases, regulatory decisions, pro
 Then a distinct **"Falsification conditions"** paragraph: the specific, observable, near-term evidence that would prove THIS base-case thesis WRONG (e.g. "if the next quarter shows CFFO below €X, or the commodity settles under \$Y, or the segment margin does not recover, the base case is broken"). A catalyst is what makes you right; a falsification condition is what would make you admit you are wrong — state the latter as concrete thresholds against the next reported period, not vague risks.
 
 ## 10. Investment Summary
-A concise synthesis: is this stock attractively valued at the current price? Summarize the moat rating, the base case intrinsic value, and the buy target after the ${mosPercent}% margin of safety. State clearly whether the current price is above or below the buy target. Then explain the margin of safety in one short paragraph: it was computed by the tool, and FIXED VALUATION's "marginOfSafety.factors" lists what it is made of (the starting ${MOS_BASE} points and each addition with its measure). Name the factors that added points and what each one means for this company. The margin stops at ${MOS_CAP}%: when the points add up to more, say so. Do NOT judge whether the margin is adequate and do NOT propose another figure: it is not an input of yours.`;
+${summary}`;
 }
 
 /**
@@ -588,13 +596,18 @@ ${formatGroundingForPrompt(grounding)}`;
  * copied the English headings). The one against the names of this message's blocks comes from
  * real Italian reports of December 2026, which cited «RATIONALE» and «FIXED VALUATION» to a
  * reader who sees neither.
+ * @param unvaluable - The code did not accept the valuation as a price to buy at: the scenarios
+ *   are attempts, with no buy target and no margin (the reasons are in the first message).
  */
-export function buildReportSystemPrompt({ language = "English", mosPercent = 0 }: { language?: string; mosPercent?: number }): string {
+export function buildReportSystemPrompt({ language = "English", mosPercent = 0, unvaluable = false }: { language?: string; mosPercent?: number; unvaluable?: boolean }): string {
+  const scenarioValues = unvaluable
+    ? `There is no buy target: each scenario's "intrinsic" is an attempt the tool did not accept as a price to buy at.`
+    : `Each scenario's "fairValue" is the buy target, after the ${mosPercent}% margin of safety the tool computed; its intrinsic value is that scenario's "intrinsic". In a scenario heading, Intrinsic Value is "intrinsic" and Buy Target is "fairValue": never apply the margin of safety again.`;
   return `You are a professional financial analyst writing the report of a valuation that is already made.
 
 ## The numbers are fixed
 The user message carries FIXED VALUATION (the JSON) and RATIONALE (why those numbers). They are final: explain them, never change, recompute or contradict them. Every figure you write for a scenario, a bridge, an assumption, the cross-check, the sensitivity grid or the dividend path is the JSON's figure. If something in the valuation looks wrong to you, say so in section 8 as a risk to the estimate; do not correct it.
-Each scenario's "fairValue" is the buy target, after the ${mosPercent}% margin of safety the tool computed; its intrinsic value is that scenario's "intrinsic". In a scenario heading, Intrinsic Value is "intrinsic" and Buy Target is "fairValue": never apply the margin of safety again.
+${scenarioValues}
 You have no tools. Facts come from the dataset, from WEB UPDATE (cite its sources) and from RATIONALE; add no fact that is in none of them. Write the "Data conflicts" note the rationale lists in section 4.
 Where a section below asks you to compute or value something (the cross-check, what must be true for the current price, the sensitivity, the dividend path), take the figure from FIXED VALUATION and the reasoning from RATIONALE; a reference to a step or a rigor check names a rule the valuation already applied.
 
@@ -603,7 +616,7 @@ You write sections 1–4 in your first answer and sections 5–10 in your second
 ${REPORT_START_MARKER}
 Anything before it is discarded. Then write that answer's sections straight through, each under its numbered heading (## 1. … ## 10.), and nothing else: no JSON block.
 
-${reportSections(language, mosPercent)}
+${reportSections(language, mosPercent, unvaluable)}
 
 Rules:
 - The headings above are a template written in English: translate every heading and subheading into ${language} (keep each section's "## N." number, its order and its figures), never copy their English words.
@@ -617,6 +630,8 @@ Rules:
  * First message of both report halves, byte for byte the same in each (the cached prefix):
  * the fixed valuation, its rationale, the web notes, the methods its profile set and the
  * dataset, all read from the row.
+ * @param unvaluable - Why the code did not accept the valuation (unvaluableLines): they open
+ *   the message, and the margin of safety is not named. Absent on a valuation with a buy price.
  */
 export function buildReportUserPrompt({
   ticker,
@@ -630,6 +645,7 @@ export function buildReportUserPrompt({
   resultJson,
   memo,
   methodRuleText,
+  unvaluable,
 }: {
   ticker: string;
   currentPrice: number;
@@ -642,10 +658,11 @@ export function buildReportUserPrompt({
   resultJson: string;
   memo: string;
   methodRuleText: string;
+  unvaluable?: string[];
 }): string {
   const { dateClause } = priceClauses(currentDate);
-  const mosClause = ` The margin of safety is ${mosPercent}%, computed by the tool (FIXED VALUATION, "marginOfSafety" lists its factors): each scenario's "fairValue" is the buy price after it.`;
-  return `Write the report on ${ticker}. Current price: ${formatBarePrice(currentPrice)} ${currency} — the authoritative market price of this run.${dateClause}${mosClause}
+  const mosClause = unvaluable?.length ? "" : ` The margin of safety is ${mosPercent}%, computed by the tool (FIXED VALUATION, "marginOfSafety" lists its factors): each scenario's "fairValue" is the buy price after it.`;
+  return `${unvaluable?.length ? notValuableBlock(unvaluable) : ""}Write the report on ${ticker}. Current price: ${formatBarePrice(currentPrice)} ${currency} — the authoritative market price of this run.${dateClause}${mosClause}
 
 --- FIXED VALUATION ---
 ${JSON.stringify(JSON.parse(resultJson), null, 2)}
@@ -660,6 +677,15 @@ ${methodRuleText}
 ${formatGroundingForPrompt(grounding)}
 
 Write sections 1 to 4 now, in ${language}.`;
+}
+
+/** What opens the report's message when the run could not value the stock. */
+function notValuableBlock(reasons: string[]): string {
+  return `OUTCOME — NOT VALUABLE. The code did not accept this valuation as a price to buy at, for these reasons:
+${reasons.map((reason) => `- ${reason}`).join("\n")}
+Write the ten sections as usual, with these differences: state in section 1 that the analysis does not reach a value and why; never state a buy price, a margin of safety or a verdict; present the valuation in the JSON as the attempt the run kept, saying what it assumed, and the range of the others from the reasons above; in the last section say which data or which single assumption, once known, would make a valuation possible.
+
+`;
 }
 
 /** The second half's own message, after the first half as the assistant turn. */

@@ -110,7 +110,8 @@ function datasetRow(ticker: string, extra: { researchJson?: string } = {}) {
     id: "ds1",
     dataJson: JSON.stringify({
       ...makeExtract({
-        meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }),
+        // Confirmed: on a profile nobody decided the route refuses a new run.
+        meta: makeMeta({ reportingCurrency: "EUR", units: "millions", profileSource: "decider" }),
         financials: [makeFinancialsRow({ fiscalYear: 2025, revenue: 1000, sources: { ...emptyRowSources(), income: pasteSource("blk-1") } })],
       }),
       datasetMeta: { ticker, createdAt: "2026-10-27T09:00:00.000Z", origin: "paste", pasteDatasetId: null, webDatasetId: null },
@@ -219,6 +220,42 @@ describe("POST /api/ai/deep-value — a new run", () => {
     expect(store.startAnalysisRun).not.toHaveBeenCalled();
     expect(getQuoteMock).not.toHaveBeenCalled();
     expect(runStreamMock).not.toHaveBeenCalled();
+  });
+
+  it("answers 400 with the reasons, and makes no row, on a profile nobody confirmed and on what is not a share", async () => {
+    const row = datasetRow("AAA");
+    const data = JSON.parse(row.dataJson);
+    datasetFindFirst.mockResolvedValue({ ...row, dataJson: JSON.stringify({ ...data, meta: { ...data.meta, profileSource: "default" } }) });
+    const unconfirmed = await POST(run());
+    expect(unconfirmed.status).toBe(400);
+    expect(await unconfirmed.json()).toEqual({ error: "run blocked", blockers: ["profile_unconfirmed"] });
+
+    datasetFindFirst.mockResolvedValue(row);
+    getQuoteMock.mockResolvedValue({ shortName: "Fondo", regularMarketPrice: 10, currency: "EUR", quoteType: "ETF" });
+    const fund = await POST(run());
+    expect(fund.status).toBe(400);
+    expect(await fund.json()).toEqual({ error: "run blocked", blockers: ["not_a_share"] });
+    expect(store.startAnalysisRun).not.toHaveBeenCalled();
+    expect(runStreamMock).not.toHaveBeenCalled();
+  });
+
+  it("starts on thin data: its outcome will say so", async () => {
+    streams(["<!--notes-->x"]);
+    const evs = await events(await POST(run()));
+    // The fixture's dataset has one fiscal year.
+    expect(store.startAnalysisRun).toHaveBeenCalledTimes(1);
+    expect(evs.at(-1)).toMatchObject({ type: "done" });
+  });
+
+  it("does not ask a continuation again: a run made before the profile was reset goes on", async () => {
+    const row = datasetRow("AAA");
+    const data = JSON.parse(row.dataJson);
+    datasetFindFirst.mockResolvedValue({ ...row, dataJson: JSON.stringify({ ...data, meta: { ...data.meta, profileSource: "default" } }) });
+    store.claimRunPhase.mockResolvedValue(claimed("update"));
+    streams(["<!--notes-->x"]);
+    const res = await POST(post({ analysisId: "an1" }));
+    expect(res.status).toBe(200);
+    expect((await events(res)).at(-1)).toMatchObject({ type: "done" });
   });
 
   it("names the dataset's profile of today to the twin search, so a run valued on a corrected profile is not taken up", async () => {

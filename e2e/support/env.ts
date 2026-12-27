@@ -81,6 +81,9 @@ export function buildIsolatedEnv(): Record<string, string> {
     RESEND_API_KEY: "",
     RESEND_FROM_EMAIL: "",
     CRON_SECRET: "e2e-cron-secret",
+    // A quote the server itself asks for (adding a lot or a watched ticker) fails at once,
+    // without the network: the browser's stubs do not reach it (lib/yahoo-client.ts).
+    E2E_NO_YAHOO: "1",
     NEXT_TELEMETRY_DISABLED: "1",
   };
 }
