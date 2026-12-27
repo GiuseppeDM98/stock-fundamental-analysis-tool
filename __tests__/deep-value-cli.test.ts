@@ -639,6 +639,9 @@ describe("a run, from `avvia` to the lenses", () => {
   });
 
   const COMMITMENT = { method: "EV/EBITDA", sector: "Industrials", currency: "EUR", bull: { intrinsicValue: 15 }, base: { intrinsicValue: 12 }, bear: { intrinsicValue: 9 } };
+  // The command's memory of an angle: without it the next prompt takes the lens as it is.
+  const forgetLens = (angle: string) => fs.rmSync(path.join(dirOf(T), "phases", `lens-${angle}.quote.json`), { force: true });
+  const emptyQuality = { qualityBlindJson: null, qualityCritiqueMd: null, qualityResultJson: null, qualityFairValueBase: null, qualityFairValueBull: null, qualityFairValueBear: null, qualityValuationMethod: null };
   const blindText = (value: unknown) => `\`\`\`json\n${JSON.stringify(value)}\n\`\`\`\nIl debito netto pesa più dei multipli.`;
 
   it("a lens's three phases are saved with no claim, under file names without a colon", async () => {
@@ -692,17 +695,19 @@ describe("a run, from `avvia` to the lenses", () => {
     const answered = answer("lens-blind-quality.answer.md", blindText(COMMITMENT));
     const before = await rowOf(analysisId);
     await expect(commands.chiudi(ctx, analysisId, "lens-blind:quality", [answered])).rejects.toThrow(/non sono dell'analisi/);
-    // Asked for this analysis, the angle's files are its own again, and the other's close stops.
+    // The angle's files are the analysis's they were last asked for, and the other's close stops.
     const owner = () => JSON.parse(fs.readFileSync(path.join(dirOf(T), "phases", "lens-skeptic.quote.json"), "utf8")).analysisId;
-    await commands.prompt(ctx, other, "lens-blind:skeptic");
+    // The copy holds the skeptic lens of the first, which this folder has no record of for it.
+    await expect(commands.prompt(ctx, other, "lens-blind:skeptic")).rejects.toThrow(/non è vuota e il comando non l'ha scritta/);
+    await commands.prompt(ctx, other, "lens-blind:skeptic", { rifai: true });
     expect(owner()).toBe(other);
     const numbers = answer("lens-final-skeptic.answer.md", `\`\`\`json\n${JSON.stringify({ ...COMMITMENT, base: { intrinsicValue: 99 } })}\n\`\`\``);
     await expect(commands.chiudi(ctx, analysisId, "lens-final:skeptic", [numbers])).rejects.toThrow(/non sono dell'analisi/);
     expect(owner()).toBe(other);
-    await commands.prompt(ctx, analysisId, "lens-reconcile:skeptic");
-    expect(owner()).toBe(analysisId);
-    await commands.prompt(ctx, other, "lens-reconcile:quality").catch(() => null);
-    await db.analysis.update({ where: { id: other }, data: { qualityBlindJson: before.reviewBlindJson } });
+    // Its own lens, whose file is now the other's: a later phase is not asked on it, only a new start.
+    await expect(commands.prompt(ctx, analysisId, "lens-reconcile:skeptic")).rejects.toThrow(/non è vuota e il comando non l'ha scritta/);
+    expect(owner()).toBe(other);
+    await commands.chiudi(ctx, other, "lens-blind:quality", [answered]);
     await commands.prompt(ctx, other, "lens-reconcile:quality");
     await expect(commands.chiudi(ctx, analysisId, "lens-reconcile:quality", [answer("lens-reconcile-quality.answer.md", "<!--critique-->Scritta per l'altra analisi.")])).rejects.toThrow(/non sono dell'analisi/);
     expect(await rowOf(analysisId)).toEqual(before);
@@ -711,8 +716,10 @@ describe("a run, from `avvia` to the lenses", () => {
     await db.analysis.update({ where: { id: other }, data: { aiModel: "claude-opus-5-5" } });
     await expect(commands.prompt(ctx, other, "lens-blind:quality")).rejects.toThrow(/avviata dall'app/);
     await expect(commands.chiudi(ctx, other, "lens-blind:quality", [answered])).rejects.toThrow(/avviata dall'app/);
-    expect((await rowOf(other)).qualityBlindJson).toBe(before.reviewBlindJson);
+    expect((await rowOf(other)).qualityBlindJson).not.toBeNull();
     await db.analysis.delete({ where: { id: other } });
+    forgetLens("quality");
+    forgetLens("skeptic");
   });
 
   it("a commitment without the three values is no error: the column stays null and the critique says so", async () => {
@@ -731,6 +738,147 @@ describe("a run, from `avvia` to the lenses", () => {
     await commands.chiudi(ctx, analysisId, "lens-reconcile:optimist", [answer("lens-reconcile-optimist.answer.md", "<!--critique-->Il portafoglio ordini regge la crescita.")]);
     const critique = (await rowOf(analysisId)).optimistCritiqueMd!;
     expect(critique.startsWith("Il portafoglio ordini regge la crescita.\n\n_[La Fase 1")).toBe(true);
+  });
+
+  it("the command writes nothing, and asks nothing again, on a lens the app wrote since it last read it", async () => {
+    forgetLens("quality");
+    // A later phase on an empty lens with no record says what to run first.
+    await expect(commands.prompt(ctx, analysisId, "lens-reconcile:quality")).rejects.toThrow(/è vuota: lancia prima/);
+    const appBlind = (await rowOf(analysisId)).reviewBlindJson!;
+    const appWrites = (data: Record<string, unknown>) => db.analysis.update({ where: { id: analysisId }, data });
+    const blind = () => commands.chiudi(ctx, analysisId, "lens-blind:quality", [answer("lens-blind-quality.answer.md", blindText(COMMITMENT))]);
+    const numbers = `\`\`\`json\n${JSON.stringify({ ...COMMITMENT, base: { intrinsicValue: 11 } })}\n\`\`\``;
+    const final = (text = numbers) => commands.chiudi(ctx, analysisId, "lens-final:quality", [answer("lens-final-quality.answer.md", text)]);
+
+    // Phase 1: the app's commitment arrives between the prompt and the close.
+    await commands.prompt(ctx, analysisId, "lens-blind:quality");
+    await appWrites({ qualityBlindJson: appBlind });
+    await expect(blind()).rejects.toThrow(/è cambiata da quando/);
+    // Asking the phase again would adopt the app's lens and then overwrite it: refused too.
+    await expect(commands.prompt(ctx, analysisId, "lens-blind:quality")).rejects.toThrow(/è cambiata da quando/);
+    expect((await rowOf(analysisId)).qualityBlindJson).toBe(appBlind);
+
+    // With no record at all (the file gone) a lens that holds something is not the command's to restart…
+    forgetLens("quality");
+    await expect(commands.prompt(ctx, analysisId, "lens-blind:quality")).rejects.toThrow(/non è vuota e il comando non l'ha scritta/);
+    // …nor to go on with from a later phase, even on the owner's yes…
+    await expect(commands.prompt(ctx, analysisId, "lens-reconcile:quality", { rifai: true })).rejects.toThrow(/non è vuota e il comando non l'ha scritta/);
+    expect((await rowOf(analysisId)).qualityBlindJson).toBe(appBlind);
+    // …which starts it over from Phase 1.
+    await commands.prompt(ctx, analysisId, "lens-blind:quality", { rifai: true });
+    await blind();
+    const ownBlind = (await rowOf(analysisId)).qualityBlindJson!;
+    expect(ownBlind).not.toBe(appBlind);
+
+    // Phase 2: a critique is never saved beside a commitment it did not answer.
+    await commands.prompt(ctx, analysisId, "lens-reconcile:quality");
+    await appWrites({ qualityBlindJson: appBlind });
+    const reconcile = () => commands.chiudi(ctx, analysisId, "lens-reconcile:quality", [answer("lens-reconcile-quality.answer.md", "<!--critique-->La qualità regge.")]);
+    await expect(reconcile()).rejects.toThrow(/è cambiata da quando/);
+    expect((await rowOf(analysisId)).qualityCritiqueMd).toBeNull();
+    await appWrites({ qualityBlindJson: ownBlind });
+    await reconcile();
+    const ownCritique = (await rowOf(analysisId)).qualityCritiqueMd!;
+
+    // Phase 3: numbers are never saved beside a critique they did not answer…
+    await commands.prompt(ctx, analysisId, "lens-final:quality");
+    await appWrites({ qualityCritiqueMd: "Una critica scritta dall'app." });
+    await expect(final()).rejects.toThrow(/è cambiata da quando/);
+    expect((await rowOf(analysisId)).qualityResultJson).toBeNull();
+    // …nor over numbers the app wrote on the same critique while the agent worked…
+    await appWrites({ qualityCritiqueMd: ownCritique, qualityResultJson: '{"app":true}' });
+    await expect(final()).rejects.toThrow(/è cambiata da quando/);
+    // …and an answer that is bad as well says the lens changed, so the phase is not asked again.
+    await expect(final("Confermo i numeri.")).rejects.toThrow(/è cambiata da quando/);
+    await expect(commands.prompt(ctx, analysisId, "lens-final:quality")).rejects.toThrow(/è cambiata da quando/);
+    await expect(commands.prompt(ctx, analysisId, "lens-blind:quality")).rejects.toThrow(/è cambiata da quando/);
+    expect((await rowOf(analysisId)).qualityResultJson).toBe('{"app":true}');
+
+    // An earlier phase's close, typed with its old answer while a later prompt is out, is not asked again.
+    await appWrites({ qualityResultJson: null });
+    await expect(blind()).rejects.toThrow(/è già chiusa: la lente è a lens-final/);
+    expect((await rowOf(analysisId)).qualityCritiqueMd).toBe(ownCritique);
+
+    // A file from before this record names nothing the lens held: its close asks for a new prompt.
+    const quoteFile = path.join(dirOf(T), "phases", "lens-quality.quote.json");
+    const { seen: _seen, ...old } = JSON.parse(fs.readFileSync(quoteFile, "utf8"));
+    fs.writeFileSync(quoteFile, JSON.stringify(old));
+    await expect(final()).rejects.toThrow(/non ha il suo `prompt`/);
+    // …and no later phase is asked on a lens it has no record of.
+    await expect(commands.prompt(ctx, analysisId, "lens-final:quality")).rejects.toThrow(/non è vuota e il comando non l'ha scritta/);
+    expect((await rowOf(analysisId)).qualityResultJson).toBeNull();
+    await appWrites(emptyQuality);
+    forgetLens("quality");
+  });
+
+  it("a lens's close typed again says the phase is closed and writes nothing, also when the first one wrote and died before recording it", async () => {
+    const quoteFile = path.join(dirOf(T), "phases", "lens-quality.quote.json");
+    const unrecorded = () => {
+      const { closed: _closed, ...rest } = JSON.parse(fs.readFileSync(quoteFile, "utf8"));
+      fs.writeFileSync(quoteFile, JSON.stringify(rest));
+    };
+    const blind = () => commands.chiudi(ctx, analysisId, "lens-blind:quality", [answer("lens-blind-quality.answer.md", blindText(COMMITMENT))]);
+    await commands.prompt(ctx, analysisId, "lens-blind:quality");
+    expect(await blind()).toMatchObject({ degraded: false });
+    const saved = (await rowOf(analysisId)).qualityBlindJson;
+    expect(await blind()).toEqual({ angle: "quality", giaChiusa: true });
+    // The write went through, the record of it did not.
+    unrecorded();
+    expect(await blind()).toEqual({ angle: "quality", giaChiusa: true });
+    expect((await rowOf(analysisId)).qualityBlindJson).toBe(saved);
+
+    const reconcile = () => commands.chiudi(ctx, analysisId, "lens-reconcile:quality", [answer("lens-reconcile-quality.answer.md", "<!--critique-->La qualità regge.")]);
+    await commands.prompt(ctx, analysisId, "lens-reconcile:quality");
+    await reconcile();
+    unrecorded();
+    // In that state the same phase is not asked again, nor the lens started over: what is on
+    // the row may be the app's, if the command's write never arrived.
+    await expect(commands.prompt(ctx, analysisId, "lens-reconcile:quality")).rejects.toThrow(/è cambiata da quando/);
+    await expect(commands.prompt(ctx, analysisId, "lens-blind:quality")).rejects.toThrow(/è cambiata da quando/);
+    // The next phase's prompt knows the write as the command's own.
+    await commands.prompt(ctx, analysisId, "lens-final:quality");
+
+    const numbers = `\`\`\`json\n${JSON.stringify({ ...COMMITMENT, base: { intrinsicValue: 11 } })}\n\`\`\``;
+    const final = () => commands.chiudi(ctx, analysisId, "lens-final:quality", [answer("lens-final-quality.answer.md", numbers)]);
+    await commands.prompt(ctx, analysisId, "lens-final:quality");
+    await final();
+    const result = (await rowOf(analysisId)).qualityResultJson;
+    expect(result).not.toBeNull();
+    unrecorded();
+    expect(await final()).toEqual({ angle: "quality", giaChiusa: true });
+    // A change that is not this phase's own write is not taken for it.
+    unrecorded();
+    await db.analysis.update({ where: { id: analysisId }, data: { qualityCritiqueMd: "Una critica scritta dall'app." } });
+    await expect(final()).rejects.toThrow(/è cambiata da quando/);
+    expect((await rowOf(analysisId)).qualityResultJson).toBe(result);
+    await db.analysis.update({ where: { id: analysisId }, data: emptyQuality });
+    forgetLens("quality");
+  });
+
+  it("an answer written with Windows line ends keeps its json block", async () => {
+    await commands.prompt(ctx, analysisId, "lens-blind:quality");
+    const out = await commands.chiudi(ctx, analysisId, "lens-blind:quality", [answer("lens-blind-quality.answer.md", blindText(COMMITMENT).replace(/\n/g, "\r\n"))]);
+    expect(out).toMatchObject({ degraded: false });
+    expect((await rowOf(analysisId)).qualityBlindJson).not.toBeNull();
+    await db.analysis.update({ where: { id: analysisId }, data: emptyQuality });
+    forgetLens("quality");
+  });
+
+  it("a lens's close on a target built for the isolated file never writes on a remote database", async () => {
+    const remote = "libsql://esempio-remoto.example.test";
+    const mismatched: Ctx = { target: { kind: "prove", url: remote, proveDir: ctx.target.proveDir }, workDir: ctx.workDir };
+    const before = { db: process.env.DATABASE_URL, turso: process.env.TURSO_DATABASE_URL };
+    await commands.prompt(ctx, analysisId, "lens-blind:quality");
+    // The environment names the same remote database, so the first guard (the URL chosen) passes.
+    process.env.TURSO_DATABASE_URL = remote;
+    try {
+      await expect(commands.chiudi(mismatched, analysisId, "lens-blind:quality", [answer("lens-blind-quality.answer.md", blindText(COMMITMENT))])).rejects.toThrow(/scrittura rifiutata/);
+      expect((await rowOf(analysisId)).qualityBlindJson).toBeNull();
+    } finally {
+      process.env.DATABASE_URL = before.db;
+      process.env.TURSO_DATABASE_URL = before.turso;
+    }
+    forgetLens("quality");
   });
 
   it("a lens does not run on an analysis that is not finished, nor a phase on an unknown name", async () => {

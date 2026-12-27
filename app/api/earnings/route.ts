@@ -15,7 +15,7 @@ import { buildEarningsSystemPrompt, buildEarningsUserPrompt, EARNINGS_MAX_TOKENS
 import { getAiClient, buildThinkingParam, buildEffortConfig, buildWebSearchTools } from "@/lib/ai/client";
 import { resolveAiSettings } from "@/lib/ai/ai-preferences";
 import { runCreateWithToolLoop, DEEP_RESEARCH_MAX_TOOL_ITERATIONS } from "@/lib/ai/tool-loop";
-import { routeErrorStatus } from "@/lib/ai/error-status";
+import { plainRouteError, routeErrorStatus } from "@/lib/ai/error-status";
 import type { AiSettings } from "@/types/ai-settings";
 import type { EarningsConfidence, EarningsEstimate } from "@/types/earnings";
 
@@ -183,8 +183,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ estimate: serialize(row) });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Earnings lookup failed.";
-    const status = routeErrorStatus(error);
-    return NextResponse.json({ error: message }, { status });
+    // The error's own text is for the log, never for the page.
+    console.warn("[earnings] failed", error);
+    return NextResponse.json({ error: plainRouteError(error, "Earnings lookup failed because of an error. Try again.") }, { status: routeErrorStatus(error) });
   }
 }

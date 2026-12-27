@@ -11,7 +11,7 @@
  *   misura <T> <part> --ms <n> [--ricerche <n>]
  *   ricerca-chiudi <T> --modello <m> [--salta market|estimates]…
  *   avvia <T> <datasetId> --modello <m>
- *   prompt <analysisId> <phase>
+ *   prompt <analysisId> <phase> [--rifai]   (--rifai: start a lens over from lens-blind, whatever it holds)
  *   chiudi <analysisId> <phase> [file…]   (the valuation needs none: the five files of its prompt)
  *   stato [<T>…] [--lotto <N>] [--riusa-dataset]
  *   esporta <analysisId>
@@ -80,7 +80,7 @@ async function main(argv: string[]): Promise<object> {
     case "avvia":
       return commands.avvia(ctx, need(first, "avvia <T> <datasetId> --modello <m>"), need(second, "avvia <T> <datasetId> --modello <m>"), { modello: args.one("--modello") });
     case "prompt":
-      return commands.prompt(ctx, need(first, "prompt <analysisId> <fase>"), need(second, "prompt <analysisId> <fase>"));
+      return commands.prompt(ctx, need(first, "prompt <analysisId> <fase>"), need(second, "prompt <analysisId> <fase>"), { rifai: args.flags.has("--rifai") });
     case "chiudi":
       return commands.chiudi(ctx, need(first, "chiudi <analysisId> <fase> [file…]"), need(second, "chiudi <analysisId> <fase> [file…]"), rest);
     case "stato":

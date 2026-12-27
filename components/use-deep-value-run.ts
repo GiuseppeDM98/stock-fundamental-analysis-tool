@@ -130,7 +130,7 @@ export function useDeepValueRun() {
           idRef.current = payload.analysisId;
           setAnalysisId(payload.analysisId);
         }
-        return { kind: "refused", status: res.status, message: payload.error ?? `Request failed (${res.status})` };
+        return { kind: "refused", status: res.status, message: payload.error ?? t("requestFailed").replace("{status}", String(res.status)) };
       }
       if (!res.body) return { kind: "cut", phase };
       await forEachSseEvent<AiRunEvent>(res.body, (event) => {

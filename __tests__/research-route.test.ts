@@ -57,7 +57,10 @@ vi.mock("@/lib/db", () => ({
     },
   },
 }));
-vi.mock("@/lib/yahoo-client", () => ({ getQuote: (...args: unknown[]) => getQuoteMock(...args) }));
+vi.mock("@/lib/yahoo-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/yahoo-client")>()),
+  getQuote: (...args: unknown[]) => getQuoteMock(...args),
+}));
 vi.mock("@/lib/ai/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ai/client")>()),
   // The real constructor throws without an API key.
@@ -229,7 +232,8 @@ describe("POST /api/ai/research — the start runs the statements", () => {
     runStreamMock.mockRejectedValueOnce(new Error("messages: text is required"));
     const res = await POST(post({ ticker: "ORNT" }));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "messages: text is required", runId: "run1", part: "statements" });
+    // The page gets a sentence, the log the error's own words.
+    expect(await res.json()).toEqual({ error: "Research stopped because of an error. Run it again", runId: "run1", part: "statements" });
     expect(console.warn).toHaveBeenCalledWith("[research] ORNT statements error 400: messages: text is required");
     // A document that fills the context by itself: the page says what happened, the log keeps the API's words.
     runStreamMock.mockRejectedValueOnce(new Error("prompt is too long: 1009445 tokens > 1000000 maximum"));
@@ -265,7 +269,10 @@ describe("POST /api/ai/research — the start runs the statements", () => {
     getQuoteMock.mockRejectedValueOnce(new Error("Yahoo Finance rate limit reached"));
     expect((await POST(post({ ticker: "ORNT" }))).status).toBe(503);
     getQuoteMock.mockRejectedValueOnce(new Error("Ticker not found or unavailable on Yahoo Finance."));
-    expect((await POST(post({ ticker: "ZZZZ" }))).status).toBe(400);
+    const unknown = await POST(post({ ticker: "ZZZZ" }));
+    expect(unknown.status).toBe(400);
+    // The quote adapter's own message is written for the user and stays.
+    expect((await unknown.json()).error).toBe("Ticker not found or unavailable on Yahoo Finance.");
     vi.stubEnv("ANTHROPIC_API_KEY", "");
     const res = await POST(post({ ticker: "ORNT" }));
     expect(res.status).toBe(503);
@@ -391,7 +398,7 @@ describe("POST /api/ai/research — the next parts", () => {
     datasetCreate.mockRejectedValueOnce(new Error("database is locked"));
     const failed = await continued("run1", "estimates", ESTIMATES);
     expect(failed.res.status).toBe(400);
-    expect(failed.json).toMatchObject({ error: "database is locked", runId: "run1", part: "estimates" });
+    expect(failed.json).toMatchObject({ error: "Research stopped because of an error. Run it again", runId: "run1", part: "estimates" });
     expect(console.warn).toHaveBeenCalledWith("[research] ORNT estimates error 400: database is locked");
     expect(runStreamMock).toHaveBeenCalledTimes(3);
 

@@ -35,6 +35,7 @@ import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
 import type { ReconciliationWarning } from "@/lib/grounding/reconcile";
 import { profileFieldsSchema } from "@/lib/grounding/schema";
 import { fillSharesFromQuote } from "@/lib/grounding/shares";
+import { ANALYST_COLUMNS } from "@/lib/report/consensus";
 import { lensNextPhase } from "@/lib/report/lens-progress";
 import {
   CRITIQUE_START_MARKER,
@@ -138,7 +139,9 @@ export async function resolveUserId(target: Target): Promise<string> {
 // ─── Files ───────────────────────────────────────────────────────────────────────────────────
 
 const tickerDir = (ctx: Ctx, ticker: string) => path.join(ctx.workDir, normalizeTicker(ticker));
-const readText = (file: string): string | null => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null);
+// Windows line ends become \n: the parsers of an answer look for a fence followed by \n, and a
+// file an agent wrote with \r\n would otherwise lose its json block without an error.
+const readText = (file: string): string | null => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n") : null);
 const writeJson = (file: string, value: unknown) => fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 
 function readJson<T>(file: string): T | null {
@@ -682,19 +685,96 @@ function runTextsOf(row: RunRow, stored: StoredDataset): RunTexts {
   };
 }
 
-type LensQuoteFile = { analysisId: string; quote: Phase1Quote };
+/** What a lens holds on its row: its commitment, its critique and its final result. */
+type LensSeen = { blindJson: string | null; critiqueMd: string | null; resultJson: string | null };
+/**
+ * The angle's file beside its prompts. Besides the quote it is the command's memory of the
+ * lens: `step` and `seen`, the phase its last `prompt` was written for and what the lens held
+ * then; `closed`, what the lens held right after that phase's close; `closing`, set just
+ * before the close writes. Between a prompt and its close an agent works for minutes, and the
+ * app can run the same lens on the same analysis: the command writes, and asks again, only on
+ * a lens that is as it last knew it, so what the app wrote (and paid for) is never overwritten
+ * and no critique or numbers are saved beside a text they did not answer.
+ */
+type LensQuoteFile = { analysisId: string; quote: Phase1Quote; step?: LensStep; seen?: LensSeen; closing?: boolean; closed?: LensSeen };
+const sameLens = (a: LensSeen, b: LensSeen) => a.blindJson === b.blindJson && a.critiqueMd === b.critiqueMd && a.resultJson === b.resultJson;
+/** What the command last knew of the lens; undefined for a file from before this record. */
+const knownLens = (file: LensQuoteFile | null): LensSeen | undefined => {
+  const known = file?.closed ?? file?.seen;
+  return known && known.resultJson !== undefined ? known : undefined;
+};
+const emptyLens = (lens: LensSeen) => lens.blindJson === null && lens.critiqueMd === null && lens.resultJson === null;
+const lensChanged = (angle: AnalystAngle, what: string): never =>
+  fail(`la lente ${angle} ${what} (può averla scritta l'app, dalla pagina dell'analisi): niente è stato scritto. Chiedi all'utente se tenere la lente che c'è; per rifarla da capo, col suo sì: \`prompt <id> lens-blind:${angle} --rifai\``);
+
+/** The three columns of one lens, as they are now. */
+async function lensState(loaded: App, userId: string, analysisId: string, angle: AnalystAngle): Promise<LensSeen> {
+  const c = ANALYST_COLUMNS[angle];
+  const row = (await loaded.db.analysis.findFirst({ where: { id: analysisId, userId }, select: { [c.blind]: true, [c.critique]: true, [c.result]: true } })) as Record<string, unknown> | null;
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  return { blindJson: text(row?.[c.blind]), critiqueMd: text(row?.[c.critique]), resultJson: text(row?.[c.result]) };
+}
+
+/** Whether the lens, changed since the prompt, is as this phase's own write would leave it: a
+ *  close that wrote and then died before recording it (`closing`) is taken for done. */
+function writtenByClose(step: LensStep, seen: LensSeen, now: LensSeen): boolean {
+  if (step === "lens-blind") return now.critiqueMd === null && now.resultJson === null;
+  if (step === "lens-reconcile") return now.blindJson === seen.blindJson && now.critiqueMd !== null && now.critiqueMd !== seen.critiqueMd && now.resultJson === null;
+  return now.blindJson === seen.blindJson && now.critiqueMd === seen.critiqueMd && now.resultJson !== null && now.resultJson !== seen.resultJson;
+}
+
+/**
+ * Whether a lens's close may write. Run before the answer is read, so a bad answer on a lens
+ * that changed says the lens changed.
+ * @returns "closed" when this phase is already on the row (a close typed again after its answer
+ *   was lost), else what the lens held at the phase's prompt.
+ * @throws on a file of another analysis or another phase, and on a lens that changed.
+ */
+async function lensCloseGate(loaded: App, userId: string, analysisId: string, angle: AnalystAngle, quoteFile: string, step: LensStep): Promise<"closed" | LensSeen> {
+  const file = readJson<LensQuoteFile>(quoteFile);
+  if (file?.analysisId !== analysisId) return fail(`i file della lente ${angle} in ${path.dirname(quoteFile)} non sono dell'analisi ${analysisId}: lancia prima il suo \`prompt\``);
+  const seen = knownLens({ ...file, closed: undefined });
+  if (file.step && LENS_STEPS.indexOf(file.step) > LENS_STEPS.indexOf(step)) {
+    return fail(`${step}:${angle} è già chiusa: la lente è a ${file.step}. Prosegui da lì, senza rifare questa fase`);
+  }
+  if (file.step !== step || !seen) {
+    return fail(`${step}:${angle} non ha il suo \`prompt\`: l'ultimo scritto per questa lente è ${file.step ?? "di una versione di prima"}. Lancia \`prompt ${analysisId} ${step}:${angle}\` e richiedi la risposta`);
+  }
+  const now = await lensState(loaded, userId, analysisId, angle);
+  if (file.closed && sameLens(now, file.closed)) return "closed";
+  if (sameLens(now, seen)) return seen;
+  if (file.closing && !file.closed && writtenByClose(step, seen, now)) {
+    writeJson(quoteFile, { ...file, closed: now } satisfies LensQuoteFile);
+    return "closed";
+  }
+  return lensChanged(angle, `è cambiata da quando ${step} è stata preparata`);
+}
+
+/** Marks the angle's file just before the close writes, and records the lens right after. */
+const lensClosing = (quoteFile: string) => writeJson(quoteFile, { ...readJson<LensQuoteFile>(quoteFile)!, closing: true });
+async function lensClosed(loaded: App, userId: string, analysisId: string, angle: AnalystAngle, quoteFile: string): Promise<void> {
+  writeJson(quoteFile, { ...readJson<LensQuoteFile>(quoteFile)!, closed: await lensState(loaded, userId, analysisId, angle) });
+}
 
 /**
  * The context of one lens of a finished analysis, as the verify route prepares it.
  * @param quoteFrom - "live": Phase 1 reads the quote now (best-effort) and saves it beside the
  *   prompts; "saved": that file, the quote Phase 1 is closed with; "row": the quote the stored
  *   commitment worked on, else the file when Phase 1 left no commitment.
- * @param asking - A prompt is being written: the angle's files become this analysis's
- *   (`lens-<angle>.quote.json` names it). A close requires them to be: the folder is the
- *   ticker's, and an answer written for another analysis of it must not be saved on this one.
+ * @param asking - The phase a prompt is being written for: the angle's files become this
+ *   analysis's and this phase's (`lens-<angle>.quote.json` names both, with what the lens
+ *   holds now). A close requires them to be: the folder is the ticker's, and an answer written
+ *   for another analysis of it must not be saved on this one.
+ * @param rifai - With a `lens-blind` prompt: start the lens over whatever it holds (the owner's
+ *   yes to losing it).
+ * @throws when a prompt is asked on a lens that is not as the command last knew it, or that
+ *   holds something the command has no record of: it may be the app's.
  * @throws on an analysis the app's own calls made: its lenses are run from the app.
  */
-async function lensOf(ctx: Ctx, loaded: App, userId: string, analysisId: string, angle: AnalystAngle, quoteFrom: "live" | "saved" | "row", asking: boolean): Promise<{ lens: LensContext; phasesDir: string; quote: Phase1Quote }> {
+async function lensOf(ctx: Ctx, loaded: App, userId: string, analysisId: string, angle: AnalystAngle, quoteFrom: "live" | "saved" | "row", asking: LensStep | false, rifai = false): Promise<{ lens: LensContext; phasesDir: string; quote: Phase1Quote }> {
+  // Before the row: a lens the app writes between the two reads is then newer in the prompt
+  // than in this record, and the close stops.
+  const seen = asking ? await lensState(loaded, userId, analysisId, angle) : undefined;
   const row = (await loaded.analyses.readLensRow(analysisId, userId, angle)) ?? fail(`analisi ${analysisId} non trovata`);
   commandRun({ id: analysisId, aiModel: (await loaded.analyses.readRunModel(userId, analysisId)) ?? null });
   // A lens reviews a finished report; for the same reason nothing here claims the row.
@@ -702,20 +782,36 @@ async function lensOf(ctx: Ctx, loaded: App, userId: string, analysisId: string,
   const phasesDir = path.join(tickerDir(ctx, row.ticker), "phases");
   fs.mkdirSync(phasesDir, { recursive: true });
   const quoteFile = path.join(phasesDir, `lens-${angle}.quote.json`);
+  // Before the angle's file is rewritten: a prompt that cannot be written leaves it as it was.
+  if (asking === "lens-final" && !row.critiqueMd) fail("manca la critica: prima `lens-reconcile`");
   let quote: Phase1Quote;
+  const prior = readJson<LensQuoteFile>(quoteFile);
+  if (asking && seen && !(rifai && asking === "lens-blind")) {
+    const mine = prior?.analysisId === analysisId ? prior : null;
+    let known = knownLens(mine);
+    // A close that wrote and died before recording it: the lens is as that write left it. Only
+    // for the phase after it: the same phase asked again, or a new start, would write over
+    // what is there, which may be the app's if that write never arrived.
+    const next = mine?.step ? LENS_STEPS.indexOf(asking) === LENS_STEPS.indexOf(mine.step) + 1 : false;
+    if (next && known && mine?.step && mine.seen && mine.closing && !mine.closed && writtenByClose(mine.step, mine.seen, seen)) known = seen;
+    if (!known && asking !== "lens-blind" && emptyLens(seen)) fail(`la lente ${angle} è vuota: lancia prima \`prompt ${analysisId} lens-blind:${angle}\``);
+    if (known ? !sameLens(known, seen) : !(asking === "lens-blind" && emptyLens(seen))) {
+      lensChanged(angle, known ? "è cambiata da quando il comando l'ha letta l'ultima volta" : "non è vuota e il comando non l'ha scritta in questa cartella");
+    }
+  }
   if (quoteFrom === "live") {
     const live = await loaded.getQuote(row.ticker).catch(() => null);
     quote = live && live.regularMarketPrice > 0 ? { price: live.regularMarketPrice, currency: live.currency ?? "" } : null;
-    writeJson(quoteFile, { analysisId, quote } satisfies LensQuoteFile);
+    writeJson(quoteFile, { analysisId, quote, step: asking || undefined, seen } satisfies LensQuoteFile);
   } else {
-    const read = readJson<LensQuoteFile>(quoteFile);
+    const read = prior;
     // A file left by a lens of another analysis of the ticker is not this one's.
     const saved = read?.analysisId === analysisId ? read : null;
     if (!asking && saved == null) fail(`i file della lente ${angle} in ${phasesDir} non sono dell'analisi ${analysisId}: lancia prima il suo \`prompt\``);
     const committed = quoteFrom === "row" ? parseBlindJson(row.blindJson ?? "")?.phase1Quote : undefined;
     if (committed === undefined && saved == null) fail(`manca ${quoteFile}: lancia prima \`prompt ${analysisId} lens-blind:${angle}\``);
     quote = committed !== undefined ? committed : (saved?.quote ?? null);
-    if (asking) writeJson(quoteFile, { analysisId, quote } satisfies LensQuoteFile);
+    if (asking) writeJson(quoteFile, { analysisId, quote, step: asking, seen } satisfies LensQuoteFile);
   }
   const grounding = (await loaded.datasets.readAnalysisGrounding(userId, row)) ?? fail(`il dataset dell'analisi ${analysisId} non si legge più`);
   const lens = buildLensContext({ row, angle, language: row.reportLanguage ?? COMMAND_LANGUAGE, grounding, quote, currentDate: longDate(new Date()) }) ?? fail("le ancore del dataset non si costruiscono: la lente non ha dati su cui impegnarsi");
@@ -727,14 +823,14 @@ async function lensOf(ctx: Ctx, loaded: App, userId: string, analysisId: string,
  * `.messages.json`, from the row and its dataset alone.
  * @throws on a phase whose input is not on the row yet.
  */
-export async function prompt(ctx: Ctx, analysisId: string, phase: string): Promise<object> {
+export async function prompt(ctx: Ctx, analysisId: string, phase: string, options: { rifai?: boolean } = {}): Promise<object> {
   const step = stepOf(phase);
   const loaded = await app(ctx);
   const userId = await resolveUserId(ctx.target);
   let request: RequestText;
   let phasesDir: string;
   if (step.angle) {
-    const prepared = await lensOf(ctx, loaded, userId, analysisId, step.angle, step.kind === "lens-blind" ? "live" : "row", true);
+    const prepared = await lensOf(ctx, loaded, userId, analysisId, step.angle, step.kind === "lens-blind" ? "live" : "row", step.kind, options.rifai === true);
     phasesDir = prepared.phasesDir;
     const { lens } = prepared;
     if (step.kind === "lens-blind") request = lensBlindRequest(lens);
@@ -840,8 +936,12 @@ async function closeLens(ctx: Ctx, loaded: App, userId: string, analysisId: stri
   const { analyses } = loaded;
   const owner = (await loaded.db.analysis.findFirst({ where: { id: analysisId, userId }, select: { ticker: true } })) ?? fail(`analisi ${analysisId} non trovata`);
   const file = given && answerPath(ctx, owner.ticker, given);
-  const text = answerOf(file);
   const { angle } = step;
+  commandRun({ id: analysisId, aiModel: (await analyses.readRunModel(userId, analysisId)) ?? null });
+  const quoteFile = path.join(tickerDir(ctx, owner.ticker), "phases", `lens-${angle}.quote.json`);
+  const seen = await lensCloseGate(loaded, userId, analysisId, angle, quoteFile, step.kind);
+  if (seen === "closed") return { angle, giaChiusa: true };
+  const text = answerOf(file);
   if (step.kind === "lens-blind") {
     const { lens, quote } = await lensOf(ctx, loaded, userId, analysisId, angle, "saved", false);
     const picked = pickBlindCommitment(text);
@@ -850,7 +950,9 @@ async function closeLens(ctx: Ctx, loaded: App, userId: string, analysisId: stri
     // single-phase review, as in the app.
     const blind = hasFullTriple(clean) && hasDeclaredIntrinsic(clean) ? asSaved(clean, lens) : null;
     writable(ctx);
+    lensClosing(quoteFile);
     written(await analyses.saveLensBlind(analysisId, userId, angle, blind && picked ? { ...blind, rationale: picked.rationale, phase1Quote: quote } : null), "lens-blind");
+    await lensClosed(loaded, userId, analysisId, angle, quoteFile);
     return { angle, degraded: blind === null };
   }
   if (step.kind === "lens-reconcile") {
@@ -859,18 +961,24 @@ async function closeLens(ctx: Ctx, loaded: App, userId: string, analysisId: stri
     const { lens } = await lensOf(ctx, loaded, userId, analysisId, angle, "row", false);
     const noted = storedBlind(lens) ? critique : `${critique}\n\n${degradedBlindNote(lens.isItalian)}`;
     writable(ctx);
-    written(await analyses.saveLensCritique(analysisId, userId, angle, stripJsonBlock(noted), lens.row.blindJson), "lens-reconcile");
+    lensClosing(quoteFile);
+    // Keyed on the commitment recorded at the prompt, not on the row as it is now.
+    written(await analyses.saveLensCritique(analysisId, userId, angle, stripJsonBlock(noted), seen.blindJson), "lens-reconcile");
+    await lensClosed(loaded, userId, analysisId, angle, quoteFile);
     return { angle, degraded: storedBlind(lens) === null };
   }
   const parsed = parseDeepValueJson(text);
   if (!hasFullTriple(parsed) || !hasDeclaredIntrinsic(parsed)) return fail(`${file}: i numeri finali non ci sono (tre valori intrinseci)`);
   const { lens } = await lensOf(ctx, loaded, userId, analysisId, angle, "row", false);
-  const critiqueMd = lens.row.critiqueMd || fail("manca la critica: prima `lens-reconcile`");
+  // The critique recorded at the prompt is the one the numbers answer.
+  const critiqueMd = seen.critiqueMd || fail("manca la critica: prima `lens-reconcile`");
   // The column holds an ISO code alone; the result knows an analysis in pence.
   const analysisCurrency = lens.row.currency ?? readSavedResult(lens.row.resultJson)?.currency ?? null;
   const result = asSaved(parsed, lens);
   writable(ctx);
+  lensClosing(quoteFile);
   written(await analyses.saveLensResult(analysisId, userId, angle, critiqueMd, result, analysisCurrency), "lens-final");
+  await lensClosed(loaded, userId, analysisId, angle, quoteFile);
   return { angle, method: result.method, base: result.base.intrinsic ?? null };
 }
 

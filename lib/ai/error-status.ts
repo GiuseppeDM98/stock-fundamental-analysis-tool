@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { AnalysisRunConflict, AnalysisRunGone } from "@/lib/analysis-run-errors";
+import { isYahooUserMessage } from "@/lib/yahoo-client";
 
 /** The HTTP status an AI route answers for an error caught before its response started.
  *
@@ -92,6 +93,27 @@ export function runErrorMessage(err: unknown, language: string | null | undefine
   const it = language === "Italiano" || language === "Italian";
   const text = RUN_ERROR_TEXT[runErrorClass(err)];
   return it ? text.it : text.en;
+}
+
+const PROVIDER_REFUSED_KEY = "The AI provider's API key is missing or was refused. Check it in the server's settings.";
+
+/**
+ * What an AI route outside a staged run answers for an error it did not word itself: the
+ * quote adapter's own messages as they are, a fixed sentence when the provider is busy,
+ * unreachable or refuses the key, else `fallback`. Never the error's own text (the database's, the SDK's, a
+ * request id), which the route logs instead. English: these routes know no report language.
+ *
+ * @param fallback - The route's own sentence for an unexpected failure, with what to do next.
+ */
+export function plainRouteError(error: unknown, fallback: string): string {
+  if (isYahooUserMessage(error)) return (error as Error).message;
+  if (isBusy(error)) return RUN_ERROR_TEXT.busy.en;
+  // Trying again cannot help: the key is missing, wrong or not allowed.
+  // The SDK throws a plain error, before any request, when no key is set.
+  const noKey = error instanceof Error && error.message.includes("Could not resolve authentication method");
+  if (noKey || error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) return PROVIDER_REFUSED_KEY;
+  if (error instanceof Anthropic.APIConnectionError) return RUN_ERROR_TEXT.network.en;
+  return fallback;
 }
 
 /** Whether "Retry" is worth offering: no for a request the provider rejects as such (bad

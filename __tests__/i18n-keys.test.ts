@@ -17,6 +17,7 @@ const NEW_KEYS: (keyof Translations)[] = [
   "deepValueIncompleteJson",
   "deepValueAlreadyRunning",
   "runDatasetGone",
+  "requestFailed",
 ];
 
 describe("i18n keys", () => {

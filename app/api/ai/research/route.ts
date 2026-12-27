@@ -32,7 +32,7 @@ import { aiModelIdSchema, researchAiSettings } from "@/lib/ai/ai-preferences";
 import { decideProfile } from "@/lib/ai/profile-decider";
 import { buildEffortConfig, buildResearchTools, buildThinkingParam, getAiClient } from "@/lib/ai/client";
 import { buildPromptCacheParam, runStreamWithToolLoop } from "@/lib/ai/tool-loop";
-import { routeErrorStatus } from "@/lib/ai/error-status";
+import { plainRouteError, routeErrorStatus } from "@/lib/ai/error-status";
 import { buildResearchPartUserPrompt, buildResearchSystemPrompt, buildResearchUserPrompt } from "@/lib/ai/research-prompt";
 import { hasNoFinancialRows, preprocessResearchOutput, RESEARCH_PART_SCHEMAS } from "@/lib/ai/research-schema";
 import { combineResearchParts, nextResearchPart, RESEARCH_PART_BUDGET, researchPartsSummary } from "@/lib/ai/research-parts";
@@ -104,6 +104,8 @@ function userPromptOf(run: Run, part: ResearchPart): string {
   const fiscalYears = [...new Set(statements.output.financials.map((row) => row.fiscalYear))].sort((a, b) => a - b);
   return buildResearchPartUserPrompt({ ...listing, meta: statements.output.meta, fiscalYears });
 }
+
+const RESEARCH_FAILED = "Research stopped because of an error. Run it again";
 
 // A PDF is read whole whatever its length, and one integrated report of a few hundred pages
 // filled the context by itself (three attempts of three on one ticker, 2026-12-25). It ends as a
@@ -300,7 +302,7 @@ function thrown(error: unknown, context?: Context, ticker?: string): NextRespons
   const message = error instanceof Error ? error.message : "Research failed";
   const status = routeErrorStatus(error);
   console.warn(`[research] ${ticker ?? "?"} ${context?.part ?? "start"} error ${status}: ${message}`);
-  return fail(message.includes("prompt is too long") ? DOCUMENT_TOO_LONG : message, status, context);
+  return fail(message.includes("prompt is too long") ? DOCUMENT_TOO_LONG : plainRouteError(error, RESEARCH_FAILED), status, context);
 }
 
 export async function POST(request: Request) {

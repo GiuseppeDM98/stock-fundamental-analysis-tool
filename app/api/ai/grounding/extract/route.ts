@@ -43,7 +43,7 @@ import { buildGroundingExtractSystemPrompt, buildGroundingExtractUserPrompt } fr
 import { EXTRACTION_SCHEMA_BY_KIND, extractionOutputFormat } from "@/lib/ai/grounding-extract-schema";
 import { getAiClient, buildThinkingParam, buildEffortConfig } from "@/lib/ai/client";
 import { runStreamWithToolLoop } from "@/lib/ai/tool-loop";
-import { routeErrorStatus } from "@/lib/ai/error-status";
+import { plainRouteError, routeErrorStatus } from "@/lib/ai/error-status";
 import type { AiSettings } from "@/types/ai-settings";
 import { userChosenProfile } from "@/lib/datasets/store";
 import { mergeExtractedBlocks, orderByBlockOrder, type BlockExtractResult } from "@/lib/grounding/merge";
@@ -304,8 +304,8 @@ export async function POST(request: Request) {
       warnings: [...failureWarnings, ...mergeWarnings, ...anchors.warnings],
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Extraction failed.";
-    const status = routeErrorStatus(error);
-    return NextResponse.json({ error: message }, { status });
+    // The error's own text is for the log, never for the page.
+    console.warn("[extract] failed", error);
+    return NextResponse.json({ error: plainRouteError(error, "The server hit an error. Try again.") }, { status: routeErrorStatus(error) });
   }
 }

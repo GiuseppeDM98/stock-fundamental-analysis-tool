@@ -198,6 +198,7 @@ export type Translations = {
   deepValueCut: string;
   deepValueAlreadyRunning: string;
   runDatasetGone: string;
+  requestFailed: string;
   deepValueRetry: string;
   deepValueRetryIn: string;
   deepValueOpenSaved: string;
@@ -996,6 +997,7 @@ const en: Translations = {
   deepValueCut: "The run was cut before the end.",
   deepValueAlreadyRunning: "This analysis was already running: no second one was started. Retry resumes it if it stopped.",
   runDatasetGone: "The dataset of this analysis is no longer available. Run a new analysis.",
+  requestFailed: "The server did not answer the request ({status}). Try again in a minute.",
   deepValueRetry: "Retry",
   deepValueRetryIn: "Retry available in {s} s",
   deepValueOpenSaved: "Open the saved report →",
@@ -1788,6 +1790,7 @@ const it: Translations = {
   deepValueCut: "La corsa si è interrotta prima della fine.",
   deepValueAlreadyRunning: "Questa analisi era già in corso: non ne è partita una seconda. «Riprova» la riprende se si è fermata.",
   runDatasetGone: "Il dataset di questa analisi non è più disponibile. Rilancia un'analisi nuova.",
+  requestFailed: "Il server non ha risposto alla richiesta ({status}). Riprova fra un minuto.",
   deepValueRetry: "Riprova",
   deepValueRetryIn: "Riprova disponibile fra {s} s",
   deepValueOpenSaved: "Apri il report salvato →",

@@ -539,6 +539,14 @@ describe("useDeepValueRun — four requests chained", () => {
     expect(result.current.tookUp).toBe(false);
   });
 
+  it("a refusal with no JSON body (the platform's own 504) shows the app's sentence with the status, not an English fallback", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 504, headers: new Headers(), json: async () => Promise.reject(new Error("not json")) });
+    const { result } = renderHook(() => useDeepValueRun());
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+    expect(result.current.error?.message).toBe(en.requestFailed.replace("{status}", "504"));
+  });
+
   it("a row read again whose answer comes after the panel was reset changes nothing", async () => {
     let answer: (r: unknown) => void = () => {};
     fetchMock
