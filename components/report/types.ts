@@ -5,6 +5,7 @@
 import type { ValuationProfile } from "@/types/grounding";
 import type { GateCode } from "@/lib/grounding/gate-codes";
 import type { MarginOfSafety, ValuationJudgments } from "@/lib/report/margin-of-safety";
+import type { DataGap, UnvaluableReason } from "@/lib/report/valuability";
 import type { ValuationSample } from "@/lib/report/valuation-samples";
 
 /**
@@ -41,7 +42,8 @@ export type ValuationBridge = {
 export type Scenario = {
   /** The buy price: the intrinsic value after the analysis's margin of safety. Written by the
    *  server since 2026-12-25 (the model declares the intrinsic value alone), by the model
-   *  before. */
+   *  before. On a run that could not value the stock it is the intrinsic value itself: there is
+   *  no margin and no buy price there. */
   fairValue: number;
   /** The intrinsic value the model declared, before any margin. Absent on a result saved
    *  before 2026-12-25: grossUpToIntrinsic(fairValue) then. */
@@ -166,8 +168,23 @@ export type DcfDeclaration = {
 /** What the server recorded of the run that fixed the numbers (2026-12-25): every valid
  *  valuation it weighed, sorted by base intrinsic value (the result is the median one), and
  *  the gates the chosen one failed at the price of the run. `profile` is the one the methods were
- *  set by: the dataset's can be corrected later, and this analysis is still judged by its own. */
-export type RunFacts = { samples: ValuationSample[]; failedGates: GateCode[]; profile?: ValuationProfile };
+ *  set by: the dataset's can be corrected later, and this analysis is still judged by its own.
+ *  With `unvaluable` the gates were not run on it: `failedGates` is empty, and says nothing. */
+export type RunFacts = {
+  samples: ValuationSample[];
+  failedGates: GateCode[];
+  profile?: ValuationProfile;
+  /** Why the valuation is no price to buy at (lib/report/valuability.ts); absent when it is one. */
+  unvaluable?: UnvaluableReason[];
+  /** With `data_insufficient`: what the dataset lacked. */
+  dataGaps?: DataGap[];
+  /** What is thin in the data the valuation stood on; absent when nothing is, and on a run
+   *  saved before 2026-12-27. */
+  dataWeak?: DataWeakness[];
+};
+
+export const DATA_WEAKNESSES = ["unverified_sources", "history_short", "check_unavailable"] as const;
+export type DataWeakness = (typeof DATA_WEAKNESSES)[number];
 
 export type DeepValueResult = {
   method: string;

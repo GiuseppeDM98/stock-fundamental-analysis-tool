@@ -218,3 +218,20 @@ describe("the valuations' range beside the base intrinsic value", () => {
     expect(screen.getAllByRole("row")[2].textContent).toBe("Base14.1FV 18.8—");
   });
 });
+
+describe("MarginReliabilityCard — which data is thin", () => {
+  beforeEach(() => {
+    lang.current = "en";
+  });
+
+  it("names, under the reason, each way the data is thin and no other", () => {
+    const steady = runOf(["P/B", 45], ["P/B", 46], ["P/B", 47]);
+    const result = resultWith({ run: { ...steady, dataWeak: ["history_short", "check_unavailable"] } });
+    render(<MarginReliabilityCard read={readOf(result)} result={result} />);
+    expect(screen.getByRole("heading", { name: "Reliability: medium" })).toBeInTheDocument();
+    expect(screen.getByText("the data under the valuation is thin")).toBeInTheDocument();
+    expect(screen.getByText("the multiple's own history is under three years")).toBeInTheDocument();
+    expect(screen.getByText("an arithmetic check could not be made: a figure is missing")).toBeInTheDocument();
+    expect(screen.queryByText("a statement of the last year has only a source nobody opened")).not.toBeInTheDocument();
+  });
+});

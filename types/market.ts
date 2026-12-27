@@ -24,6 +24,7 @@ export type QuoteResponse = {
   regularMarketChangePercent: number; // Relative change vs previous close — yahoo-finance2 returns this as a whole-number percentage (e.g. 1.23 = +1.23%, NOT 0.0123)
   marketCap: number | null;           // Null if not reported by Yahoo Finance
   sharesOutstanding: number | null;   // Null if not reported (required for DCF)
+  quoteType: string | null;           // Yahoo's own word: "EQUITY", "ETF", "CRYPTOCURRENCY"…; null when it says none (isShare, lib/report/valuability.ts)
   fetchedAt: string;                  // ISO 8601 timestamp
 };
 

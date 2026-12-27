@@ -56,7 +56,8 @@ import { commandModelId, producedByCommand } from "@/lib/report/produced-by";
 import { retryPlanOf } from "@/lib/report/run-status";
 import { parseUpdateFacts } from "@/lib/report/update-facts";
 import { candidateFromText, closeValuation, type ValuationCandidate } from "@/lib/report/valuation-close";
-import { readValuation } from "@/lib/report/valuation-read";
+import { runBlockers, unvaluableLines, type BlockReason } from "@/lib/report/valuability";
+import { readUnvaluable, readValuation } from "@/lib/report/valuation-read";
 import { MIN_VALID_SAMPLES, VALUATION_SAMPLES } from "@/lib/report/valuation-samples";
 import { normalizeTicker } from "@/lib/ticker";
 import { DEEP_VALUE_PHASES, isDeepValuePhase, type DeepValuePhase } from "@/types/ai-run";
@@ -256,7 +257,7 @@ export async function quotazione(ctx: Ctx, ticker: string): Promise<object> {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "quote.json");
   writeJson(file, quote);
-  return { file, price: quote.regularMarketPrice, currency: quote.currency, fetchedAt: quote.fetchedAt };
+  return { file, price: quote.regularMarketPrice, currency: quote.currency, quoteType: quote.quoteType, fetchedAt: quote.fetchedAt };
 }
 
 function readQuote(ctx: Ctx, ticker: string): SavedQuote {
@@ -601,8 +602,9 @@ function ownRun(ctx: Ctx, row: { id: string; ticker: string }, userId: string): 
  * with the price of `quote.json` and the model of the session as who produced it. The handle
  * goes to `run.json`, which names the analysis the working files belong to; the start leaves the
  * update taken, and its close uses that request (no claim can follow a start at once).
- * @throws, creating no row, without a quote of the last 30 minutes, without the model, or on a
- *   dataset that is missing or of another ticker.
+ * @throws, creating no row, without a quote of the last 30 minutes, without the model, on a
+ *   dataset that is missing or of another ticker, or where the app would not start either
+ *   (runBlockers).
  */
 export async function avvia(ctx: Ctx, ticker: string, datasetId: string, options: { modello?: string; now?: number }): Promise<object> {
   const model = options.modello || fail("manca --modello: l'id del modello della sessione");
@@ -614,6 +616,8 @@ export async function avvia(ctx: Ctx, ticker: string, datasetId: string, options
   const stored = (await datasets.getFinancialDataset(userId, datasetId)) ?? fail(`dataset ${datasetId} non trovato`);
   const normalized = normalizeTicker(ticker);
   if (stored.dataset.datasetMeta.ticker !== normalized) fail(`il dataset ${datasetId} è di ${stored.dataset.datasetMeta.ticker}, non di ${normalized}`);
+  const blockers = runBlockers(stored.dataset, quote.quoteType);
+  if (blockers.length > 0) fail(`l'analisi non parte: ${blockers.map((reason) => BLOCK_WORDS[reason]).join("; ")}`);
 
   const dir = tickerDir(ctx, ticker);
   // A resume does not come through here, and finds the files of its run where they were.
@@ -634,6 +638,16 @@ export async function avvia(ctx: Ctx, ticker: string, datasetId: string, options
   writeJson(runFile(ctx, ticker), saved);
   return { analysisId: handle.id };
 }
+
+const BLOCK_WORDS: Record<BlockReason, string> = {
+  not_a_share: "non è l'azione di una società",
+  profile_unconfirmed: "il profilo della società non è confermato (`profilo <T> <profilo> --dataset <id>`)",
+};
+
+/** What the command says of an analysis that could not value its stock: it has no verdict, and
+ *  no lens to run. */
+const NOT_VALUABLE = "non so valutarla";
+const saysNotValuable = (row: { resultJson: string | null }) => (readSavedResult(row.resultJson)?.run?.unvaluable?.length ?? 0) > 0;
 
 const LENS_STEPS = ["lens-blind", "lens-reconcile", "lens-final"] as const;
 type LensStep = (typeof LENS_STEPS)[number];
@@ -779,6 +793,7 @@ async function lensOf(ctx: Ctx, loaded: App, userId: string, analysisId: string,
   commandRun({ id: analysisId, aiModel: (await loaded.analyses.readRunModel(userId, analysisId)) ?? null });
   // A lens reviews a finished report; for the same reason nothing here claims the row.
   if (row.runStatus !== "done") fail(`l'analisi ${analysisId} non è finita: le lenti girano su un report finito`);
+  if (saysNotValuable(row)) fail(`l'analisi ${analysisId} dice «${NOT_VALUABLE}»: non ha numeri su cui dare un secondo parere, e le lenti non si fanno`);
   const phasesDir = path.join(tickerDir(ctx, row.ticker), "phases");
   fs.mkdirSync(phasesDir, { recursive: true });
   const quoteFile = path.join(phasesDir, `lens-${angle}.quote.json`);
@@ -1042,8 +1057,8 @@ export async function chiudi(ctx: Ctx, analysisId: string, phase: string, given:
     if (!closed) return fail(`valutazione non chiusa, la riga è intatta: ${candidates.length} campioni validi su ${files.length}, ne servono ${MIN_VALID_SAMPLES} nella stessa valuta${mancanti.length > 0 ? ` (senza risposta: ${mancanti.join(", ")})` : ""}`);
     writable(ctx);
     const claimed = await claim(ctx, loaded, userId, row, "valuation");
-    written(await analyses.finishValuationPhase(claimed, { result: closed.result, memo: closed.memo, mosPercent: closed.mosPercent }), "valuation");
-    return { phase: "valuation", next: "report1", chosenSample: closed.chosenIndex, validSamples: candidates.length, mancanti, mosPercent: closed.mosPercent, failedGates: closed.result.run?.failedGates ?? [] };
+    written(await analyses.finishValuationPhase(claimed, { result: closed.result, memo: closed.memo, mosPercent: closed.mosPercent, unvaluable: closed.unvaluable }), "valuation");
+    return { phase: "valuation", next: "report1", chosenSample: closed.chosenIndex, validSamples: candidates.length, mancanti, mosPercent: closed.mosPercent, failedGates: closed.result.run?.failedGates ?? [], ...(closed.unvaluable.length > 0 ? { esito: NOT_VALUABLE, motivi: closed.unvaluable } : {}) };
   }
 
   const half = afterMarker(answerOf(files[0]), REPORT_START_MARKER, files[0]);
@@ -1134,6 +1149,8 @@ export async function stato(ctx: Ctx, tickers: string[], options: { lotto?: stri
           saltate: dataset.warnings.filter((w) => w.code === "research_part_skipped").map((w) => w.detail),
         },
         analisi: analysis && { id: analysis.id, runStatus: analysis.runStatus, runPhase: analysis.runPhase, createdAt: analysis.createdAt.toISOString() },
+        // Finished with no value: nothing is left to do on it, and no lens will run.
+        ...(analysis?.runStatus === "done" && saysNotValuable(analysis) ? { esito: NOT_VALUABLE } : {}),
         lenti: analysis?.runStatus === "done" ? ANALYST_ANGLES.filter((angle) => !missingLenses(analysis).includes(angle)) : [],
         da,
         ...(phase ? { risposte: answersOf(ctx, ticker, phase) } : {}),
@@ -1167,7 +1184,7 @@ export async function stato(ctx: Ctx, tickers: string[], options: { lotto?: stri
     // Only what was born in the lot counts: an analysis finished before it is redone.
     const analysis = await latestInLot(ticker, startedAt);
     if (analysis?.runStatus === "done") {
-      const lenti = missingLenses(analysis);
+      const lenti = saysNotValuable(analysis) ? [] : missingLenses(analysis);
       if (lenti.length === 0) fatti.push(ticker);
       else todo({ da: "lenti", analysisId: analysis.id, lenti });
       continue;
@@ -1201,23 +1218,28 @@ export async function esporta(ctx: Ctx, analysisId: string): Promise<object> {
 }
 
 /** The last two finished analyses of a ticker side by side, each at the price saved with it.
+ *  One that could not value the stock has its reasons with their measures and the range of its
+ *  valuations instead of the values, and no failed checks: none was run on it.
  *  It reads two analyses and writes nothing: what it prints never enters a prompt. */
 export async function confronta(ctx: Ctx, ticker: string): Promise<object> {
-  const { db } = await app(ctx);
+  const { db, datasets } = await app(ctx);
   const userId = await resolveUserId(ctx.target);
   const normalized = normalizeTicker(ticker);
   const rows = await db.analysis.findMany({ where: { userId, ticker: normalized, runStatus: "done" }, orderBy: { createdAt: "desc" }, take: 2 });
   if (rows.length === 0) fail(`nessuna analisi finita di ${normalized}`);
-  const column = (row: (typeof rows)[number]) => {
+  const column = async (row: (typeof rows)[number]) => {
     const saved = { ...row, createdAt: row.createdAt.toISOString(), runStartedAt: row.runStartedAt?.toISOString() ?? null } as unknown as SavedAnalysis;
-    const read = readValuation(saved, { price: row.priceAtAnalysis, currency: row.priceCurrency });
     const result = readSavedResult(row.resultJson);
+    const who = { analysisId: row.id, del: row.createdAt.toISOString(), scrittaDa: row.aiModel, metodo: row.valuationMethod, valuta: row.currency };
+    const unvaluable = readUnvaluable(saved);
+    if (unvaluable) {
+      const extract = await datasets.readAnalysisExtract(userId, row);
+      const motivi = result?.run && hasFullTriple(result) && extract ? unvaluableLines(result.run, result, extract) : unvaluable.reasons;
+      return { ...who, esito: NOT_VALUABLE, motivi, campioni: unvaluable.samplesRange, prezzoSalvato: row.priceAtAnalysis };
+    }
+    const read = readValuation(saved, { price: row.priceAtAnalysis, currency: row.priceCurrency });
     return {
-      analysisId: row.id,
-      del: row.createdAt.toISOString(),
-      scrittaDa: row.aiModel,
-      metodo: row.valuationMethod,
-      valuta: row.currency,
+      ...who,
       ribassista: read?.intrinsic.bear ?? null,
       base: read?.intrinsic.base ?? null,
       rialzista: read?.intrinsic.bull ?? null,
@@ -1228,7 +1250,7 @@ export async function confronta(ctx: Ctx, ticker: string): Promise<object> {
       controlliFalliti: result?.run?.failedGates ?? [],
     };
   };
-  return { ticker: normalized, ultima: column(rows[0]), precedente: rows[1] ? column(rows[1]) : null };
+  return { ticker: normalized, ultima: await column(rows[0]), precedente: rows[1] ? await column(rows[1]) : null };
 }
 
 /** Appends what one ticker cost the subscription to `consumi.jsonl`: the sums of its agents'

@@ -36,7 +36,9 @@ import type { GroundedFinancials } from "@/types/grounding";
 import { MarginReliabilityCard } from "@/components/report/margin-reliability-card";
 import { ValuationChecksCard } from "@/components/report/valuation-checks-card";
 import type { DeepValueRunInputs } from "@/lib/report/deep-value-run";
-import { readValuation } from "@/lib/report/valuation-read";
+import { BLOCK_REASON_KEY, DATA_GAP_KEY } from "@/components/report/unvaluable-badge";
+import { dataGaps, type BlockReason } from "@/lib/report/valuability";
+import { readUnvaluable, readValuation } from "@/lib/report/valuation-read";
 import { canRetry, isDone, RUN_RESUME_WINDOW_MS, RUN_RETRY_AFTER_MS } from "@/lib/report/run-status";
 import { DEEP_VALUE_PHASES, type DeepValuePhase } from "@/types/ai-run";
 import type { SavedAnalysis } from "@/types/analysis";
@@ -56,6 +58,9 @@ type Props = {
   // Every run is built on one (the route answers 400 without a datasetId): while it is
   // null the Generate button stays disabled, with a hint.
   dataset?: { id: string; extract: GroundedFinancials } | null;
+  // Why a new run must not start (runBlockers on the dataset and the quote): the button is off
+  // and says so, as the route answers 400 on the same reasons. A Retry is not concerned.
+  blockers?: BlockReason[];
   // A cut run to show from /analyses (?resume=<id>): the panel reads the row and shows its
   // retry state; it never starts a run on mount — the retry belongs to the click.
   resumeId?: string | null;
@@ -97,7 +102,7 @@ const LANGUAGES = [
   { value: "日本語", label: "🇯🇵 日本語" },
 ];
 
-export default function DeepValuePanel({ ticker, companyName, currentPrice, currency, dataset = null, resumeId = null }: Props) {
+export default function DeepValuePanel({ ticker, companyName, currentPrice, currency, dataset = null, blockers = [], resumeId = null }: Props) {
   const { data: session } = useSession();
   const router = useRouter();
   const { language: globalLanguage, t } = useLanguage();
@@ -239,7 +244,7 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
 
   /** A new run: the page's inputs frozen now, the four phases chained from the click. */
   function handleGenerate() {
-    if (!ticker || !dataset) return;
+    if (!ticker || !dataset || blockers.length > 0) return;
     if (!session) {
       router.push("/login");
       return;
@@ -310,6 +315,9 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
   const runCurrency = row?.priceCurrency ?? null;
   // The verdict of the run just ended, from its saved row, at the price it was valued at.
   const read = view === "done" && row ? readValuation(row, { price: runPrice, currency: runCurrency }) : null;
+  const unvaluable = view === "done" && row ? readUnvaluable(row) : null;
+  // The web update can still find the shares, so their absence alone warns of nothing.
+  const gaps = dataset ? dataGaps(dataset.extract, true) : [];
   const markdownContent = view === "done" ? stripJsonBlock(report) : stripJsonBlock(stripTrailingOpenJsonFence(report));
   const reportDate = new Date().toLocaleDateString(undefined, {
     year: "numeric",
@@ -358,7 +366,7 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
 
           <button
             onClick={handleGenerate}
-            disabled={!ticker || !dataset || isStreaming}
+            disabled={!ticker || !dataset || isStreaming || blockers.length > 0}
             title={ticker && !dataset ? t("deepValueNeedsDataset") : undefined}
             className="tap rounded-lg bg-violet-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed"
           >
@@ -376,6 +384,15 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
 
       {/* No dataset yet: the analysis waits for one (the section above). */}
       {ticker && !dataset && !isStreaming && view !== "cut" && <p className="text-xs text-muted print:hidden">{t("deepValueNeedsDataset")}</p>}
+
+      {/* Why the button is off, one line per reason; else, on thin data, what the run will say:
+          it starts all the same. Neither beside a run that is on. */}
+      {dataset && !isStreaming && blockers.map((reason) => (
+        <p key={reason} className="text-xs text-warning print:hidden">{t(BLOCK_REASON_KEY[reason])}</p>
+      ))}
+      {!isStreaming && blockers.length === 0 && gaps.length > 0 && (
+        <p className="text-xs text-warning print:hidden">{t("dataGapsWarning").replace("{gaps}", gaps.map((gap) => t(DATA_GAP_KEY[gap])).join(", "))}</p>
+      )}
 
       {/* Auth hint */}
       {!session && ticker && (
@@ -490,6 +507,7 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
           // The margin the server computed with the numbers, on the row it wrote.
           mosPercent={row?.mosPercent ?? 0}
           read={read}
+          unvaluable={unvaluable}
           verdictLabels={{
             verdict: { buy: t("verdictBuy"), watch: t("verdictWatch"), over: t("verdictOver") },
             below: t("belowBuyTargetPhrase"),

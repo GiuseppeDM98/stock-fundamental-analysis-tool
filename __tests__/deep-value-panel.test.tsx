@@ -20,7 +20,9 @@ vi.mock("@/components/report/report-body", () => ({
 
 import DeepValuePanel from "@/components/deep-value-panel";
 import { fetchAiSettings } from "@/lib/ai-settings-client";
-import { makeExtract, makeMeta } from "./grounding-test-helpers";
+import type { FiscalYearFinancials } from "@/types/grounding";
+import { makeExtract, makeMeta, threeYears } from "./grounding-test-helpers";
+import { notValuable } from "./unvaluable-test-helpers";
 import { sseOk, sseRejecting, jsonResponse } from "./sse-test-helpers";
 import type { AiRunEvent, DeepValuePhase } from "@/types/ai-run";
 
@@ -772,5 +774,78 @@ describe("DeepValuePanel — a run in four requests written by the server", () =
 
     expect(await screen.findByText(en.runRetryRestart)).toBeInTheDocument();
     expect(screen.queryByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).not.toBeInTheDocument();
+  });
+});
+
+describe("DeepValuePanel — a run that must not start, and one on thin data", () => {
+  const fetchMock = vi.fn();
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const OPERATING = { revenue: 1000, ebitda: 200, freeCashFlow: 100 };
+  const datasetOf = (financials: FiscalYearFinancials[]) => ({ id: "ds1", extract: makeExtract({ meta: makeMeta({ reportingCurrency: "USD", units: "millions", profile: "operating", profileSource: "decider" }), financials }) });
+  const FULL = datasetOf(threeYears(OPERATING, { sharesOutstanding: 100 }));
+  const button = () => screen.getByRole("button", { name: en.deepAnalysisBtn });
+  const warning = (gap: string) => en.dataGapsWarning.replace("{gaps}", gap);
+
+  it("turns the button off and says why, one line per reason", () => {
+    render(panel({ dataset: FULL, blockers: ["not_a_share", "profile_unconfirmed"] }));
+    expect(button()).toBeDisabled();
+    expect(screen.getByText(en.blockNotAShare)).toBeInTheDocument();
+    expect(screen.getByText(en.blockProfileUnconfirmed)).toBeInTheDocument();
+    fireEvent.click(button());
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves it on with thin data, and says what the run may end with", () => {
+    render(panel({ dataset: datasetOf(threeYears(OPERATING, { sharesOutstanding: 100 }).slice(-2)) }));
+    expect(button()).toBeEnabled();
+    expect(screen.getByText(warning(en.dataGapFewYears))).toBeInTheDocument();
+  });
+
+  it("still says it after a run has ended: the button starts another one", async () => {
+    const { id: _id, ticker: _ticker, ...saved } = notValuable();
+    mockWholeRun(fetchMock, row({ ...saved, runPhase: null, runStartedAt: null, reportMd: "# Report", priceAtAnalysis: 8, priceCurrency: "EUR" }));
+    render(panel({ dataset: datasetOf(threeYears(OPERATING, { sharesOutstanding: 100 }).slice(-2)) }));
+    fireEvent.click(button());
+    await screen.findByTestId("unvaluable-card");
+    expect(button()).toBeEnabled();
+    expect(screen.getByText(warning(en.dataGapFewYears))).toBeInTheDocument();
+  });
+
+  it("does not announce a run that will not start: the reasons alone", () => {
+    render(panel({ dataset: datasetOf([]), blockers: ["profile_unconfirmed"] }));
+    expect(screen.queryByText(/There is not enough data/)).not.toBeInTheDocument();
+  });
+
+  it("warns of nothing on whole data, nor when only the shares are missing: the web update may find them", () => {
+    const { rerender } = render(panel({ dataset: FULL }));
+    expect(button()).toBeEnabled();
+    expect(screen.queryByText(/There is not enough data/)).not.toBeInTheDocument();
+    rerender(panel({ dataset: datasetOf(threeYears(OPERATING)) }));
+    expect(screen.queryByText(/There is not enough data/)).not.toBeInTheDocument();
+  });
+
+  it("a refusal of the route on the same reasons reads in words, not in its code", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(400, { error: "run blocked", blockers: ["profile_unconfirmed"] }));
+    render(panel({ dataset: FULL }));
+    fireEvent.click(button());
+    expect(await screen.findByText(en.blockProfileUnconfirmed)).toBeInTheDocument();
+    expect(screen.queryByText("run blocked")).not.toBeInTheDocument();
+  });
+
+  it("a run that could not value the stock ends on its reasons, with no value, verdict or margin", async () => {
+    const { id: _id, ticker: _ticker, ...saved } = notValuable();
+    mockWholeRun(fetchMock, row({ ...saved, runPhase: null, runStartedAt: null, reportMd: "# Report", priceAtAnalysis: 8, priceCurrency: "EUR" }));
+    render(panel({ dataset: FULL }));
+    fireEvent.click(button());
+    const card = await screen.findByTestId("unvaluable-card");
+    expect(card).toHaveTextContent(en.unvaluableReasonSamplesDisagree);
+    expect(screen.queryByText(en.recapTableTitle)).not.toBeInTheDocument();
+    expect(screen.queryByTestId("margin-reliability")).not.toBeInTheDocument();
+    expect(screen.queryByText(/There is not enough data/)).not.toBeInTheDocument();
   });
 });

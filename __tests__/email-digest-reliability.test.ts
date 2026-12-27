@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { renderWatchlistDigestHtml, type DigestItem } from "@/lib/email";
+import { renderWatchlistDigestHtml, type ValuedItem } from "@/lib/email";
 
 // Invented: a stock worth 12.34 bought at 9.87, quoted at 11.
-const item = (overrides: Partial<DigestItem> = {}): DigestItem => ({
+const item = (overrides: Partial<ValuedItem> = {}): ValuedItem => ({
+  kind: "valued",
   ticker: "QKKA",
   companyName: "Quokka Test Co",
   method: "DCF",
@@ -28,7 +29,7 @@ const item = (overrides: Partial<DigestItem> = {}): DigestItem => ({
   earningsConfidence: null,
   ...overrides,
 });
-const textOf = (overrides?: Partial<DigestItem>) =>
+const textOf = (overrides?: Partial<ValuedItem>) =>
   renderWatchlistDigestHtml({ runDate: "2026-12-25", items: [item(overrides)] }).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
 
 describe("watchlist digest — reliability and estimates", () => {

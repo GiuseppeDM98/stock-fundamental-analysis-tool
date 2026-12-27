@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { buildTickerSummary, formatTickerSummaryForPrompt, type TickerSummaryInput } from "@/lib/stocks/ticker-summary";
 import { verdictBasis } from "@/lib/report/latest-analysis";
 import type { SavedAnalysis } from "@/types/analysis";
+import { notValuable } from "./unvaluable-test-helpers";
 
 function makeAnalysis(overrides: Partial<SavedAnalysis>): SavedAnalysis {
   return {
@@ -260,5 +261,23 @@ describe("formatTickerSummaryForPrompt", () => {
 
     expect(s.latest).toBeNull();
     expect(formatTickerSummaryForPrompt(s)).toBe("- TEST [no valuation, 0 analyses] · held 10 sh @ 50.00 (+70.0%)");
+  });
+});
+
+describe("a ticker whose newest analysis could not value it", () => {
+  const s = buildTickerSummary(input({ analyses: [notValuable({ ticker: "TEST", currency: "USD" }), newest, older], onWatchlist: true, positions: [{ shares: 10, purchasePrice: 50 }], positionCurrency: "USD" }));
+
+  it("has the reasons, and no verdict or value of the older ones", () => {
+    expect(s.unvaluable).toEqual({ reasons: ["samples_disagree"], savedAt: "2026-10-10T00:00:00.000Z" });
+    expect(s).toMatchObject({ latest: null, verdict: null, reliability: null, intrinsic: null, basis: null, analysisCount: 3 });
+  });
+
+  it("reads «not valuable» in the Advisor's line, with the price and the holding", () => {
+    expect(formatTickerSummaryForPrompt(s)).toBe("- TEST [3 analyses, saved Oct 10, 2026] not valuable (its valuations are over 50% apart) · price 85.00 USD · on watchlist · held 10 sh @ 50.00 (+70.0%)");
+  });
+
+  it("is null where an analysis values the ticker, or there is none", () => {
+    expect(buildTickerSummary(input({})).unvaluable).toBeNull();
+    expect(buildTickerSummary(input({ analyses: [] })).unvaluable).toBeNull();
   });
 });

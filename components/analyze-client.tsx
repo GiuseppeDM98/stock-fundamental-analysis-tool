@@ -10,6 +10,7 @@ import DeepValuePanel from "@/components/deep-value-panel";
 import { DatasetSection } from "@/components/dataset-section";
 import { useLanguage } from "@/context/language-context";
 import { QuoteResponse } from "@/types/market";
+import { isShare, runBlockers } from "@/lib/report/valuability";
 import type { GroundedFinancials } from "@/types/grounding";
 
 type LoadState = "idle" | "loading" | "success" | "error";
@@ -186,24 +187,32 @@ export function AnalyzeClient() {
               <PriceSummary quote={quote} />
             </div>
 
-            {/* Where the margin comes from: nothing on this page sets it. */}
-            <p className="max-w-3xl text-xs text-muted print:hidden">{t("marginComputedHint")}</p>
+            {/* A fund, a currency, an index: the price is all this page has to say of it. */}
+            {!isShare(quote.quoteType) ? (
+              <p className="card text-sm text-slate-300">{t("notAShare")}</p>
+            ) : (
+              <>
+                {/* Where the margin comes from: nothing on this page sets it. */}
+                <p className="max-w-3xl text-xs text-muted print:hidden">{t("marginComputedHint")}</p>
 
-            <DatasetSection
-              ticker={ticker}
-              quote={{ price: quote.regularMarketPrice, currency: quote.currency }}
-              value={dataset}
-              onChange={setDataset}
-            />
+                <DatasetSection
+                  ticker={ticker}
+                  quote={{ price: quote.regularMarketPrice, currency: quote.currency }}
+                  value={dataset}
+                  onChange={setDataset}
+                />
 
-            <DeepValuePanel
-              ticker={ticker}
-              companyName={quote.shortName}
-              currentPrice={quote.regularMarketPrice}
-              currency={quote.currency}
-              dataset={dataset}
-              resumeId={resumeId}
-            />
+                <DeepValuePanel
+                  ticker={ticker}
+                  companyName={quote.shortName}
+                  currentPrice={quote.regularMarketPrice}
+                  currency={quote.currency}
+                  dataset={dataset}
+                  blockers={dataset ? runBlockers(dataset.extract, quote.quoteType) : []}
+                  resumeId={resumeId}
+                />
+              </>
+            )}
           </motion.div>
         )}
       </div>

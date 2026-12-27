@@ -2,10 +2,11 @@ import "server-only";
 
 import { db } from "@/lib/db";
 import { ANALYSIS_SUMMARY_SELECT } from "@/lib/analyses-select";
-import { sendWatchlistDigest, type DigestItem } from "@/lib/email";
-import { grossUpTriple, type Triple } from "@/lib/report/valuation";
+import { sendWatchlistDigest, type DigestCommon, type DigestItem, type ValuedItem } from "@/lib/email";
+import { grossUpTriple } from "@/lib/report/valuation";
 import { lensRange, presentAnalysts } from "@/lib/report/consensus";
-import { latestAnalysisWithValues, watchlistBuyTarget, digestPriceRead } from "@/lib/report/latest-analysis";
+import { watchlistBuyTarget, digestPriceRead } from "@/lib/report/latest-analysis";
+import { readLatest } from "@/lib/report/valuation-read";
 import type { SavedAnalysis } from "@/types/analysis";
 import type { EarningsConfidence } from "@/types/earnings";
 import { aggregateOpenLots } from "@/lib/portfolio-math";
@@ -26,6 +27,37 @@ async function fetchQuote(ticker: string): Promise<{ price: number | null; curre
   } catch {
     return { price: null, currency: null };
   }
+}
+
+// ─── What an analysis with values adds to its ticker's card ──────────────────
+
+/** @param valued - an analysis readLatest picked for its values: the full bear/base/bull triple. */
+function valuedPart(valued: SavedAnalysis, currentPrice: number | null, quoteCurrency: string | null): Omit<ValuedItem, keyof DigestCommon> {
+  // Stored fair values (analysis + analysts) are MoS-adjusted buy targets discounted by the
+  // analysis's own MoS — gross them back up to the intrinsic fair value (the email's
+  // "Analisi" row); the buy target below is its base discounted by the same margin.
+  const aMos = (valued.mosPercent ?? 0) / 100;
+  const intrinsic = grossUpTriple({ bear: valued.fairValueBear!, base: valued.fairValueBase!, bull: valued.fairValueBull! }, aMos);
+  // Only a quote in the analysis's own currency is weighed against the buy target.
+  const { upside, verdict, currencyMismatch, reliability } = digestPriceRead(currentPrice, quoteCurrency, valued);
+  return {
+    kind: "valued",
+    method: valued.valuationMethod ?? "Deep Value",
+    currencyMismatch,
+    fairValueBear: intrinsic.bear,
+    fairValueBase: intrinsic.base,
+    fairValueBull: intrinsic.bull,
+    // Independent analyst-panel opinions, on the intrinsic scale too.
+    analysts: presentAnalysts(valued).map(({ angle, triple }) => ({ angle, ...grossUpTriple(triple, aMos) })),
+    lensRange: lensRange(valued),
+    mosPercent: aMos,
+    // The analysis's own, whatever its lenses say: the same buy target the watchlist page and
+    // /analyses show.
+    adjustedBase: watchlistBuyTarget(valued)!,
+    upside,
+    verdict,
+    reliability: reliability?.level ?? null,
+  };
 }
 
 // ─── Per-user run ─────────────────────────────────────────────────────────────
@@ -67,7 +99,7 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
   const earningsByTicker = new Map(earningsEstimates.map((e) => [e.ticker, e]));
 
   // Saved analyses for every watched ticker, batched once per user (it was one query per
-  // item) and picked with the same "newest with a full triple" rule as every UI surface.
+  // item) and picked with the same rule as every UI surface (readLatest).
   // The text blobs (report, critiques, the lenses' JSON) are left out: the digest reads
   // only the numbers.
   const analysisRows = await db.analysis.findMany({
@@ -89,67 +121,29 @@ async function runWatchlistAnalysisForUserInternal(user: UserForWatchlist): Prom
     // The lite analysis engine was removed entirely with the Compare page.
     // The Prisma row is structurally a SavedAnalysis for the pure helpers (createdAt is a
     // Date here, a string over the wire — none of the helpers reads it).
-    const valued = latestAnalysisWithValues(
-      (analysesByTicker.get(item.ticker) ?? []) as unknown as SavedAnalysis[]
-    );
-    if (!valued) continue;
-    const analysis = valued as unknown as AnalysisRow;
-
-    // Stored fair values (analysis + analysts) are MoS-adjusted buy targets discounted by the
-    // analysis's own MoS — gross them back up to the intrinsic fair value (the email's
-    // "Analisi" row); the buy target below is its base discounted by the same margin.
-    const aMos = (analysis.mosPercent ?? 0) / 100;
-    // latestAnalysisWithValues picked a row with the full bear/base/bull triple.
-    const intrinsic: Triple = grossUpTriple(
-      { bear: analysis.fairValueBear!, base: analysis.fairValueBase!, bull: analysis.fairValueBull! },
-      aMos
-    );
-
-    // Independent analyst-panel opinions on the intrinsic scale (the Prisma row is
-    // structurally a SavedAnalysis for the purposes of the pure lens helpers).
-    const analysts = presentAnalysts(valued).map(({ angle, triple }) => ({
-      angle,
-      ...grossUpTriple(triple, aMos),
-    }));
+    const speaks = readLatest((analysesByTicker.get(item.ticker) ?? []) as unknown as SavedAnalysis[], null);
+    if (speaks.kind === "none") continue;
+    const analysis = speaks.read.analysis as unknown as AnalysisRow;
 
     const { price: currentPrice, currency } = await fetchQuote(item.ticker);
-    // The analysis's own, whatever its lenses say: the same buy target the watchlist page
-    // and /analyses show.
-    const adjustedBase = watchlistBuyTarget(valued)!;
-    // Only a quote in the analysis's own currency is weighed against the buy target.
-    const { upside, verdict, currencyMismatch, reliability } = digestPriceRead(currentPrice, currency, valued);
-
     const lots = lotsByTicker.get(item.ticker) ?? [];
     const holding = aggregateOpenLots(lots);
-    // One currency for the holding, or none when the lots mix currencies (no P&L then).
-    const holdingCurrency = lots.length > 0 && lots.every((l) => l.currency === lots[0].currency) ? lots[0].currency : null;
     const earnings = earningsByTicker.get(item.ticker);
-
-    digestItems.push({
+    const common: DigestCommon = {
       ticker: item.ticker,
       companyName: item.companyName,
-      method: analysis.valuationMethod ?? "Deep Value",
       currency: analysis.currency || currency || "EUR",
       priceCurrency: currency,
-      currencyMismatch,
-      fairValueBear: intrinsic.bear,
-      fairValueBase: intrinsic.base,
-      fairValueBull: intrinsic.bull,
-      analysts,
-      lensRange: lensRange(valued),
       currentPrice,
-      mosPercent: aMos,
-      adjustedBase,
-      upside,
-      verdict,
-      reliability: reliability?.level ?? null,
       analysisDate: analysis.createdAt.toISOString(),
       holdingShares: holding?.totalShares ?? null,
       holdingWeightedAvgCost: holding?.weightedAvgCost ?? null,
-      holdingCurrency,
+      // One currency for the holding, or none when the lots mix currencies (no P&L then).
+      holdingCurrency: lots.length > 0 && lots.every((l) => l.currency === lots[0].currency) ? lots[0].currency : null,
       nextEarningsDate: earnings?.nextEarningsDate ? earnings.nextEarningsDate.toISOString() : null,
       earningsConfidence: (earnings?.confidence as EarningsConfidence | undefined) ?? null,
-    });
+    };
+    digestItems.push(speaks.kind === "unvaluable" ? { ...common, kind: "unvaluable", reasons: speaks.read.reasons } : { ...common, ...valuedPart(speaks.read.analysis, currentPrice, currency) });
 
     // Small delay between quote fetches to respect Yahoo rate limits (no AI calls now)
     await new Promise((r) => setTimeout(r, 500));

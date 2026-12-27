@@ -8,6 +8,7 @@ import { useLanguage } from "@/context/language-context";
 import { fetchAnalyses } from "@/lib/analyses";
 import { isDone } from "@/lib/report/run-status";
 import { ReliabilityBadge } from "@/components/report/reliability-badge";
+import { UnvaluableBadge } from "@/components/report/unvaluable-badge";
 import { VERDICT_BADGE, type Verdict } from "@/lib/report/verdict";
 import { buildTickerSummary } from "@/lib/stocks/ticker-summary";
 import { fetchSnapshots } from "@/lib/portfolio";
@@ -157,7 +158,7 @@ function RecentActivity({ t }: { t: (key: keyof Translations) => string }) {
   // One row per ticker, not per save (2026-11-28: three saves of one ticker used to fill the
   // strip with the same name), with the verdict every list shows for it.
   const recent = recentTickerGroups(analyses ?? []).map(([ticker, group]) => {
-    const { verdict, reliability } = buildTickerSummary({
+    const { verdict, reliability, unvaluable } = buildTickerSummary({
       ticker,
       analyses: group,
       price: quotes[ticker]?.price ?? null,
@@ -168,7 +169,7 @@ function RecentActivity({ t }: { t: (key: keyof Translations) => string }) {
       earnings: null,
       dividendsReceivedEur: null,
     });
-    return { ticker, verdict, reliability };
+    return { ticker, verdict, reliability, unvaluable };
   });
   const verdictLabel = (v: Verdict) => (v === "buy" ? t("verdictBuy") : v === "watch" ? t("verdictWatch") : t("verdictOver"));
   const last = snapshots && snapshots.length > 0 ? snapshots[snapshots.length - 1] : null;
@@ -187,7 +188,7 @@ function RecentActivity({ t }: { t: (key: keyof Translations) => string }) {
           </div>
           {recent.length > 0 ? (
             <ul className="mt-2 space-y-1">
-              {recent.map(({ ticker, verdict, reliability }) => (
+              {recent.map(({ ticker, verdict, reliability, unvaluable }) => (
                 <li key={ticker}>
                   {/* The cast goes once the /stocks/[ticker] route exists (typedRoutes). */}
                   <Link
@@ -195,6 +196,7 @@ function RecentActivity({ t }: { t: (key: keyof Translations) => string }) {
                     className="flex items-center justify-between gap-2 text-xs text-slate-300 transition hover:text-slate-100"
                   >
                     <span className="font-mono">{ticker}</span>
+                    {unvaluable && <UnvaluableBadge reasons={unvaluable.reasons} />}
                     {verdict && (
                       <span className="flex flex-wrap items-center justify-end gap-1.5">
                         <span className={`rounded-sm px-1.5 py-0.5 text-[10px] font-semibold ${VERDICT_BADGE[verdict]}`}>

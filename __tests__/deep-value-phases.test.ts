@@ -6,7 +6,7 @@ import { parseUpdateFacts } from "@/lib/report/update-facts";
 import type { AiRunEvent } from "@/types/ai-run";
 import type { DeepValuePhase } from "@/types/ai-run";
 import type { StoredDataset } from "@/types/dataset";
-import { makeExtract, makeFinancialsRow, makeMeta } from "./grounding-test-helpers";
+import { makeExtract, makeMeta, threeYears } from "./grounding-test-helpers";
 
 const runStreamMock = vi.fn();
 const store = {
@@ -62,7 +62,7 @@ const MODEL_JSON = { ...FULL_JSON, bull: { intrinsicValue: 25 }, base: { intrins
 
 const extract = makeExtract({
   meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }),
-  financials: [makeFinancialsRow({ fiscalYear: 2025, revenue: 1000 })],
+  financials: threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }, { sharesOutstanding: 100 }),
 });
 const STORED = {
   id: "ds1",
@@ -113,7 +113,7 @@ function ctx(phase: DeepValuePhase, overrides: Record<string, unknown> = {}): Ph
 function regulated(): PhaseContext {
   const dataset = makeExtract({
     meta: makeMeta({ reportingCurrency: "EUR", units: "millions", profile: "regulated" }),
-    financials: [makeFinancialsRow({ fiscalYear: 2025, netIncome: 100, dividendsPerShare: 0.6 })],
+    financials: threeYears({ revenue: 1000, ebitda: 200 }, { netIncome: 100, dividendsPerShare: 0.6 }),
   });
   const base = ctx("valuation", { updateNotesMd: "## Results\n\n```json\n" + JSON.stringify({ riskFree: null, beta: null, netDebt: null, sharesOutstanding: { value: 100, asOf: null, source: null } }) + "\n```" });
   return { ...base, grounding: buildGroundingPromptContext([], dataset, 10, "EUR", [], null) };
@@ -518,7 +518,7 @@ describe("runValuationPhase — five valuations, the median one kept", () => {
   });
 
   it("values a bank under its own section, and never counts as failed a check that has no meaning on it", async () => {
-    const dataset = makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions", profile: "financial" }), financials: [makeFinancialsRow({ fiscalYear: 2025, tangibleBookValue: 1000, rote: 13 })] });
+    const dataset = makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions", profile: "financial" }), financials: threeYears({ netIncome: 100, totalEquity: 1100 }, { tangibleBookValue: 1000, rote: 13, sharesOutstanding: 100 }) });
     runStreamMock.mockImplementation(async () => ({ stopReason: "end_turn", hitIterationCap: false, servedBy: null, text: "```json\n" + JSON.stringify(MODEL_JSON) + "\n```", messages: [] }));
     await runValuationPhase({ ...ctx("valuation"), grounding: buildGroundingPromptContext([], dataset, 10, "EUR", [], null, "financial") }, channel().ch);
     expect(runStreamMock.mock.calls).toHaveLength(5);
@@ -565,6 +565,31 @@ describe("runValuationPhase — five valuations, the median one kept", () => {
     const { sent } = await runFive([answers(20), noNumbers, answers(22), answers(23), answers(24)]);
     expect(sent.slice(0, 5)).toEqual([1, 2, 3, 4, 5].map((done) => ({ type: "sample", done, total: 5 })));
     expect(sent.slice(5)).toEqual([{ type: "done", analysisId: "an1" }]);
+  });
+
+  it("on two fiscal years still needs three valuations: with two the run fails and can be retried, with three it says it cannot", async () => {
+    const thin = { ...extract, financials: extract.financials.slice(-2) };
+    const five = async (endings: Array<(call: SampleCall) => void>) => {
+      const calls = openCalls();
+      const { sent, ch } = channel();
+      const phase = runValuationPhase({ ...ctx("valuation"), grounding: buildGroundingPromptContext([], thin, 10, "EUR", [], null) }, ch);
+      await settle();
+      calls[0].options.onFirstEvent?.();
+      await settle();
+      for (const [i, end] of endings.entries()) {
+        end(calls[i]);
+        await settle();
+      }
+      return { outcome: await phase, sent };
+    };
+    const failed = await five([answers(20), noNumbers, answers(22), noNumbers, noNumbers]);
+    expect(failed.outcome).toBe("no_valuation");
+    expect(failed.sent.at(-1)).toMatchObject({ type: "error", retryable: true });
+    expect(store.finishValuationPhase).not.toHaveBeenCalled();
+
+    const closed = await five([answers(20), noNumbers, answers(22), noNumbers, answers(24)]);
+    expect(closed.sent.at(-1)).toEqual({ type: "done", analysisId: "an1" });
+    expect(store.finishValuationPhase).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ unvaluable: ["data_insufficient"], mosPercent: 0 }));
   });
 
   it("logs one line per valuation: the JSON of one that arrived, the reason of one that was lost", async () => {

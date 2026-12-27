@@ -27,6 +27,9 @@ yahooFinance.quoteSummary(ticker, { modules: ["summaryDetail", "defaultKeyStatis
 - **`assetProfile` null for non-US tickers**: always guard with `assetProfile?.sector ?? null`
 - **Price history is `yahooFinance.chart(symbol, { period1, interval: "1d" })`** (`getPriceHistory`, 2026-11-28): `quotes` carries one row per trading day, some with a null `close` (dropped), `meta.currency` the currency; never pass `validateResult: false` (AGENTS.md gotcha #19). Closes come as floats (`12.340000152587891`): round at display. Cached for an hour by `lib/price-history.ts` (valutazione.md § 2.10).
 - **`yahooFinance.quote()` returns undefined**: always null-check — `if (!quote) throw new Error(...)`
+- **`quoteType`** (`QuoteResponse.quoteType`, 2026-12-27): `EQUITY` for a share; seen too `ETF` and `CRYPTOCURRENCY`. `isShare` (`lib/report/valuability.ts`) refuses whatever Yahoo states to be something else, and lets `null` through. The research, a new Deep Value run, a lot and a watchlist item ask it.
+- **`quoteWithin(ticker, ms = 4000)`** (`lib/quote-within.ts`): the quote for a write that must not depend on Yahoo, null on a failure or after 4 s.
+- **`E2E_NO_YAHOO=1`** makes `getQuote` throw at once, before the retries: the e2e environment sets it (`buildIsolatedEnv`), because the browser's stubs do not cover a quote the server asks for. A server started by hand for a real run must not have it.
 - **Quote prices are in the stock's native currency**: ENI.MI price is in EUR, AAPL in USD, an LSE line often in GBp (pence). Don't assume USD, and weigh a quote against a saved value only through `sameCurrency` (inside `readValuation`, `lib/report/valuation-read.ts`; `comparablePrice` for the report's own columns): `GBp` is not `GBP`, and there is no conversion. `Intl.NumberFormat` does read `GBp` as `GBP`, so a pence quote formatted as currency shows `£7,000.00` (2026-10-29, not fixed).
 
 ### Blind spots of the quote route

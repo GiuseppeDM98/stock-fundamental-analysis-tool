@@ -9,6 +9,10 @@
 //
 // A row without a complete valuation block (legacy, or a JSON that failed to parse) gets
 // the plain Markdown fallback: no quote fetch, no margin card, no checks card, no analyst panel.
+//
+// One that says it cannot value the stock shows why and what was tried, its report, the checks
+// and the dataset: no margin or reliability of a verdict it does not give, no dividend yields
+// on a refused valuation, no lenses (they would second numbers nobody stands behind).
 import { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "@/context/language-context";
 import ReportShell, { type VerdictLabels } from "@/components/report/report-shell";
@@ -26,7 +30,7 @@ import { lensSideWords } from "@/lib/i18n/lens-side";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { requiredMethods } from "@/lib/grounding/method-rule";
 import { parseUpdateFacts } from "@/lib/report/update-facts";
-import { readValuation } from "@/lib/report/valuation-read";
+import { readUnvaluable, readValuation } from "@/lib/report/valuation-read";
 import type { DeepValueResult } from "@/components/report/types";
 import type { GroundedFinancials } from "@/types/grounding";
 import type { AnalystAngle, SavedAnalysis } from "@/types/analysis";
@@ -165,6 +169,7 @@ function ValuationBody({
   // reliability, on the row the panel re-reads.
   // Without a price the read still carries the margin, the valuations' range and a reliability
   // (one signal fewer), and no verdict.
+  const unvaluable = readUnvaluable(analysis);
   const read = readValuation(analysis, ready ? { price: ready.value, currency: ready.currency } : null);
   // Only to keep the verdict's place in the header while the quote loads: never shown.
   const placeholderRead =
@@ -200,6 +205,7 @@ function ValuationBody({
         read={read}
         verdictLabels={verdictLabels}
         placeholderRead={placeholderRead}
+        unvaluable={unvaluable}
         producedBy={producedByCommand(loadedAnalysis.aiModel)}
         labels={{
           recapTableTitle: t("recapTableTitle"),
@@ -243,7 +249,7 @@ function ValuationBody({
       {/* The dividend outlook, between the valuation's readings and the raw data below: a
           dataset with a DPS above 0, or a path (or a non-payer) the model declared. A run
           that reported only zeros and declared nothing has no card. */}
-      {hasDividendOutlook(result, groundingExtract) && (
+      {!unvaluable && hasDividendOutlook(result, groundingExtract) && (
         <div className="mt-4">
           <DividendOutlook
             result={result}
@@ -263,7 +269,7 @@ function ValuationBody({
         </div>
       )}
 
-      <AnalystPanel
+      {!unvaluable && <AnalystPanel
         analysisId={analysisId}
         ticker={ticker}
         mosPercent={mosPercent}
@@ -285,7 +291,7 @@ function ValuationBody({
         currentPrice={ready?.value ?? null}
         currency={ready?.currency ?? result.currency}
         priceSource={ready?.source ?? "live"}
-      />
+      />}
     </>
   );
 }

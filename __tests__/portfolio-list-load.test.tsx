@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Position } from "@/types/portfolio";
 
 const fetchSnapshotsMock = vi.fn();
@@ -32,6 +32,8 @@ vi.mock("@/lib/earnings-client", () => ({
 }));
 
 import PortfolioList from "@/components/portfolio-list";
+import { createPosition } from "@/lib/portfolio";
+import { notValuable } from "./unvaluable-test-helpers";
 
 describe("PortfolioList — initial load", () => {
   beforeEach(() => {
@@ -349,5 +351,57 @@ describe("PortfolioList — a holding without a quote", () => {
     await screen.findAllByText(/110[.,]00/);
     expect(screen.queryByText("Price n/a")).not.toBeInTheDocument();
     expect(screen.queryByText(/Not in these totals/)).not.toBeInTheDocument();
+  });
+});
+
+describe("PortfolioList — a holding whose newest analysis could not value it", () => {
+  // The older one is worth 100, under the price of 110: alone it would fire the exit signal.
+  const older = { id: "an1", ticker: "ORNT", companyName: "Orient Co", reportMd: "", mosPercent: 0, fairValueBull: 130, fairValueBase: 100, fairValueBear: 70, valuationMethod: "DCF", currency: "EUR", createdAt: "2026-09-01T00:00:00.000Z" };
+  beforeEach(() => {
+    fetchSnapshotsMock.mockRejectedValue(new Error("no history"));
+    fetchAnalysesMock.mockResolvedValue([notValuable({ ticker: "ORNT" }), older]);
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ regularMarketPrice: 110, regularMarketChange: 1, regularMarketChangePercent: 0.9, currency: "EUR" }) })));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    fetchAnalysesMock.mockResolvedValue([]);
+  });
+
+  it("has no exit signal, and the badge in place of the verdict and of its «MoS 0%»", async () => {
+    render(<PortfolioList />);
+    fireEvent.click(await screen.findByText(/2 saved analyses/));
+    await screen.findAllByText(/110[.,]00/);
+    // Once where the verdict stands, once on its own line of the history.
+    expect(screen.getAllByText("NOT VALUABLE")).toHaveLength(2);
+    expect(screen.getByText("the valuations are more than 50% apart")).toBeInTheDocument();
+    expect(screen.queryByText(/At Fair Value/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(BUY|WATCH|OVER FV)$/)).not.toBeInTheDocument();
+    const [line, olderLine] = screen.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/analyses/"));
+    expect(line).not.toHaveTextContent("MoS");
+    expect(olderLine).toHaveTextContent("MoS 0% · FV base EUR 100");
+  });
+
+  it("the form cannot be cancelled while the lot is being saved: it would be created all the same", async () => {
+    vi.mocked(createPosition).mockReturnValueOnce(new Promise(() => {}));
+    render(<PortfolioList />);
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add Position" }));
+    const form = document.querySelector("form")!;
+    const inputs = form.querySelectorAll("input");
+    [[0, "ORNX"], [2, "Orice Test"], [3, "25"], [4, "10"]].forEach(([i, value]) => fireEvent.change(inputs[i as number], { target: { value } }));
+    const cancel = within(form).getByRole("button", { name: "Cancel" });
+    expect(cancel).toBeEnabled();
+    fireEvent.submit(form);
+    await waitFor(() => expect(cancel).toBeDisabled());
+  });
+
+  it("the form says in words that a fund cannot be held", async () => {
+    vi.mocked(createPosition).mockRejectedValueOnce(new Error("not a share"));
+    render(<PortfolioList />);
+    fireEvent.click(await screen.findByRole("button", { name: "+ Add Position" }));
+    const form = document.querySelector("form")!;
+    const inputs = form.querySelectorAll("input");
+    [[0, "ETFX"], [2, "Fondo Inventato"], [3, "25"], [4, "10"]].forEach(([i, value]) => fireEvent.change(inputs[i as number], { target: { value } }));
+    fireEvent.submit(form);
+    expect(await screen.findByText("This instrument is not a company's share: the app does not value it, so it was not added.")).toBeInTheDocument();
   });
 });

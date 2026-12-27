@@ -22,6 +22,7 @@ import { ANALYST_COLUMNS } from "@/lib/report/consensus";
 import { canRetry, retryPlanOf, RUN_RETRY_AFTER_MS } from "@/lib/report/run-status";
 import { COMMAND_MODEL_PREFIX } from "@/lib/report/produced-by";
 import { readSavedResult, type Phase1Quote } from "@/lib/report/parse-deep-value-json";
+import type { UnvaluableReason } from "@/lib/report/valuability";
 import { AnalysisRunConflict, AnalysisRunNotFound } from "@/lib/analysis-run-errors";
 import type { AnalystAngle } from "@/types/analysis";
 import type { DeepValuePhase } from "@/types/ai-run";
@@ -279,17 +280,20 @@ export const VALUATION_MEMO_MAX_CHARS = 4000;
  * method and sector are trimmed to their columns, the currency kept only as a bare ISO 4217
  * code ("EUR (euro)" would mislabel every figure it travels with). The row stays running:
  * every reader skips it until the report is written.
+ * With `unvaluable` reasons the three buy-price columns stay empty and the margin is 0: the
+ * numbers are attempts, and only resultJson holds them.
  * @returns rows touched: 0 when the row was deleted or a newer request owns it.
  */
-export async function finishValuationPhase(handle: RunHandle, { result, memo, mosPercent }: { result: AnalystResult; memo: string; mosPercent: number }): Promise<number> {
+export async function finishValuationPhase(handle: RunHandle, { result, memo, mosPercent, unvaluable }: { result: AnalystResult; memo: string; mosPercent: number; unvaluable: UnvaluableReason[] }): Promise<number> {
+  const isValued = unvaluable.length === 0;
   const { count } = await db.analysis.updateMany({
     where: attemptWhere(handle),
     data: {
       resultJson: JSON.stringify(result),
-      mosPercent,
-      fairValueBull: result.bull.fairValue,
-      fairValueBase: result.base.fairValue,
-      fairValueBear: result.bear.fairValue,
+      mosPercent: isValued ? mosPercent : 0,
+      fairValueBull: isValued ? result.bull.fairValue : null,
+      fairValueBase: isValued ? result.base.fairValue : null,
+      fairValueBear: isValued ? result.bear.fairValue : null,
       valuationMethod: result.method.slice(0, 40),
       currency: /^[A-Z]{3}$/.test(result.currency) ? result.currency : null,
       sector: result.sector ? result.sector.slice(0, 80) : null,

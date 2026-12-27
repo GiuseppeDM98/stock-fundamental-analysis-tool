@@ -4,6 +4,7 @@ import { parseDeepValueJson } from "@/lib/report/parse-deep-value-json";
 import { parseSseEvent } from "@/lib/sse-reader";
 import type { AiRunEvent } from "@/types/ai-run";
 import { makeExtract, makeFinancialsRow, makeMeta } from "./grounding-test-helpers";
+import { NOT_VALUABLE_RESULT } from "./unvaluable-test-helpers";
 
 const runStreamMock = vi.fn();
 const userFindUnique = vi.fn();
@@ -176,6 +177,14 @@ describe("POST /api/ai/deep-value/verify — a lens needs a finished analysis wi
     analysisFindFirst.mockResolvedValue(null);
     const res = await POST(blindPhase());
     expect(res.status).toBe(404);
+    expect(runStreamMock).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 on an analysis that could not value the stock: it has no numbers to second", async () => {
+    analysisFindFirst.mockResolvedValue(analysisRow({ resultJson: JSON.stringify(NOT_VALUABLE_RESULT) }));
+    const res = await POST(blindPhase());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "analysis not valuable" });
     expect(runStreamMock).not.toHaveBeenCalled();
   });
 

@@ -15,9 +15,10 @@ import {
   fetchDividendTotals,
 } from "@/lib/portfolio";
 import { ReliabilityBadge } from "@/components/report/reliability-badge";
+import { UnvaluableBadge, UnvaluableLine } from "@/components/report/unvaluable-badge";
 import { formatEstimate } from "@/lib/format-estimate";
 import { getExitSignal } from "@/lib/report/latest-analysis";
-import { readLatestValuation } from "@/lib/report/valuation-read";
+import { readLatest, readUnvaluable } from "@/lib/report/valuation-read";
 import { VERDICT_BADGE } from "@/lib/report/verdict";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
 import { fetchAnalyses } from "@/lib/analyses";
@@ -100,7 +101,8 @@ const inputClass =
 // ─── Ticker Analyses Inline ───────────────────────────────────────────────────
 
 // Collapsible list of saved analyses for a ticker, shown inside each portfolio row: open, it
-// starts with the verdict of the newest valued one and how far it can be trusted.
+// starts with the verdict of the newest valued one and how far it can be trusted, or with
+// «NOT VALUABLE» when the newest could not value the ticker (then there is no exit signal).
 // When the current price has reached the base fair value of the most recent analysis,
 // an exit signal banner is shown inside the collapse prompting a review.
 function TickerAnalysesInline({
@@ -119,8 +121,10 @@ function TickerAnalysesInline({
   if (analyses.length === 0) return null;
 
   const exitSignal = getExitSignal(currentPrice, quoteCurrency, analyses);
-  // The verdict every other page shows for the ticker, of its newest valued analysis.
-  const read = readLatestValuation(analyses, { price: currentPrice, currency: quoteCurrency });
+  // The verdict every other page shows for the ticker, of its newest finished analysis that
+  // has values or says it cannot be valued.
+  const speaks = readLatest(analyses, { price: currentPrice, currency: quoteCurrency });
+  const read = speaks.kind === "valued" ? speaks.read : null;
   const verdict = read?.verdict ?? null;
 
   return (
@@ -164,19 +168,25 @@ function TickerAnalysesInline({
               <ReliabilityBadge reliability={read?.reliability ?? null} />
             </p>
           )}
+          {speaks.kind === "unvaluable" && (
+            <div className="mb-1.5">
+              <UnvaluableLine reasons={speaks.read.reasons} />
+            </div>
+          )}
           {/* A history, one line per analysis: each report's own base in its own currency,
-              never a verdict (that is the badge above, on the newest valued one). */}
+              never a verdict (that is the badge above, on the newest of them). */}
           <ul className="space-y-1 pl-2 border-l border-slate-700">
             {analyses.map((a) => {
               // A no-break space: the currency never parts from its figure at a line end.
               const unit = a.currency ? `${a.currency}\u00a0` : "";
+              const unvaluable = readUnvaluable(a);
               return (
                 <li key={a.id} className="text-xs text-slate-400">
                   <a
                     href={`/analyses/${a.id}`}
                     className="hover:text-slate-200 transition"
                   >
-                    {formatDate(a.createdAt)} · MoS {a.mosPercent}%
+                    {formatDate(a.createdAt)} · {unvaluable ? <UnvaluableBadge reasons={unvaluable.reasons} /> : `MoS ${a.mosPercent}%`}
                     {a.fairValueBase != null && (
                       a.mosPercent > 0
                         ? ` · Buy Target ${unit}${formatEstimate(a.fairValueBase, locale)} · FV ${unit}${formatEstimate(grossUpToIntrinsic(a.fairValueBase, a.mosPercent / 100), locale)}`
@@ -494,7 +504,8 @@ function AddPositionModal({ onClose, onSave, existingPositions, prefill }: AddPo
       });
       onSave(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("errorFailedSave"));
+      const message = err instanceof Error ? err.message : t("errorFailedSave");
+      setError(message === "not a share" ? t("notAShareNotAdded") : message);
     } finally {
       setSaving(false);
     }
@@ -641,7 +652,8 @@ function AddPositionModal({ onClose, onSave, existingPositions, prefill }: AddPo
             <button
               type="button"
               onClick={onClose}
-              className="tap rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-muted transition hover:border-slate-500 hover:text-slate-100"
+              disabled={saving}
+              className="tap rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-muted transition hover:border-slate-500 hover:text-slate-100 disabled:opacity-50"
             >
               {t("cancelBtn")}
             </button>
@@ -796,7 +808,8 @@ function ClosePositionModal({ position, currentPrice, onCancel, onClosed }: Clos
             <button
               type="button"
               onClick={onCancel}
-              className="tap rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-muted transition hover:border-slate-500 hover:text-slate-100"
+              disabled={saving}
+              className="tap rounded-lg border border-slate-700 px-4 py-2.5 text-sm text-muted transition hover:border-slate-500 hover:text-slate-100 disabled:opacity-50"
             >
               {t("cancelBtn")}
             </button>

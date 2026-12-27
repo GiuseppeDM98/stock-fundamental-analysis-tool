@@ -3,7 +3,8 @@
 import { describe, it, expect } from "vitest";
 import { VALUATION_CONTRACT } from "@/lib/ai/valuation-constants";
 import { candidateFromText, closeValuation, type CloseContext, type ValuationCandidate } from "@/lib/report/valuation-close";
-import { makeExtract, makeFinancialsRow, makeMeta } from "./grounding-test-helpers";
+import { emptyRowSources } from "@/types/dataset";
+import { makeExtract, makeMeta, threeYears } from "./grounding-test-helpers";
 
 /** A valuation answer: a memo, then the JSON, with the three intrinsic values around `base`. */
 function answer(base: number, overrides: Record<string, unknown> = {}): string {
@@ -26,7 +27,7 @@ function candidate(base: number, index: number, overrides: Record<string, unknow
 }
 
 const CONTEXT: CloseContext = {
-  extract: makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }), financials: [makeFinancialsRow({ fiscalYear: 2025, revenue: 1000 })] }),
+  extract: makeExtract({ meta: makeMeta({ reportingCurrency: "EUR", units: "millions" }), financials: threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }, { sharesOutstanding: 100 }) }),
   currentPrice: 10,
   currency: "EUR",
   updateNotesMd: null,
@@ -55,13 +56,16 @@ describe("candidateFromText", () => {
 
 describe("closeValuation", () => {
   it("keeps the median of five whole, with the margin the code computes and the run's facts", () => {
-    const candidates = [18, 10, 14, 16, 12].map((base, i) => candidate(base, i + 1));
+    const candidates = [16, 12, 14, 15, 13].map((base, i) => candidate(base, i + 1));
     const closed = closeValuation(candidates, CONTEXT, 3);
     expect(closed).not.toBeNull();
-    // The third by index declared 14, the median of 10, 12, 14, 16, 18.
+    // The third by index declared 14, the median of 12, 13, 14, 15, 16.
     expect(closed!.chosenIndex).toBe(3);
     expect(closed!.memo).toBe("Memo of the valuation at 14.");
-    expect(closed!.result.run?.samples.map((s) => s.base)).toEqual([10, 12, 14, 16, 18]);
+    expect(closed!.result.run?.samples.map((s) => s.base)).toEqual([12, 13, 14, 15, 16]);
+    expect(closed!.unvaluable).toEqual([]);
+    expect(closed!.result.run).not.toHaveProperty("unvaluable");
+    expect(closed!.result.run).not.toHaveProperty("dataWeak");
     expect(closed!.result.run?.profile).toBe("operating");
     expect(closed!.result.contract).toBe(VALUATION_CONTRACT);
     // The margin is the code's: the result carries it, and the buy prices are written with it.
@@ -100,5 +104,58 @@ describe("closeValuation", () => {
     // Three in all, but two currencies: no group of three.
     expect(closeValuation([...two, candidate(100, 3, { currency: "USD" })], CONTEXT, 3)).toBeNull();
     expect(closeValuation([], CONTEXT, 1)).toBeNull();
+  });
+});
+
+describe("closeValuation — «I cannot value it»", () => {
+  const SHARES_IN_NOTES = '## Results\n\n```json\n{"riskFree":null,"beta":null,"netDebt":null,"sharesOutstanding":{"value":100,"asOf":null,"source":null}}\n```';
+  const withYears = (financials: CloseContext["extract"]["financials"]): CloseContext => ({ ...CONTEXT, extract: { ...CONTEXT.extract, financials } });
+
+  it("keeps the median as an attempt when the valuations are too far apart: no margin, no buy price, no judgments", () => {
+    const judgments = { cyclicality: "high", predictability: "low", note: "Una frase." };
+    const closed = closeValuation([4, 5, 6, 7.5, 9].map((base, i) => candidate(base, i + 1, { judgments })), CONTEXT, 3)!;
+    expect(closed.unvaluable).toEqual(["samples_disagree"]);
+    expect(closed.mosPercent).toBe(0);
+    expect(closed.memo).toBe("Memo of the valuation at 6.");
+    const { result } = closed;
+    expect(result.run).toEqual({ samples: expect.any(Array), failedGates: [], profile: "operating", unvaluable: ["samples_disagree"] });
+    expect(result.run?.samples).toHaveLength(5);
+    expect(result).not.toHaveProperty("marginOfSafety");
+    expect(result).not.toHaveProperty("judgments");
+    expect(result.contract).toBe(VALUATION_CONTRACT);
+    // As declared: nothing was taken off it.
+    expect(result.base).toMatchObject({ intrinsic: 6, fairValue: 6 });
+  });
+
+  it("weighs the base and the second method of the valuation it keeps", () => {
+    const negative = closeValuation([-2, -2, -2].map((base, i) => candidate(base, i + 1)), CONTEXT, 3)!;
+    expect(negative.unvaluable).toEqual(["value_not_positive"]);
+    const far = (intrinsicPerShare: number) => ({ crossCheck: { method: "EV/EBITDA", intrinsicPerShare, reconciliation: "Lontani." } });
+    const three = (cross: number) => closeValuation([10, 10, 10].map((base, i) => candidate(base, i + 1, far(cross))), CONTEXT, 3)!;
+    expect(three(17).unvaluable).toEqual(["methods_far"]);
+    expect(three(16).unvaluable).toEqual([]);
+  });
+
+  it("on two fiscal years needs its three valuations like any other, then says what was missing", () => {
+    const thin = withYears(CONTEXT.extract.financials.slice(-2));
+    expect(closeValuation([candidate(10, 1), candidate(11, 2)], thin, 3)).toBeNull();
+    const closed = closeValuation([candidate(10, 1), candidate(11, 2), candidate(12, 3)], thin, 3)!;
+    expect(closed.unvaluable).toEqual(["data_insufficient"]);
+    expect(closed.result.run?.dataGaps).toEqual(["few_years"]);
+  });
+
+  it("knows the shares the web update found: a dataset without them is then complete", () => {
+    const noShares = withYears(threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }));
+    const three = [10, 11, 12].map((base, i) => candidate(base, i + 1));
+    expect(closeValuation(three, noShares, 3)!.result.run?.dataGaps).toEqual(["rows_missing"]);
+    expect(closeValuation(three, { ...noShares, updateNotesMd: SHARES_IN_NOTES }, 3)!.unvaluable).toEqual([]);
+  });
+
+  it("records what is thin in the data of a valuation it accepts", () => {
+    const unopened = { kind: "web" as const, url: "https://example.com/bilancio", title: "Bilancio", asOf: null, blockId: null, verified: false };
+    const financials = threeYears({ revenue: 1000, ebitda: 200, freeCashFlow: 100 }, { sharesOutstanding: 100, sources: { ...emptyRowSources(), cashFlow: unopened } });
+    const closed = closeValuation([10, 11, 12].map((base, i) => candidate(base, i + 1)), withYears(financials), 3)!;
+    expect(closed.unvaluable).toEqual([]);
+    expect(closed.result.run?.dataWeak).toEqual(["unverified_sources"]);
   });
 });

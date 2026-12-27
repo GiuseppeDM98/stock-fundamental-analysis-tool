@@ -7,7 +7,7 @@
 // 2026-12-25 says only that the user chose its margin.
 import { useLanguage } from "@/context/language-context";
 import { LEVEL_KEY, RELIABILITY_REASON_KEY } from "@/components/report/reliability-badge";
-import type { RunFacts } from "@/components/report/types";
+import type { DataWeakness, RunFacts } from "@/components/report/types";
 import { formatEstimate } from "@/lib/format-estimate";
 import { methodKey } from "@/lib/grounding/method-family";
 import type { Translations } from "@/lib/i18n/translations";
@@ -26,6 +26,12 @@ const FACTOR_KEY: Record<MosFactorCode, keyof Translations> = {
   small_cap: "mosFactorSmallCap",
   cyclical: "mosFactorCyclical",
   unpredictable: "mosFactorUnpredictable",
+};
+
+const DATA_WEAKNESS_KEY: Record<DataWeakness, keyof Translations> = {
+  unverified_sources: "dataWeakUnverifiedSources",
+  history_short: "dataWeakHistoryShort",
+  check_unavailable: "dataWeakCheckUnavailable",
 };
 
 /** A fraction in percent, written as the card's title writes its own: "54%", in Italian "54 %". */
@@ -105,7 +111,15 @@ export function MarginReliabilityCard({ read, result }: { read: ValuationRead; r
             ) : (
               <ul className="space-y-0.5">
                 {reliability.reasons.map((reason) => (
-                  <li key={reason}>{t(RELIABILITY_REASON_KEY[reason])}</li>
+                  <li key={reason}>
+                    {t(RELIABILITY_REASON_KEY[reason])}
+                    {/* Thin in three ways: the reader is told which. */}
+                    {reason === "data_weak" && (
+                      <ul className="mt-0.5 space-y-0.5 pl-3 text-xs text-muted">
+                        {result.run?.dataWeak?.map((weakness) => <li key={weakness}>{t(DATA_WEAKNESS_KEY[weakness])}</li>)}
+                      </ul>
+                    )}
+                  </li>
                 ))}
               </ul>
             )}

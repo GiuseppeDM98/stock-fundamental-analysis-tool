@@ -4,12 +4,13 @@ import type { DeepValueResult } from "./types";
 import { useLanguage } from "@/context/language-context";
 import { formatEstimate } from "@/lib/format-estimate";
 import { comparablePrice, currencyMismatch } from "@/lib/report/latest-analysis";
-import type { ValuationRead } from "@/lib/report/valuation-read";
+import type { UnvaluableRead, ValuationRead } from "@/lib/report/valuation-read";
 import { VERDICT_BADGE, type Verdict } from "@/lib/report/verdict";
 import MethodBadges from "./method-badges";
 import { ReliabilityBadge } from "./reliability-badge";
 import FairValueCards from "./fair-value-cards";
 import RecapTable from "./recap-table";
+import { UnvaluableCard } from "./unvaluable-card";
 import ReportBody from "./report-body";
 
 type Labels = {
@@ -53,6 +54,9 @@ type Props = {
   // verdict line is laid out unseen, so the range beside it stays put when the quote comes, or
   // moves by the difference when the verdict or the distance reads otherwise.
   placeholderRead?: ValuationRead | null;
+  // The analysis says it cannot value the stock: its reasons and what it tried take the place
+  // of the value cards, the recap and the verdict.
+  unvaluable?: UnvaluableRead | null;
   // The model of the Claude Code session that wrote the analysis (the /deep-value command);
   // only the saved page knows it, the live panel runs the app's own calls.
   producedBy?: string | null;
@@ -71,7 +75,8 @@ export type VerdictLabels = {
 
 // Full "equity research PDF" report layout — masthead, method/sector badges,
 // fair-value cards, the AI's Markdown body, the recap table, and a disclaimer
-// footer. Used identically by the live streaming panel (once analysis
+// footer; one card with the reasons instead of the values on an analysis that could not value
+// the stock. Used identically by the live streaming panel (once analysis
 // completes) and the saved-analysis detail page, so both surfaces render the
 // same report, each with the verdict of its saved row. The `.print-report` wrapper is the scoping class the
 // print stylesheet (app/print.css) targets — everything inside it is what
@@ -90,6 +95,7 @@ export default function ReportShell({
   read,
   verdictLabels,
   placeholderRead,
+  unvaluable,
   producedBy,
 }: Props) {
   const { locale } = useLanguage();
@@ -157,36 +163,42 @@ export default function ReportShell({
         )}
       </div>
 
-      <FairValueCards
-        result={result}
-        currentPrice={weighablePrice}
-        mosPercent={mosPercent}
-        scenarioLabels={{ bull: labels.bullLabel, base: labels.baseLabel, bear: labels.bearLabel }}
-        fvShort={labels.fvShort}
-        samplesRange={read?.samplesRange}
-      />
+      {unvaluable ? (
+        <UnvaluableCard read={unvaluable} result={result} />
+      ) : (
+        <FairValueCards
+          result={result}
+          currentPrice={weighablePrice}
+          mosPercent={mosPercent}
+          scenarioLabels={{ bull: labels.bullLabel, base: labels.baseLabel, bear: labels.bearLabel }}
+          fvShort={labels.fvShort}
+          samplesRange={read?.samplesRange}
+        />
+      )}
 
       <div className="card break-inside-avoid print:border print:border-slate-300 print:bg-white print:shadow-none">
         <ReportBody markdown={markdown} />
       </div>
 
-      <RecapTable
-        result={result}
-        currentPrice={weighablePrice}
-        mosPercent={mosPercent}
-        title={labels.recapTableTitle}
-        currentPriceLabel={labels.recapCurrentPrice}
-        bearLabel={labels.bearLabel}
-        baseLabel={labels.baseLabel}
-        bullLabel={labels.bullLabel}
-        scenarioHeader={labels.scenarioHeader}
-        vsPriceHeader={labels.vsPriceHeader}
-        buyTargetHeader={labels.buyTargetHeader}
-        fairValueHeader={labels.fairValueHeader}
-        fvShort={labels.fvShort}
-        samplesRange={read?.samplesRange}
-      />
-      {isCurrencyMismatch && (
+      {!unvaluable && (
+        <RecapTable
+          result={result}
+          currentPrice={weighablePrice}
+          mosPercent={mosPercent}
+          title={labels.recapTableTitle}
+          currentPriceLabel={labels.recapCurrentPrice}
+          bearLabel={labels.bearLabel}
+          baseLabel={labels.baseLabel}
+          bullLabel={labels.bullLabel}
+          scenarioHeader={labels.scenarioHeader}
+          vsPriceHeader={labels.vsPriceHeader}
+          buyTargetHeader={labels.buyTargetHeader}
+          fairValueHeader={labels.fairValueHeader}
+          fvShort={labels.fvShort}
+          samplesRange={read?.samplesRange}
+        />
+      )}
+      {!unvaluable && isCurrencyMismatch && (
         <p className="text-xs text-muted">
           {labels.recapCurrencyMismatch} ({priceCurrency || "?"} · {result.currency || "?"})
         </p>

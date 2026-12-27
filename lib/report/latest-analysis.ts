@@ -1,14 +1,16 @@
 // "Which saved analysis speaks for a ticker" and "what the verdict is measured against",
 // for the callers that ask one question at a time. Every function here is a thin reading of
 // readValuation (lib/report/valuation-read.ts), where the rule is written once: the newest
-// FINISHED analysis with a full triple, its own valuation and no lens's, a price only in the
+// FINISHED analysis with a full triple (unless a newer one could not value the ticker), its own valuation and no lens's, a price only in the
 // analysis's own currency. Pure — shared by client and server.
 import type { SavedAnalysis } from "@/types/analysis";
 import { sameCurrency } from "@/lib/grounding/currency";
 import type { Verdict } from "@/lib/report/verdict";
 import { readLatestValuation, readValuation, type Reliability } from "@/lib/report/valuation-read";
 
-/** The newest FINISHED analysis that carries a full bull/base/bear triple, or null. */
+/** The analysis whose values speak for the ticker: the newest FINISHED one with a full
+ *  bull/base/bear triple, or null, also when a newer one says it cannot value the ticker
+ *  (readLatest tells the two apart). */
 export function latestAnalysisWithValues(analysesNewestFirst: SavedAnalysis[]): SavedAnalysis | null {
   return readLatestValuation(analysesNewestFirst, null)?.analysis ?? null;
 }
@@ -61,8 +63,8 @@ export type ExitSignal = {
 /** The portfolio's exit signal: a value investor's margin of safety is exhausted once the
  *  price reaches the INTRINSIC base (before the MoS discount, not the stored buy target,
  *  or the alert would fire at the entry price) of the same basis the /analyses verdict
- *  uses, on the newest analysis with fair values, and only on a quote in that analysis's
- *  currency. */
+ *  uses, on the analysis that speaks for the ticker (none, when the newest could not value
+ *  it), and only on a quote in that analysis's currency. */
 export function getExitSignal(
   currentPrice: number | null | undefined,
   quoteCurrency: string | null | undefined,

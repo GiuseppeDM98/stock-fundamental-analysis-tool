@@ -94,6 +94,10 @@ export type Gate = {
   // SOLELY numbers/years, same contract as ReconciliationWarning.detail — t() has no
   // interpolation, translatable prose lives in the UI layer, never here.
   detail: string;
+  // On an "unavailable" gate alone: the check applies to this company and this method, and could
+  // not be made because the DATASET lacks a figure. Never for a declaration the model left out,
+  // nor for a check that does not apply. Not shown: dataWeaknessOf (lib/report/reliability.ts) reads it.
+  missingData?: true;
 };
 
 export type PostCheck = {
@@ -386,7 +390,8 @@ function checkBasisSame({ dataset, basis }: DatasetContext, base: Scenario | und
   if (!dataset) return unavailableNoDataset("basis_same");
   if (baseOffEbitda) return { code: "basis_same", status: "unavailable", detail: NOT_EV_EBITDA };
   if (basis.kE == null || basis.adjustedEvEbitda == null) {
-    return { code: "basis_same", status: "unavailable", detail: "kE unavailable" };
+    // With a declared bridge the method is on EBITDA for certain; without one the model's is missing.
+    return { code: "basis_same", status: "unavailable", detail: "kE unavailable", ...(base?.bridge && { missingData: true as const }) };
   }
   const adjMedian = basis.adjustedEvEbitda.median;
   const rawMedian = adjMedian / basis.kE;
@@ -593,7 +598,7 @@ function checkCrossCheckBasis(result: ParsedAnalystResult, { dataset, basis }: D
     return { code: "cross_check_basis", status: "unavailable", detail: NOT_EV_EBITDA };
   }
   if (basis.kE == null || basis.adjustedEvEbitda == null) {
-    return { code: "cross_check_basis", status: "unavailable", detail: "kE unavailable" };
+    return { code: "cross_check_basis", status: "unavailable", detail: "kE unavailable", ...(result.crossCheck.bridge && { missingData: true as const }) };
   }
   const adjMedian = basis.adjustedEvEbitda.median;
   const rawMedian = adjMedian / basis.kE;
@@ -882,7 +887,8 @@ function checkImpliedReturn(result: ParsedAnalystResult, required: RequiredMetho
  *  dataset in thousands is off by a factor of a thousand everywhere. */
 function checkUnitsMatch(result: ParsedAnalystResult, dataset: GroundedFinancials | null): Gate {
   if (!dataset) return unavailableNoDataset("units_match");
-  if (!result.units || !dataset.meta.units) return { code: "units_match", status: "unavailable", detail: "units undeclared" };
+  if (!dataset.meta.units) return { code: "units_match", status: "unavailable", detail: "units undeclared", missingData: true };
+  if (!result.units) return { code: "units_match", status: "unavailable", detail: "units undeclared" };
   return { code: "units_match", status: result.units === dataset.meta.units ? "pass" : "fail", detail: `${result.units} vs ${dataset.meta.units}` };
 }
 

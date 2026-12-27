@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import type { DigestItem } from "@/lib/email";
+import type { DigestItem, ValuedItem } from "@/lib/email";
 
 const sent: { items: DigestItem[] }[] = [];
 const rows = vi.hoisted(() => ({ analyses: [] as unknown[] }));
@@ -23,6 +23,7 @@ vi.mock("@/lib/db", () => ({
 }));
 
 import { runWatchlistAnalysisForUser } from "@/lib/watchlist-analysis";
+import { notValuable } from "./unvaluable-test-helpers";
 
 // Invented figures, margin 25: the report buys at 52.5 / 75 / 93.75 (worth 70 / 100 / 125);
 // three lenses at 60 / 90 / 105 (worth 80 / 120 / 140) stand beside it.
@@ -48,6 +49,13 @@ const ANALYSIS = {
   createdAt: new Date("2026-10-02T00:00:00.000Z"),
 };
 
+/** The one card sent, of a ticker its analysis values. */
+function valuedItem(): ValuedItem {
+  const [item] = sent.at(-1)!.items;
+  if (item.kind !== "valued") throw new Error("the card is not a valued one");
+  return item;
+}
+
 function stubQuote(price: number, currency = "EUR") {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ regularMarketPrice: price, currency }) })));
 }
@@ -65,7 +73,7 @@ describe("the watchlist digest's rows", () => {
     stubQuote(95);
     await runWatchlistAnalysisForUser("u1");
 
-    const item = sent[0].items[0];
+    const item = valuedItem();
     expect(item.fairValueBear).toBeCloseTo(70, 10);
     expect(item.fairValueBase).toBeCloseTo(100, 10);
     expect(item.fairValueBull).toBeCloseTo(125, 10);
@@ -84,7 +92,7 @@ describe("the watchlist digest's rows", () => {
     stubQuote(0, "USD");
     await runWatchlistAnalysisForUser("u1");
 
-    const item = sent[0].items[0];
+    const item = valuedItem();
     expect(item.verdict).toBeNull();
     expect(item.upside).toBeNull();
     expect(item.currencyMismatch).toBe(false);
@@ -95,11 +103,33 @@ describe("the watchlist digest's rows", () => {
     vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 400, json: async () => ({ error: "No price available on Yahoo Finance for this ticker.", regularMarketPrice: 95, currency: "EUR" }) })));
     await runWatchlistAnalysisForUser("u1");
 
-    const item = sent[0].items[0];
+    const item = valuedItem();
     expect(item.currentPrice).toBeNull();
     expect(item.verdict).toBeNull();
     expect(item.upside).toBeNull();
     expect(item.currencyMismatch).toBe(false);
+  });
+
+  it("a ticker whose latest analysis could not value it has its reasons, and nothing of the older one", async () => {
+    stubQuote(60);
+    rows.analyses = [{ ...notValuable({ id: "nv", ticker: "PNGL" }), createdAt: new Date("2026-10-20T00:00:00.000Z") }, ANALYSIS];
+    await runWatchlistAnalysisForUser("u1");
+    const [item] = sent[0].items;
+    expect(item).toEqual({
+      kind: "unvaluable",
+      reasons: ["samples_disagree"],
+      ticker: "PNGL",
+      companyName: "Pangolino Test Co",
+      currency: "EUR",
+      priceCurrency: "EUR",
+      currentPrice: 60,
+      analysisDate: "2026-10-20T00:00:00.000Z",
+      holdingShares: null,
+      holdingWeightedAvgCost: null,
+      holdingCurrency: null,
+      nextEarningsDate: null,
+      earningsConfidence: null,
+    });
   });
 
   it("carries the reliability of the verdict, and none without a price to give one", async () => {
@@ -113,11 +143,11 @@ describe("the watchlist digest's rows", () => {
     for (const [currency, reliability] of [["EUR", "low"], ["USD", null]] as const) {
       stubQuote(60, currency);
       await runWatchlistAnalysisForUser("u1");
-      expect(sent.at(-1)!.items[0].reliability).toBe(reliability);
+      expect(valuedItem().reliability).toBe(reliability);
     }
     rows.analyses = [ANALYSIS];
     stubQuote(60);
     await runWatchlistAnalysisForUser("u1");
-    expect(sent.at(-1)!.items[0].reliability).toBeNull();
+    expect(valuedItem().reliability).toBeNull();
   });
 });

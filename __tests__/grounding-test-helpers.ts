@@ -43,6 +43,12 @@ export function makeFinancialsRow(overrides: Partial<FiscalYearFinancials> & { f
   };
 }
 
+/** Fiscal years 2023–2025, the last with `last` on top of `each`: what a valuation needs not to
+ *  end «not valuable» for want of data. The two before carry `each` alone. */
+export function threeYears(each: Partial<FiscalYearFinancials>, last: Partial<FiscalYearFinancials> = {}): FiscalYearFinancials[] {
+  return [2023, 2024, 2025].map((fiscalYear) => makeFinancialsRow({ ...each, ...(fiscalYear === 2025 ? last : {}), fiscalYear }));
+}
+
 export function makeMultiplesRow(overrides: Partial<FiscalYearMultiples> & { fiscalYear: number }): FiscalYearMultiples {
   return {
     evEbitda: null,

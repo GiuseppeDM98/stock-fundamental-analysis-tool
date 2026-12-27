@@ -18,8 +18,9 @@ import {
 } from "@/lib/ai/deep-value-prompts";
 import { datasetProfile, formatMethodRuleForPrompt, requiredMethods } from "@/lib/grounding/method-rule";
 import type { GroundingPromptContext } from "@/lib/grounding/prompt-format";
-import { REPORT_START_MARKER, readSavedResult, resultJsonForPrompt } from "@/lib/report/parse-deep-value-json";
+import { REPORT_START_MARKER, hasFullTriple, readSavedResult, resultJsonForPrompt } from "@/lib/report/parse-deep-value-json";
 import { parseUpdateFacts, stripUpdateFacts } from "@/lib/report/update-facts";
+import { unvaluableLines } from "@/lib/report/valuability";
 import type { ValuationProfile } from "@/types/grounding";
 
 /** One request as text: what the app sends as `system` and `messages`. */
@@ -108,6 +109,9 @@ export function valuationRequest(run: RunTexts, profile: ValuationProfile): Requ
 export function reportRequest(run: RunTexts, part: 1 | 2): RequestText {
   if (!run.resultJson) throw new Error("valuation missing");
   const updateNotes = run.updateNotesMd ?? "";
+  const saved = readSavedResult(run.resultJson);
+  // The measures behind the reasons, written here: the JSON of the prompt carries no `run`.
+  const unvaluable = saved?.run?.unvaluable && hasFullTriple(saved) ? unvaluableLines(saved.run, saved, run.grounding.extract) : undefined;
   const firstMessage = buildReportUserPrompt({
     ticker: run.ticker,
     currentPrice: run.currentPrice,
@@ -123,10 +127,11 @@ export function reportRequest(run: RunTexts, part: 1 | 2): RequestText {
     resultJson: resultJsonForPrompt(run.resultJson),
     memo: run.valuationMemo ?? "",
     // The rule the valuation was made under, also when the dataset's profile was corrected since.
-    methodRuleText: methodRuleText(run.grounding, readSavedResult(run.resultJson)?.run?.profile ?? datasetProfile(run.grounding.extract), updateNotes),
+    methodRuleText: methodRuleText(run.grounding, saved?.run?.profile ?? datasetProfile(run.grounding.extract), updateNotes),
+    unvaluable,
   });
   return {
-    system: buildReportSystemPrompt({ language: run.language, mosPercent: run.mosPercent }),
+    system: buildReportSystemPrompt({ language: run.language, mosPercent: run.mosPercent, unvaluable: unvaluable != null }),
     messages:
       part === 2
         ? [

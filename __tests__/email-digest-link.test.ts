@@ -1,9 +1,10 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { renderWatchlistDigestHtml, type DigestItem } from "@/lib/email";
+import { renderWatchlistDigestHtml, type UnvaluableItem, type ValuedItem } from "@/lib/email";
 
 // Round, invented figures: buy target 80 on a fair value of 100.
-function item(ticker: string): DigestItem {
+function item(ticker: string): ValuedItem {
   return {
+    kind: "valued",
     ticker,
     companyName: `${ticker} Co`,
     method: "DCF",
@@ -58,7 +59,7 @@ describe("renderWatchlistDigestHtml — text the user typed", () => {
 describe("renderWatchlistDigestHtml — the earnings countdown", () => {
   // Noon, so the calendar day is the same in every time zone a suite runs in.
   const now = new Date("2026-10-29T12:00:00");
-  const withEarnings = (date: string): DigestItem => ({ ...item("ENI.MI"), nextEarningsDate: date, earningsConfidence: "confirmed" });
+  const withEarnings = (date: string): ValuedItem => ({ ...item("ENI.MI"), nextEarningsDate: date, earningsConfidence: "confirmed" });
 
   it("should count the days from the date it is given, not from the clock", () => {
     const render = (date: string) => renderWatchlistDigestHtml({ runDate: "2026-10-29", items: [withEarnings(date)], now });
@@ -96,5 +97,44 @@ describe("renderWatchlistDigestHtml — link to the stock page", () => {
     const html = renderWatchlistDigestHtml({ runDate: "2026-10-29", items: [item("ENI.MI")] });
 
     expect(html).toContain('href="http://localhost:3000/stocks/ENI.MI"');
+  });
+});
+
+describe("renderWatchlistDigestHtml — a ticker that could not be valued", () => {
+  const notValued = (overrides: Partial<UnvaluableItem> = {}): UnvaluableItem => ({
+    kind: "unvaluable",
+    reasons: ["data_insufficient", "methods_far"],
+    ticker: "NVAL",
+    companyName: "Cormorano & Figli",
+    currency: "EUR",
+    priceCurrency: "EUR",
+    currentPrice: 8,
+    analysisDate: "2026-10-10T00:00:00.000Z",
+    holdingShares: 50,
+    holdingWeightedAvgCost: 10,
+    holdingCurrency: "EUR",
+    nextEarningsDate: null,
+    earningsConfidence: null,
+    ...overrides,
+  });
+  const cardOf = (overrides?: Partial<UnvaluableItem>) => renderWatchlistDigestHtml({ runDate: "2026-10-29", items: [notValued(overrides)] });
+
+  it("says so, why, and gives no value, no verdict and no buy target", () => {
+    const html = cardOf();
+    expect(html).toContain("NON SO VALUTARLA");
+    expect(html).toContain("I dati non bastano per valutarla · i due metodi distano più del 60%");
+    expect(html).toContain("Cormorano &amp; Figli");
+    expect(html).toContain("€8.00");
+    expect(html).toContain('href="http://localhost:3000/stocks/NVAL"');
+    expect(html).not.toContain("Buy target (");
+    expect(html).not.toContain(">Bear</th>");
+    for (const word of [">BUY<", ">WATCH<", ">SOPRA FV<", "affidabilità"]) expect(html).not.toContain(word);
+  });
+
+  it("keeps the holding, with a P&L only in the lots' own currency", () => {
+    expect(cardOf()).toContain("-20.0%");
+    const mixed = cardOf({ holdingCurrency: "USD" });
+    expect(mixed).toContain("In portafoglio");
+    expect(mixed).not.toContain("-20.0%");
   });
 });

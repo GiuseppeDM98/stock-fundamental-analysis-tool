@@ -3,7 +3,7 @@
 // the whole text the model reads, on one invented dataset (fixtures/dataset-fenicottero.ts).
 // Since 2026-11-22 a Deep Value run is four requests: the web update (7), the valuation
 // (1, 2, 9 on a regulated company that pays out most of what it earns, 10 on a bank) and the report in two
-// halves (8).
+// halves (8), or (11) where the run could not value the stock.
 //
 // Regenerated only when a spec declares it, with `-u` and the diff read section by section
 // and reported in that session's notes. Any other diff is a regression: a change to a shared
@@ -25,6 +25,7 @@ import {
   buildAnalystReconcileUserPrompt,
   buildAnalystFinalUserPrompt,
 } from "@/lib/ai/deep-value-prompts";
+import { reportRequest } from "@/lib/ai/deep-value-requests";
 import { formatMethodRuleForPrompt, requiredMethods } from "@/lib/grounding/method-rule";
 import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
 import type { UpdateFacts } from "@/lib/report/update-facts";
@@ -176,6 +177,35 @@ describe("Deep Value prompts on a dataset — golden", () => {
       })
     ).toMatchSnapshot();
     expect(buildReportContinuationPrompt({ language: "Italiano" })).toMatchSnapshot();
+  });
+});
+
+describe("Deep Value report of an analysis that could not value the stock — golden", () => {
+  it("(11) report: system prompt and first message, as the request builds them, with no buy price to name", () => {
+    const attempt = (intrinsic: number) => ({ fairValue: intrinsic, intrinsic });
+    const samples = [4, 5, 6, 7.5, 9].map((base) => ({ method: "EV/EBITDA", bear: base - 2, base, bull: base + 2 }));
+    const resultJson = JSON.stringify({
+      method: "EV/EBITDA",
+      currency: "EUR",
+      bull: attempt(8),
+      base: attempt(6),
+      bear: attempt(4),
+      crossCheck: { method: "DCF", intrinsicPerShare: 7, reconciliation: "I flussi partono da un anno debole." },
+      run: { samples, failedGates: [], profile: "operating", unvaluable: ["samples_disagree"] },
+    });
+    const run = { ticker: "FNCT.MI", companyName: "Fenicottero Holding", language: "Italiano", currentDate: CURRENT_DATE, currentPrice: PRICE, currency: "EUR", grounding: CONTEXT, updateNotesMd: UPDATE_NOTES, resultJson, valuationMemo: MEMO, reportMd: "## 1. Panoramica", mosPercent: 0 };
+    const { system, messages } = reportRequest(run, 1);
+    const user = messages[0].content;
+    expect(system).toMatchSnapshot();
+    expect(user).toMatchSnapshot();
+    expect(user).toContain("- the run's valuations are more than 50% apart (lowest 4.00, highest 9.00)");
+    // Named once, to say there is none; and no figure to take for one.
+    expect(system.match(/buy target/gi)).toEqual(["buy target"]);
+    expect(system).toContain("There is no buy target:");
+    expect(user).not.toMatch(/buy target|fairValue|MoS/i);
+    // Both halves send the same prefix.
+    expect(reportRequest(run, 2).messages[0].content).toBe(user);
+    expect(reportRequest(run, 2).system).toBe(system);
   });
 });
 

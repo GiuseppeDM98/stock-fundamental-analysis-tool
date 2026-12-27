@@ -14,7 +14,8 @@
  *     groundingJson, an analysis with all three analyst lenses filled
  *     in the older format (JSON block at the top, no resultJson) plus an older save of
  *     the same ticker (grouping, evolution diff), a bank valued on its tangible book, on a web
- *     dataset with a bank's rows, an old-format analysis with no JSON block
+ *     dataset with a bank's rows, an analysis that could not value its stock (NVAL) and one
+ *     whose only doubt is thin data (DWEK), an old-format analysis with no JSON block
  *     and no grounding (must still open), a sacrificial analysis and position for the
  *     authorization spec, open and closed positions (some with a capital-gains tax rate),
  *     watchlist items, six portfolio snapshots, one earnings estimate, one advisor session.
@@ -52,7 +53,7 @@ import { UNIT_SCALE } from "../lib/report/units";
 import { VALUATION_CONTRACT } from "../lib/ai/valuation-constants";
 import { pasteSource } from "../lib/grounding/merge";
 import { emptyRowSources, PROFILE_FIELDS, type DataSource, type FinancialDataset, type ResearchMeta } from "../types/dataset";
-import type { GroundingBlock } from "../types/grounding";
+import type { GroundingBlock, ValuationProfile } from "../types/grounding";
 import type { SnapshotData, SnapshotEntry } from "../types/portfolio";
 
 export * from "../e2e/support/fixtures";
@@ -586,6 +587,200 @@ const BANK_UPDATE_FACTS = {
   sharesOutstanding: { value: 100, asOf: "2026-06-30", source: "https://example.com/bank-half-year" },
 };
 
+// The two below stand on one invented annual report, opened by the research.
+const PLAIN_REPORT_PAGE: DataSource = {
+  kind: "web",
+  url: "https://ir.titoli-inventati.example/bilancio-2025",
+  title: "Annual report 2025",
+  asOf: "2026-03",
+  blockId: null,
+  verified: true,
+};
+
+type PlainCompany = {
+  ticker: string;
+  profile: ValuationProfile;
+  profileReason: string;
+  revenue: number;
+  ebitda: number;
+  freeCashFlow: number;
+  netDebt: number;
+  /** The provider's EV/EBITDA of the last years, oldest first; the years before have none. */
+  evEbitda: number[];
+};
+
+/** Three identical fiscal years (EUR millions, 100 shares, no dividend): what sets the two
+ *  analyses apart is their valuation, never a trend in the figures. */
+function plainWebDataset(company: PlainCompany, createdAt: Date): FinancialDataset {
+  const years = [2023, 2024, 2025];
+  return {
+    meta: {
+      reportingCurrency: "EUR",
+      units: "millions",
+      latestPeriodLabel: "FY2025",
+      fiscalYearEnd: "December",
+      profile: company.profile,
+      profileSource: "decider",
+      profileReason: company.profileReason,
+    },
+    financials: years.map((fiscalYear) => ({
+      fiscalYear,
+      revenue: company.revenue,
+      ebitda: company.ebitda,
+      ebit: null,
+      netIncome: null,
+      eps: null,
+      totalEquity: null,
+      minorityInterest: null,
+      totalDebt: null,
+      cashAndEquivalents: null,
+      netDebt: company.netDebt,
+      sharesDiluted: 100,
+      cfo: null,
+      capex: null,
+      depreciationAmortization: null,
+      freeCashFlow: company.freeCashFlow,
+      dividendsPerShare: null,
+      ...NO_PROFILE_ROWS,
+      sources: { ...emptyRowSources(), income: { ...PLAIN_REPORT_PAGE }, balance: { ...PLAIN_REPORT_PAGE }, cashFlow: { ...PLAIN_REPORT_PAGE } },
+    })),
+    multiples: years.slice(-company.evEbitda.length).map((fiscalYear, i) => ({
+      fiscalYear,
+      evEbitda: company.evEbitda[i],
+      evSales: null,
+      pe: null,
+      pb: null,
+      fcfYield: null,
+      dividendYield: null,
+      marketCap: null,
+      enterpriseValue: company.evEbitda[i] * company.ebitda,
+      source: { ...PLAIN_REPORT_PAGE },
+    })),
+    estimates: [],
+    peers: [],
+    datasetMeta: { ticker: company.ticker, createdAt: createdAt.toISOString(), origin: "web", pasteDatasetId: null, webDatasetId: null },
+  };
+}
+
+// NVAL (Cormorano Nebbia): a DCF whose flows never grow, so each scenario is flow / 8% less 200
+// of debt, over 100 shares: 48 → 4, 64 → 6, 80 → 8. The five valuations run from 4 to 9 on a
+// median of 6 (83% apart): the code kept the numbers as an attempt, with no margin, and the buy
+// price columns are empty.
+const UNVALUABLE_COMPANY: PlainCompany = {
+  ticker: TICKERS.unvaluable,
+  profile: "operating",
+  profileReason: "A maker of industrial components.",
+  revenue: 500,
+  ebitda: 100,
+  freeCashFlow: 64,
+  netDebt: 200,
+  evEbitda: [9, 9, 9],
+};
+const attemptScenario = (intrinsic: number, enterpriseValue: number, probability: number) => ({
+  fairValue: intrinsic,
+  intrinsic,
+  probability,
+  bridge: { driver: "Enterprise value from the DCF", driverValue: enterpriseValue, driverYear: 2025, netDebt: 200, minorities: 0, shares: 100, intrinsicPerShare: intrinsic },
+});
+const flatDcf = (flow: number, enterpriseValue: number) => ({ flows: [flow, flow, flow, flow, flow], discountRate: 8, terminalGrowth: 0, enterpriseValue });
+const UNVALUABLE_RESULT: DeepValueResult = {
+  method: "DCF",
+  sector: "Industrials",
+  currency: "EUR",
+  units: "millions",
+  bull: attemptScenario(8, 1000, 0.25),
+  base: attemptScenario(6, 800, 0.5),
+  bear: attemptScenario(4, 600, 0.25),
+  assumptions: { wacc: 8, roic: 9, terminalGrowth: 0 },
+  crossCheck: {
+    method: "EV/EBITDA",
+    intrinsicPerShare: 7,
+    reconciliation: "The multiple of its own history prices a recovery the flat cash flow does not show.",
+    bridge: { driver: "EBITDA", driverValue: 100, driverYear: 2025, multiple: 9, netDebt: 200, minorities: 0, shares: 100 },
+  },
+  costOfCapital: GROUNDED_LEVERS.costOfCapital,
+  dcf: { flowKind: "FCFF", perimeter: "group", firstYear: 2026, bull: flatDcf(80, 1000), base: flatDcf(64, 800), bear: flatDcf(48, 600) },
+  // The flow over the rate, less the debt.
+  sensitivity: {
+    leverA: { name: "Free cash flow", values: [56, 64, 72] },
+    leverB: { name: "WACC", values: [7, 8, 9] },
+    intrinsicPerShare: [
+      [6, 5, 4.22],
+      [7.14, 6, 5.11],
+      [8.29, 7, 6],
+    ],
+  },
+  dividends: null,
+};
+const UNVALUABLE_RUN: RunFacts = {
+  samples: [4, 5, 6, 7.5, 9].map((base) => ({ method: "DCF", bear: base - 2, base, bull: base + 2 })),
+  failedGates: [],
+  profile: "operating",
+  unvaluable: ["samples_disagree"],
+};
+
+// DWEK (Ghiandaia Reti): a network with no regulated asset base in the dataset, on EV/EBITDA:
+// (200 × 7 / 8 / 9 − 400) / 100 = 10 / 12 / 14. Its one doubt is that the multiple has two
+// years of history: the samples are 7% apart, the DCF 4% away, no lens ran, and at 10 the
+// price stands well out of the scenarios' noise.
+const THIN_DATA_COMPANY: PlainCompany = {
+  ticker: TICKERS.thinData,
+  profile: "regulated",
+  profileReason: "A water network whose tariff is set by the regulator.",
+  revenue: 1000,
+  ebitda: 200,
+  freeCashFlow: 80,
+  netDebt: 400,
+  evEbitda: [7.8, 8],
+};
+const thinDataScenario = (multiple: number, intrinsic: number, probability: number) => ({
+  fairValue: intrinsic,
+  intrinsic,
+  probability,
+  bridge: { driver: "EBITDA", driverValue: 200, driverYear: 2025, multiple, netDebt: 400, minorities: 0, shares: 100, intrinsicPerShare: intrinsic },
+});
+const THIN_DATA_RESULT: DeepValueResult = {
+  method: "EV/EBITDA",
+  sector: "Utilities",
+  currency: "EUR",
+  units: "millions",
+  bull: thinDataScenario(9, 14, 0.25),
+  base: thinDataScenario(8, 12, 0.5),
+  bear: thinDataScenario(7, 10, 0.25),
+  assumptions: { wacc: 8, roic: 10, terminalGrowth: 1.5 },
+  crossCheck: { method: "DCF", intrinsicPerShare: 12.5, reconciliation: "The DCF sits slightly above the multiple: the allowed return outlasts the plan." },
+  costOfCapital: GROUNDED_LEVERS.costOfCapital,
+  leverBasis: { kind: "judgment", anchorValue: null, roe: null, growth: null, note: "Two years of history are too few to anchor on." },
+  sensitivity: {
+    leverA: { name: "EV/EBITDA multiple", values: [7, 8, 9] },
+    leverB: { name: "EBITDA 2025", values: [190, 200, 210] },
+    intrinsicPerShare: [
+      [9.3, 10, 10.7],
+      [11.2, 12, 12.8],
+      [13.1, 14, 14.9],
+    ],
+  },
+  dividends: null,
+};
+const THIN_DATA_RUN: RunFacts = {
+  samples: [11.6, 11.8, 12, 12.2, 12.4].map((base) => ({ method: "EV/EBITDA", bear: Number((base - 2).toFixed(1)), base, bull: Number((base + 2).toFixed(1)) })),
+  failedGates: [],
+  profile: "regulated",
+  dataWeak: ["history_short"],
+};
+const THIN_DATA_PRICE = 10;
+const THIN_DATA_JUDGMENTS: ValuationJudgments = { cyclicality: "medium", predictability: "medium", note: "The tariff is regulated, the volumes are not. The next review is not known yet." };
+// Scenarios 4 wide on a base of 12 (33%) and 1 billion of market value: the 15 of base alone.
+const THIN_DATA_MARGIN = computeMarginOfSafety({
+  intrinsic: { bear: 10, base: 12, bull: 14 },
+  crossCheckIntrinsic: 12.5,
+  samples: THIN_DATA_RUN.samples,
+  marketCap: THIN_DATA_PRICE * 100 * UNIT_SCALE.millions,
+  judgments: THIN_DATA_JUDGMENTS,
+});
+const THIN_DATA_PRICED = applyMarginOfSafety(THIN_DATA_RESULT, THIN_DATA_MARGIN.percent);
+const THIN_DATA_UPDATE_FACTS = { ...GROUNDED_UPDATE_FACTS, netDebt: { ...GROUNDED_UPDATE_FACTS.netDebt, value: 400 } };
+
 // Analyst-panel analysis (ORNT, USD, DCF, MoS 25%): intrinsic 220/180/130 → buy targets.
 const PANEL_RESULT: DeepValueResult = {
   method: "DCF",
@@ -795,6 +990,25 @@ async function seedDatasets(db: PrismaClient, today: Date): Promise<void> {
       createdAt: bankAt,
     },
   });
+  for (const [id, company] of [[IDS.datasetUnvaluable, UNVALUABLE_COMPANY], [IDS.datasetThinData, THIN_DATA_COMPANY]] as const) {
+    const createdAt = daysFrom(today, -2);
+    await db.financialDataset.create({
+      data: {
+        id,
+        userId: USER_A.id,
+        ticker: company.ticker,
+        origin: "web",
+        currency: "EUR",
+        units: "millions",
+        coverageLabel: "FY2025",
+        dataJson: JSON.stringify(plainWebDataset(company, createdAt)),
+        blocksJson: null,
+        warningsJson: "[]",
+        researchJson: JSON.stringify({ ...ORNT_RESEARCH, unverifiedSources: [] }),
+        createdAt,
+      },
+    });
+  }
   const userBAt = daysFrom(today, -1);
   await db.financialDataset.create({
     data: {
@@ -900,6 +1114,59 @@ async function seedAnalyses(db: PrismaClient, today: Date): Promise<void> {
       aiEffort: "high",
       aiThinking: true,
       createdAt: new Date("2026-09-10T10:00:00Z"),
+    },
+  });
+
+  // As closeValuation leaves it: the numbers kept as an attempt, no margin, no buy price.
+  await db.analysis.create({
+    data: {
+      id: IDS.analysisUnvaluable,
+      userId: USER_A.id,
+      runStatus: "done",
+      ticker: TICKERS.unvaluable,
+      companyName: DECOY.unvaluableCompany,
+      mosPercent: 0,
+      priceAtAnalysis: 8,
+      priceCurrency: "EUR",
+      valuationMethod: UNVALUABLE_RESULT.method,
+      datasetId: IDS.datasetUnvaluable,
+      reportMd: `${REPORT_START_MARKER}\n## 1. Overview\n\n${DECOY.unvaluableReport}: this analysis does not reach a value, because its valuations are too far apart.\n\n## 10. Summary\n\nA second year of orders would settle the cash flow the valuations disagree on.`,
+      resultJson: JSON.stringify({ ...sanitizeDeepValueResult(UNVALUABLE_RESULT), contract: VALUATION_CONTRACT, run: UNVALUABLE_RUN }),
+      currency: "EUR",
+      sector: UNVALUABLE_RESULT.sector,
+      reportLanguage: "English",
+      aiModel: "claude-opus-5-5",
+      aiEffort: "high",
+      aiThinking: true,
+      createdAt: new Date("2026-07-01T10:00:00Z"),
+    },
+  });
+
+  await db.analysis.create({
+    data: {
+      id: IDS.analysisThinData,
+      userId: USER_A.id,
+      runStatus: "done",
+      ticker: TICKERS.thinData,
+      companyName: DECOY.thinDataCompany,
+      mosPercent: THIN_DATA_MARGIN.percent,
+      priceAtAnalysis: THIN_DATA_PRICE,
+      priceCurrency: "EUR",
+      fairValueBull: THIN_DATA_PRICED.bull.fairValue,
+      fairValueBase: THIN_DATA_PRICED.base.fairValue,
+      fairValueBear: THIN_DATA_PRICED.bear.fairValue,
+      valuationMethod: THIN_DATA_RESULT.method,
+      datasetId: IDS.datasetThinData,
+      updateNotesMd: ["## Cost of capital", "", "- Ten-year yield at 3.5% — [source](https://example.com/yield)", "", "```json", JSON.stringify(THIN_DATA_UPDATE_FACTS, null, 2), "```"].join("\n"),
+      reportMd: deepValueReportJsonLast(THIN_DATA_PRICED, `## 1. Overview\n\n${DECOY.thinDataReport}: a water network with a stable EBITDA.\n\n## 10. Summary\n\nBase case EV/EBITDA 8.0x on FY2025 EBITDA.`),
+      resultJson: JSON.stringify({ ...sanitizeDeepValueResult({ ...THIN_DATA_PRICED, judgments: THIN_DATA_JUDGMENTS }), marginOfSafety: THIN_DATA_MARGIN, contract: VALUATION_CONTRACT, run: THIN_DATA_RUN }),
+      currency: "EUR",
+      sector: THIN_DATA_RESULT.sector,
+      reportLanguage: "English",
+      aiModel: "claude-opus-5-5",
+      aiEffort: "high",
+      aiThinking: true,
+      createdAt: new Date("2026-07-02T10:00:00Z"),
     },
   });
 
@@ -1104,8 +1371,8 @@ async function seedPositions(db: PrismaClient): Promise<void> {
 }
 
 async function seedWatchlist(db: PrismaClient): Promise<void> {
-  // mosPercent is a column no code reads any more (2026-12-25). The two analysed tickers hold
-  // 10%, which is neither analysis's margin: a reader left on it would show 10 for 20 and 25.
+  // mosPercent is a column no code reads any more (2026-12-25). The analysed tickers with
+  // 10% have another margin in their analysis: a reader left on it would show 10 for 20 and 25.
   await db.watchlistItem.createMany({
     data: [
       { userId: USER_A.id, ticker: TICKERS.grounded, companyName: DECOY.groundedCompany, mosPercent: 0.1, notes: DECOY.watchlistNote, addedAt: new Date("2026-09-16T08:00:00Z") },
@@ -1113,6 +1380,8 @@ async function seedWatchlist(db: PrismaClient): Promise<void> {
       { userId: USER_A.id, ticker: TICKERS.watchOnly, companyName: DECOY.watchlistOnlyCompany, mosPercent: 0.3, addedAt: new Date("2026-09-25T08:00:00Z") },
       // Only unfinished runs on this ticker: the watchlist shows it with no verdict.
       { userId: USER_A.id, ticker: TICKERS.cut, companyName: DECOY.cutCompany, mosPercent: 0.25, addedAt: new Date("2026-09-27T08:00:00Z") },
+      // Its latest analysis could not value it.
+      { userId: USER_A.id, ticker: TICKERS.unvaluable, companyName: DECOY.unvaluableCompany, mosPercent: 0.25, addedAt: new Date("2026-09-28T08:00:00Z") },
     ],
   });
 }

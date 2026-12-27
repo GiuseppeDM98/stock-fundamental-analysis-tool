@@ -20,9 +20,10 @@ import { VERDICT_BADGE, VERDICT_TEXT, type Verdict } from "@/lib/report/verdict"
 import { priceDigits } from "@/lib/format";
 import { formatEstimate } from "@/lib/format-estimate";
 import { ReliabilityBadge } from "@/components/report/reliability-badge";
+import { UnvaluableBadge, UnvaluableLine } from "@/components/report/unvaluable-badge";
 import { grossUpToIntrinsic } from "@/lib/report/valuation";
 import { presentAnalysts } from "@/lib/report/consensus";
-import { readLatestValuation } from "@/lib/report/valuation-read";
+import { readLatest, readUnvaluable } from "@/lib/report/valuation-read";
 import { sameCurrency } from "@/lib/grounding/currency";
 import { computeEvolutionChain, type Evolution, type SourceDelta } from "@/lib/report/evolution";
 import { EarningsBadge } from "@/components/earnings-badge";
@@ -179,14 +180,21 @@ function AnalysisRow({
   const { locale } = useLanguage();
   const dash = "—";
   const fmtFv = (v?: number | null) => (v != null ? formatEstimate(v, locale) : dash);
+  const unvaluable = readUnvaluable(analysis);
 
   return (
     <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-700/40 bg-slate-800/50 px-3 py-2">
       <div className="flex min-w-0 flex-wrap items-center gap-3 text-xs text-slate-400">
         <span className="shrink-0 text-slate-500">{formatDate(analysis.createdAt)}</span>
-        <span className="shrink-0 text-red-400 tabular-nums">{bearLabel} {fmtFv(analysis.fairValueBear)}</span>
-        <span className="shrink-0 text-slate-300 tabular-nums">{baseLabel} {fmtFv(analysis.fairValueBase)}</span>
-        <span className="shrink-0 text-emerald-400 tabular-nums">{bullLabel} {fmtFv(analysis.fairValueBull)}</span>
+        {unvaluable ? (
+          <UnvaluableBadge reasons={unvaluable.reasons} />
+        ) : (
+          <>
+            <span className="shrink-0 text-red-400 tabular-nums">{bearLabel} {fmtFv(analysis.fairValueBear)}</span>
+            <span className="shrink-0 text-slate-300 tabular-nums">{baseLabel} {fmtFv(analysis.fairValueBase)}</span>
+            <span className="shrink-0 text-emerald-400 tabular-nums">{bullLabel} {fmtFv(analysis.fairValueBull)}</span>
+          </>
+        )}
         {analysis.mosPercent > 0 && (
           <span className="shrink-0 text-slate-600">MoS {analysis.mosPercent}%</span>
         )}
@@ -316,10 +324,13 @@ function TickerGroup({
   // The newest save drives the header, the link, the history, the earnings nudge and the
   // sorts; the valuation (ruler, verdict, marks, table, reliability, percentage) comes from
   // one read of the newest save WITH fair values against the quote — the same read as the
-  // watchlist, the digest and the portfolio exit signal (lib/report/valuation-read.ts).
+  // watchlist, the digest and the portfolio exit signal (lib/report/valuation-read.ts). When
+  // the newest says it cannot value the ticker, there is no valuation to show, older ones included.
   const latest = analyses[0];
   const older = analyses.slice(1);
-  const read = readLatestValuation(analyses, { price: currentPrice, currency: quoteCurrency });
+  const speaks = readLatest(analyses, { price: currentPrice, currency: quoteCurrency });
+  const read = speaks.kind === "valued" ? speaks.read : null;
+  const unvaluable = speaks.kind === "unvaluable" ? speaks.read : null;
   const valued = read?.analysis ?? null;
   const mos = (valued?.mosPercent ?? 0) / 100;
 
@@ -440,6 +451,7 @@ function TickerGroup({
                 </span>
               )}
               {verdict && <ReliabilityBadge reliability={read?.reliability ?? null} />}
+              {unvaluable && <UnvaluableBadge reasons={unvaluable.reasons} />}
             </div>
           )}
 
@@ -448,6 +460,8 @@ function TickerGroup({
             <p className="mt-1 text-xs text-slate-500">
               {formatDate(latest.createdAt)}
               {latest.mosPercent > 0 && ` · MoS ${latest.mosPercent}%`}
+              {/* No ruler to read it on: the price stays in words. */}
+              {unvaluable && currentPrice != null && ` · ${t("currentPriceLabel")} ${formatPrice(currentPrice, quoteCurrency)}`}
             </p>
           )}
         </button>
@@ -563,6 +577,8 @@ function TickerGroup({
               />
               {read?.lensRange && <LensRangeLine range={read.lensRange} base={read.intrinsic.base} mos={mos} level={level} />}
             </>
+          ) : unvaluable ? (
+            <UnvaluableLine reasons={unvaluable.reasons} />
           ) : (
             <p className="text-xs text-slate-500">{t("noValuationData")}</p>
           )}
@@ -773,11 +789,11 @@ export default function AnalysesList() {
       if (q && !matchesTicker && !matchesCompany) continue;
 
       // Filter by Under FV: the tickers whose card reads BUY, by the same read as the card
-      // (newest save with fair values; its lenses beside it; a quote in the analysis's
+      // (the newest finished save that has values, or none when it could not value the stock; a quote in the analysis's
       // currency). A price exactly on the buy target is a buy, and stays.
       if (underFvOnly) {
-        const read = readLatestValuation(group, { price: currentPrices[ticker], currency: quoteCurrencies[ticker] });
-        if (read?.verdict !== "buy") continue;
+        const speaks = readLatest(group, { price: currentPrices[ticker], currency: quoteCurrencies[ticker] });
+        if (speaks.kind !== "valued" || speaks.read.verdict !== "buy") continue;
       }
 
       filtered.push([ticker, group]);

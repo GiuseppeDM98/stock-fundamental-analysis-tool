@@ -28,6 +28,7 @@ import { DEEP_VALUE_PHASES } from "@/types/ai-run";
 import { buildGroundingPromptContext } from "@/lib/grounding/prompt-format";
 import { datasetProfile } from "@/lib/grounding/method-rule";
 import { readSavedResult } from "@/lib/report/parse-deep-value-json";
+import { runBlockers } from "@/lib/report/valuability";
 import { getFinancialDataset } from "@/lib/datasets/store";
 import { normalizeTicker } from "@/lib/ticker";
 import { createSseChannel, sseResponse } from "@/lib/ai/sse";
@@ -125,6 +126,10 @@ async function prepareNewRun(userId: string, body: z.infer<typeof newRunSchema>)
   const twinBefore = await findTwinRun(userId, key, profile);
   if (twinBefore) return alreadyRunning(twinBefore);
   const quote = await getQuote(body.ticker);
+  // Not a share, or a profile nobody confirmed: no judgment on the stock, so nothing is saved.
+  // The panel's button says the same; a continuation is not asked again.
+  const blockers = runBlockers(stored.dataset, quote.quoteType);
+  if (blockers.length > 0) return NextResponse.json({ error: "run blocked", blockers }, { status: 400 });
   const twinAfter = await findTwinRun(userId, key, profile);
   if (twinAfter) return alreadyRunning(twinAfter);
   const input = {

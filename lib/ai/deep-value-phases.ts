@@ -324,7 +324,7 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
 
   // Both report requests carry the rationale, so the store cuts a long one.
   if (closed.memo.length > VALUATION_MEMO_MAX_CHARS) console.warn("[deep-value] memo truncated", closed.memo.length);
-  if ((await finishValuationPhase(claimed, { result: closed.result, memo: closed.memo, mosPercent: closed.mosPercent })) === 0) return sendGone(ctx, ch);
+  if ((await finishValuationPhase(claimed, { result: closed.result, memo: closed.memo, mosPercent: closed.mosPercent, unvaluable: closed.unvaluable })) === 0) return sendGone(ctx, ch);
   ch.send({ type: "done", analysisId: claimed.id });
   return candidates.find((c) => c.index === closed.chosenIndex)?.stopReason ?? "unknown";
 }

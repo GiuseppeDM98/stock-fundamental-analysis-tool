@@ -432,6 +432,16 @@ describe("the facts of the run, written by the server beside the valuation", () 
     expect(resultJsonForPrompt("not json")).toBe("not json");
   });
 
+  it("takes the buy prices off a valuation the code did not accept, and off no other", () => {
+    const scenario = (intrinsic: number) => ({ fairValue: intrinsic, intrinsic });
+    const base = { method: "DCF", currency: "EUR", bull: scenario(8), base: scenario(6), bear: scenario(4) };
+    const samples = [{ method: "DCF", bear: 4, base: 6, bull: 8 }];
+    const sent = (run: object) => JSON.parse(resultJsonForPrompt(JSON.stringify({ ...base, run: { samples, failedGates: [], ...run } })));
+    expect(sent({ unvaluable: ["samples_disagree"] })).toEqual({ method: "DCF", currency: "EUR", bull: { intrinsic: 8 }, base: { intrinsic: 6 }, bear: { intrinsic: 4 } });
+    expect(sent({})).toEqual(base);
+    expect(sent({ unvaluable: [] })).toEqual(base);
+  });
+
   it("names what pays a dividend as an amount per share, with the part of it paid out", () => {
     const year = (cover?: object) => ({ year: 2027, bull: 0.32, base: 0.31, bear: 0.29, ...(cover && { cover }) });
     const dividends = (path: object[]) => JSON.parse(resultJsonForPrompt(JSON.stringify({ method: "EV/EBITDA", dividends: { coverKind: "fcf", path } }))).dividends.path;

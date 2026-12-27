@@ -150,10 +150,13 @@ export function isYahooUserMessage(error: unknown): boolean {
  */
 export async function getQuote(ticker: string): Promise<QuoteResponse> {
   try {
+    // The e2e suite never reaches the network: its browser stubs do not cover a quote the
+    // server asks for, and each would cost the retries. Checked before them, on every call.
+    if (process.env.E2E_NO_YAHOO === "1") throw new Error(NOT_FOUND_MESSAGE);
     const quote = await withRetry(() => yahooFinance.quote(ticker));
 
     if (!quote) {
-      throw new Error("Ticker not found or unavailable on Yahoo Finance.");
+      throw new Error(NOT_FOUND_MESSAGE);
     }
 
     const price = Number(quote.regularMarketPrice);
@@ -174,6 +177,7 @@ export async function getQuote(ticker: string): Promise<QuoteResponse> {
       regularMarketChangePercent: Number(quote.regularMarketChangePercent ?? 0),
       marketCap: Number.isFinite(quote.marketCap as number) ? Number(quote.marketCap) : null,
       sharesOutstanding: Number.isFinite(quote.sharesOutstanding as number) ? Number(quote.sharesOutstanding) : null,
+      quoteType: typeof quote.quoteType === "string" ? quote.quoteType : null,
       fetchedAt: new Date().toISOString()
     };
   } catch (error) {

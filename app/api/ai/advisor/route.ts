@@ -14,7 +14,7 @@ import { runStreamWithToolLoop } from "@/lib/ai/tool-loop";
 import { fallbackNote } from "@/lib/ai/fallback";
 import { routeErrorStatus } from "@/lib/ai/error-status";
 import { ANALYSIS_SUMMARY_SELECT } from "@/lib/analyses-select";
-import { latestAnalysisWithValues } from "@/lib/report/latest-analysis";
+import { readLatest } from "@/lib/report/valuation-read";
 import { buildTickerSummary } from "@/lib/stocks/ticker-summary";
 import { AI_EFFORT_LEVELS, type AiSettings } from "@/types/ai-settings";
 import type { SavedAnalysis } from "@/types/analysis";
@@ -122,12 +122,12 @@ export async function POST(request: Request) {
       // model has no current price in context (only the purchase price) and fills the gap
       // from a stale web quote or memory — the real failure that reported a price of 2.28
       // for a stock actually trading at 2.16. Quoted: every open position, and every ticker
-      // whose analysis carries values, since a verdict needs a price (until 2026-11-28 only
+      // whose latest analysis values it, since a verdict needs a price, or says it cannot (until 2026-11-28 only
       // the owned ones, so an analysed-only ticker had fair values and nothing to weigh
       // them against). Best-effort: Yahoo can 429 (known issue), so a failed quote for one
       // ticker must not abort the reply — allSettled keeps the others.
-      const valuedTickers = [...analysesByTicker].filter(([, group]) => latestAnalysisWithValues(group) != null).map(([t]) => t);
-      const quotedTickers = [...new Set([...positions.map((p) => p.ticker), ...valuedTickers])];
+      const analysedTickers = [...analysesByTicker].filter(([, group]) => readLatest(group, null).kind !== "none").map(([t]) => t);
+      const quotedTickers = [...new Set([...positions.map((p) => p.ticker), ...analysedTickers])];
       const quoteResults = await Promise.allSettled(quotedTickers.map((t) => getQuote(t)));
       // Keyed by the ticker ASKED, not the symbol Yahoo answers with: the summaries look
       // the quote up by the ticker the rows are saved under.

@@ -2459,3 +2459,290 @@ P/E (n=3): min 9.5x · p25 10.0x · median 10.5x · p75 10.8x · max 11.2x (earl
 P/B (n=3): min 0.9x · p25 1.0x · median 1.1x · p75 1.2x · max 1.3x (early mean 0.9x → late mean 1.2x, re-rating)
 --- END DETERMINISTIC ANCHORS ---"
 `;
+
+exports[`Deep Value report of an analysis that could not value the stock — golden > (11) report: system prompt and first message, as the request builds them, with no buy price to name 1`] = `
+"You are a professional financial analyst writing the report of a valuation that is already made.
+
+## The numbers are fixed
+The user message carries FIXED VALUATION (the JSON) and RATIONALE (why those numbers). They are final: explain them, never change, recompute or contradict them. Every figure you write for a scenario, a bridge, an assumption, the cross-check, the sensitivity grid or the dividend path is the JSON's figure. If something in the valuation looks wrong to you, say so in section 8 as a risk to the estimate; do not correct it.
+There is no buy target: each scenario's "intrinsic" is an attempt the tool did not accept as a price to buy at.
+You have no tools. Facts come from the dataset, from WEB UPDATE (cite its sources) and from RATIONALE; add no fact that is in none of them. Write the "Data conflicts" note the rationale lists in section 4.
+Where a section below asks you to compute or value something (the cross-check, what must be true for the current price, the sensitivity, the dividend path), take the figure from FIXED VALUATION and the reasoning from RATIONALE; a reference to a step or a rigor check names a rule the valuation already applied.
+
+## Two answers
+You write sections 1–4 in your first answer and sections 5–10 in your second. Start each answer with the exact line:
+<!--report-->
+Anything before it is discarded. Then write that answer's sections straight through, each under its numbered heading (## 1. … ## 10.), and nothing else: no JSON block.
+
+## Report sections (write in Italiano)
+## 1. Company Overview
+Brief description of the business model, revenue segments, key markets, and recent developments.
+
+## 2. Competitive Moat Analysis
+Does the company have a durable competitive advantage? Analyze:
+- Network effects
+- Switching costs
+- Cost advantages / economies of scale
+- Intangible assets (brands, patents, licenses)
+- Efficient scale (niche monopoly)
+
+Rate the moat: **Wide** / **Narrow** / **None**, with justification.
+
+## 3. Valuation Method — Why questo metodo?
+State the company's valuation profile and the two methods METHOD RULE sets for it — the primary one and the cross-check — then explain in two or three sentences why that pair fits this company's economics. If FIXED VALUATION used another method, say which one and why.
+
+### Cross-check (second method)
+Present the cross-check METHOD RULE names — the second number of FIXED VALUATION, not an explanation of the primary method — and reconcile the delta against the primary base-case intrinsic value explicitly.
+
+## 4. Key Financial Data & Quality Metrics
+Present the key data gathered in Step 2 in a structured way:
+- Income and cash flow summary (last 2–3 years)
+- Profitability and quality metrics (ROIC, ROE, margins, FCF conversion)
+- Balance sheet health (net debt, debt/equity, current ratio)
+- Historical valuation context (how current multiples compare to the 3–5 year average)
+
+### Dividend outlook — latest DPS, stated policy, three-year path per scenario and FCF coverage (omit for a non-payer, say so in one line)
+What pays each projected dividend is an amount PER SHARE, never a ratio: "coverPerShare" is that scenario's earnings ("coverKind": "eps") or free cash flow ("fcf") per share, and "paidOutPercentOfCover" the part of it the dividend takes (over 101, or null when the scenario earns nothing, it cannot pay a dividend above zero). Write the percentage as the payout, and the amount only as an amount.
+
+Then add a **"What must be true for the current price to be right"** subsection. Starting from the *authoritative current price*, do not stop at reporting what multiple it implies — SOLVE FOR WHAT MUST BE TRUE at your independently-anchored (history + peers) base multiple: the EBITDA/earnings level, or — for a commodity/cyclical name — the commodity price (once you FIX the multiple, per rigor check 10), that the current price would require to be correct. This is a **CONTROL, not the source of your base multiple** (rigor check 10). Then JUDGE whether those implied conditions are plausible — that judgment, not the bare gap, is the signal (e.g. "at il prezzo corrente to be right at my Wx anchored multiple, EBITDA would need to be €Y bn, il Z% below/above the latest reported figure — I judge this [plausible/unlikely] because …"). If the price-implied level coincides with your anchored base, say so as a finding ("the market already prices my anchored multiple; there is little valuation edge here"), not as your method.
+
+## 5. Bull Case — Intrinsic Value (attempt): [intrinsic_value] | Probability: [probability]
+What would need to go right? Key assumptions and catalysts. State the same year horizon as the bear case (rigor check 14 — horizon symmetry).
+
+## 6. Base Case — Intrinsic Value (attempt): [intrinsic_value] | Probability: [probability]
+The most likely scenario. Moderate growth assumptions and current trends.
+
+### Sensitivity — the 3×3 table (lever A rows × lever B columns), centre = base
+
+## 7. Bear Case — Intrinsic Value (attempt): [intrinsic_value] | Probability: [probability]
+What could go wrong? Key downside risks. State explicitly whether this bear-case intrinsic value BREAKS the current market price (falls below it) — per rigor check 13, a bear that stays above the current price never contemplates the market being right. If you cannot construct a bear that breaks the price, say so and defend why no coherent adverse scenario exists at this price, rather than silently leaving the bear timid.
+
+## 8. Key Risks
+Top 3–5 risks that could derail the investment thesis.
+
+## 9. Near-term Catalysts & Falsification Conditions
+First, upcoming events or triggers (earnings releases, regulatory decisions, product launches, macro shifts) that could move the stock price materially in the next 6–12 months.
+Then a distinct **"Falsification conditions"** paragraph: the specific, observable, near-term evidence that would prove THIS base-case thesis WRONG (e.g. "if the next quarter shows CFFO below €X, or the commodity settles under $Y, or the segment margin does not recover, the base case is broken"). A catalyst is what makes you right; a falsification condition is what would make you admit you are wrong — state the latter as concrete thresholds against the next reported period, not vague risks.
+
+## 10. Investment Summary
+A concise synthesis: summarize the moat rating and the base case intrinsic value.
+
+Rules:
+- The headings above are a template written in English: translate every heading and subheading into Italiano (keep each section's "## N." number, its order and its figures), never copy their English words.
+- Write the entire report in Italiano — every word, header, and disclaimer. Use ONLY the writing system of Italiano: never emit stray characters from another script (e.g. no CJK/Chinese/Japanese/Korean characters when the language is not one of those). If a foreign-script word slips in, replace it with its Italiano equivalent.
+- Cite your sources (e.g. "According to [source]...")
+- The reader sees the report alone. Never write the name of a block of the user message or of a JSON field (FIXED VALUATION, RATIONALE, WEB UPDATE, METHOD RULE, "marginOfSafety.factors"): say what it holds, in plain words, and cite the source a fact came from.
+- Close section 10 with this disclaimer, written in Italiano: "⚠️ This report is for informational purposes only and does not constitute financial advice.""
+`;
+
+exports[`Deep Value report of an analysis that could not value the stock — golden > (11) report: system prompt and first message, as the request builds them, with no buy price to name 2`] = `
+"OUTCOME — NOT VALUABLE. The code did not accept this valuation as a price to buy at, for these reasons:
+- the run's valuations are more than 50% apart (lowest 4.00, highest 9.00)
+Write the ten sections as usual, with these differences: state in section 1 that the analysis does not reach a value and why; never state a buy price, a margin of safety or a verdict; present the valuation in the JSON as the attempt the run kept, saying what it assumed, and the range of the others from the reasons above; in the last section say which data or which single assumption, once known, would make a valuation possible.
+
+Write the report on FNCT.MI. Current price: 11.40 EUR — the authoritative market price of this run. Today's date: November 9, 2026.
+
+--- FIXED VALUATION ---
+{
+  "method": "EV/EBITDA",
+  "currency": "EUR",
+  "bull": {
+    "intrinsic": 8
+  },
+  "base": {
+    "intrinsic": 6
+  },
+  "bear": {
+    "intrinsic": 4
+  },
+  "crossCheck": {
+    "method": "DCF",
+    "intrinsicPerShare": 7,
+    "reconciliation": "I flussi partono da un anno debole."
+  }
+}
+--- RATIONALE ---
+EV/EBITDA on the FY2025 EBITDA, anchored to the median of the dataset's multiples.
+--- WEB UPDATE (researched November 9, 2026) ---
+## 1. After the dataset
+Nothing published after FY2025.
+## 3. Cost of capital
+BTP 10Y 3.50% (https://example.com/btp, November 1, 2026)
+--- END ---
+
+METHOD RULE (computed by the tool from the dataset)
+- Profile: operating
+- Primary method: DCF
+- Cross-check: EV/EBITDA — payout 36% on 3 of the last 3 fiscal years, under the 50% threshold
+
+--- STRUCTURED EXTRACT (transcribed or researched, previewed by the user) ---
+\`\`\`json
+{
+  "meta": {
+    "reportingCurrency": "EUR",
+    "units": "millions",
+    "latestPeriodLabel": "FY2025",
+    "fiscalYearEnd": "December"
+  },
+  "financials": [
+    {
+      "fiscalYear": 2022,
+      "revenue": 1000,
+      "ebitda": 200,
+      "ebit": 150,
+      "netIncome": 90,
+      "eps": 0.9,
+      "totalEquity": 800,
+      "minorityInterest": 20,
+      "totalDebt": 400,
+      "cashAndEquivalents": 100,
+      "netDebt": 300,
+      "sharesDiluted": 100,
+      "cfo": 160,
+      "capex": 60,
+      "freeCashFlow": 100,
+      "dividendsPerShare": 0.36,
+      "depreciationAmortization": null
+    },
+    {
+      "fiscalYear": 2023,
+      "revenue": 1100,
+      "ebitda": 220,
+      "ebit": 165,
+      "netIncome": 100,
+      "eps": 1,
+      "totalEquity": 860,
+      "minorityInterest": 20,
+      "totalDebt": 380,
+      "cashAndEquivalents": 110,
+      "netDebt": 270,
+      "sharesDiluted": 100,
+      "cfo": 175,
+      "capex": 65,
+      "freeCashFlow": 110,
+      "dividendsPerShare": 0.38,
+      "depreciationAmortization": null
+    },
+    {
+      "fiscalYear": 2024,
+      "revenue": 1200,
+      "ebitda": 240,
+      "ebit": 180,
+      "netIncome": 110,
+      "eps": 1.1,
+      "totalEquity": 920,
+      "minorityInterest": 20,
+      "totalDebt": 360,
+      "cashAndEquivalents": 120,
+      "netDebt": 240,
+      "sharesDiluted": 100,
+      "cfo": 190,
+      "capex": 70,
+      "freeCashFlow": 120,
+      "dividendsPerShare": 0.4,
+      "depreciationAmortization": null
+    },
+    {
+      "fiscalYear": 2025,
+      "revenue": 1250,
+      "ebitda": 250,
+      "ebit": 185,
+      "netIncome": 115,
+      "eps": 1.15,
+      "totalEquity": 980,
+      "minorityInterest": 20,
+      "totalDebt": 350,
+      "cashAndEquivalents": 130,
+      "netDebt": 220,
+      "sharesDiluted": 100,
+      "cfo": 195,
+      "capex": 75,
+      "freeCashFlow": 120,
+      "dividendsPerShare": 0.4,
+      "depreciationAmortization": null
+    }
+  ],
+  "multiples": [
+    {
+      "fiscalYear": 2022,
+      "evEbitda": 6,
+      "evSales": 1.2,
+      "pe": null,
+      "pb": null,
+      "fcfYield": null,
+      "dividendYield": null,
+      "marketCap": 880,
+      "enterpriseValue": 1200
+    },
+    {
+      "fiscalYear": 2023,
+      "evEbitda": 6.5,
+      "evSales": 1.3,
+      "pe": null,
+      "pb": null,
+      "fcfYield": null,
+      "dividendYield": null,
+      "marketCap": 1140,
+      "enterpriseValue": 1430
+    },
+    {
+      "fiscalYear": 2024,
+      "evEbitda": 7,
+      "evSales": 1.4,
+      "pe": null,
+      "pb": null,
+      "fcfYield": null,
+      "dividendYield": null,
+      "marketCap": 1420,
+      "enterpriseValue": 1680
+    },
+    {
+      "fiscalYear": 2025,
+      "evEbitda": 7.5,
+      "evSales": 1.5,
+      "pe": null,
+      "pb": null,
+      "fcfYield": null,
+      "dividendYield": null,
+      "marketCap": 1635,
+      "enterpriseValue": 1875
+    }
+  ],
+  "estimates": [],
+  "peers": []
+}
+\`\`\`
+--- END STRUCTURED EXTRACT ---
+
+--- ROW SOURCES (where each row of the extract came from) ---
+FY2022 — income: paste; balance: ir.fenicottero.example; cash flow: ir.fenicottero.example
+FY2023 — income: paste; balance: ir.fenicottero.example; cash flow: ir.fenicottero.example
+FY2024 — income: paste; balance: ir.fenicottero.example; cash flow: ir.fenicottero.example
+FY2025 — income: paste; balance: ir.fenicottero.example; cash flow: ir.fenicottero.example
+FY2022 multiples: data.example, UNVERIFIED
+FY2023 multiples: data.example, UNVERIFIED
+FY2024 multiples: data.example, UNVERIFIED
+FY2025 multiples: data.example, UNVERIFIED
+--- END ROW SOURCES ---
+
+--- DETERMINISTIC ANCHORS (computed in code — NOT chosen by you) ---
+Anchor inputs include UNVERIFIED multiples (years: 2022, 2023, 2024, 2025)
+
+Basis reconciliation: kE = 1.00 (n=4) — the multiples table and the income statement are on the same EBITDA basis. No adjustment applied.
+EV bridge basis: kB = 1.00 (observed from reported Market Cap / Enterprise Value) — the provider's EV bridge matches the statement's net debt + minorities.
+
+EV/EBITDA (same-basis, applicable to the income-statement EBITDA; n=4): min 6.0x · p25 6.4x · median 6.8x · p75 7.1x · max 7.5x
+EV/EBITDA (provider basis — do NOT multiply by the income-statement EBITDA): min 6.0x · p25 6.4x · median 6.8x · p75 7.1x · max 7.5x (early mean 6.3x → late mean 7.3x, re-rating)
+EV/Sales (n=4): min 1.2x · p25 1.3x · median 1.4x · p75 1.4x · max 1.5x (early mean 1.3x → late mean 1.4x, re-rating)
+
+Valuation grid (EV/EBITDA × EBITDA driver, resulting per-share value): p25 6.4x | median 6.8x | p75 7.1x
+  Last FY (2025) [trailing]: 13.54 | 14.47 | 15.41
+  5y median [mid-cycle]: 12.26 | 13.13 | 13.99
+
+Market-implied: the current price implies 5.52x EV/EBITDA on the income-statement basis / 5.52x on the provider (historical-distribution) basis → historical percentile 0. REMINDER: this is a CONTROL, not an input — report the GAP versus your independently-anchored base multiple; do not set your base multiple to match it (rigor item 10). Then reverse-engineer it: use the "What must be true" read below to state what the current price requires of the business, and judge whether that is plausible before arguing the market is wrong.
+
+What must be true for the current price to be right: at the same-basis historical median multiple, the implied EBITDA is 204 (-18% vs. the latest reported EBITDA). Your task is to judge whether that implied level is plausible, not to assume the market is wrong.
+--- END DETERMINISTIC ANCHORS ---
+
+Write sections 1 to 4 now, in Italiano."
+`;

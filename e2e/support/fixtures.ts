@@ -55,6 +55,12 @@ export const DECOY = {
   /** AIRN.MI: a bank, on a web dataset with a bank's own rows. */
   bankCompany: "Banca Airone S.p.A.",
   bankReport: "airone-cenerino-report",
+  /** NVAL: finished, and its five valuations are too far apart to give a price. */
+  unvaluableCompany: "Cormorano Nebbia S.p.A.",
+  unvaluableReport: "cormorano-nebbia-report",
+  /** DWEK: valued on a multiple with two years of history. */
+  thinDataCompany: "Ghiandaia Reti S.p.A.",
+  thinDataReport: "ghiandaia-reti-report",
 } as const;
 
 // ─── Record ids (fixed, so specs can address rows directly) ────────────────────
@@ -73,6 +79,10 @@ export const IDS = {
   analysisUserB: "e2e_an_user_b",
   /** AIRN.MI, a bank valued on its tangible book, without lenses. */
   analysisBank: "e2e_an_bank",
+  /** NVAL, a finished analysis that could not value the stock. */
+  analysisUnvaluable: "e2e_an_nval",
+  /** DWEK, a finished analysis whose one reliability reason is thin data. */
+  analysisThinData: "e2e_an_dwek",
   positionGroundedLot1: "e2e_pos_fnct_1",
   positionGroundedLot2: "e2e_pos_fnct_2",
   positionPanelOpen: "e2e_pos_ornt_open",
@@ -93,6 +103,8 @@ export const IDS = {
   datasetSkipped: "e2e_ds_capr",
   /** A's AIRN.MI web dataset, two days old. */
   datasetBank: "e2e_ds_bank",
+  datasetUnvaluable: "e2e_ds_nval",
+  datasetThinData: "e2e_ds_dwek",
 } as const;
 
 export const TICKERS = {
@@ -105,6 +117,8 @@ export const TICKERS = {
   cut: "NSCA",
   skipped: "CAPR",
   bank: "AIRN.MI",
+  unvaluable: "NVAL",
+  thinData: "DWEK",
 } as const;
 
 // ─── Stubbed market data ───────────────────────────────────────────────────────
@@ -120,6 +134,8 @@ export const QUOTE_STUBS: Record<string, { price: number; currency: string; chan
   [TICKERS.cut]: { price: 8, currency: "USD", changePercent: 0.4 },
   [TICKERS.skipped]: { price: 30, currency: "USD", changePercent: 0 },
   [TICKERS.bank]: { price: 14, currency: "EUR", changePercent: 0.3 },
+  [TICKERS.unvaluable]: { price: 8, currency: "EUR", changePercent: 0 },
+  [TICKERS.thinData]: { price: 10, currency: "EUR", changePercent: 0 },
 };
 
 /** EUR-based FX rates the stubbed Frankfurter endpoint answers. */

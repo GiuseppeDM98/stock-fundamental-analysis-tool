@@ -714,6 +714,29 @@ export type Translations = {
   reliabilityReasonLensOutside: string;
   reliabilityReasonGateFailed: string;
   reliabilityReasonWeakSignal: string;
+  verdictUnvaluable: string;
+  unvaluableTitle: string;
+  unvaluableNotAPrice: string;
+  unvaluableTried: string;
+  unvaluablePrimary: string;
+  unvaluableCross: string;
+  unvaluableSamples: string;
+  unvaluableReasonDataInsufficient: string;
+  unvaluableReasonValueNotPositive: string;
+  unvaluableReasonSamplesDisagree: string;
+  unvaluableReasonMethodsFar: string;
+  reliabilityReasonDataWeak: string;
+  dataWeakUnverifiedSources: string;
+  dataWeakHistoryShort: string;
+  dataWeakCheckUnavailable: string;
+  blockNotAShare: string;
+  blockProfileUnconfirmed: string;
+  dataGapsWarning: string;
+  dataGapFewYears: string;
+  dataGapRowsMissing: string;
+  dataGapRowsOrSharesMissing: string;
+  notAShare: string;
+  notAShareNotAdded: string;
   valuationChecksNoPrice: string;
   analystFinalCardTitle: string;
   groundingCrossCheckBridgeLabel: string;
@@ -1509,6 +1532,29 @@ const en: Translations = {
   reliabilityReasonLensOutside: "a lens is outside the valuations' range",
   reliabilityReasonGateFailed: "an arithmetic check failed",
   reliabilityReasonWeakSignal: "the price is too close to the base for scenarios this wide",
+  verdictUnvaluable: "NOT VALUABLE",
+  unvaluableTitle: "I cannot value it",
+  unvaluableNotAPrice: "These are attempts, not a price to buy at.",
+  unvaluableTried: "What was tried",
+  unvaluablePrimary: "Primary method: {method}, base {value}",
+  unvaluableCross: "Cross-check: {method}, {value}",
+  unvaluableSamples: "{count} valuations, base {range}",
+  unvaluableReasonDataInsufficient: "the data is not enough to value it",
+  unvaluableReasonValueNotPositive: "the base value is zero or negative",
+  unvaluableReasonSamplesDisagree: "the valuations are more than 50% apart",
+  unvaluableReasonMethodsFar: "the two methods are more than 60% apart",
+  reliabilityReasonDataWeak: "the data under the valuation is thin",
+  dataWeakUnverifiedSources: "a statement of the last year has only a source nobody opened",
+  dataWeakHistoryShort: "the multiple's own history is under three years",
+  dataWeakCheckUnavailable: "an arithmetic check could not be made: a figure is missing",
+  blockNotAShare: "Not a company's share: it is not valued",
+  blockProfileUnconfirmed: "Confirm the company's profile before valuing it",
+  dataGapsWarning: "There is not enough data ({gaps}): the analysis will run and, if enough of its valuations are complete, say it cannot value the stock; otherwise it will fail, and you can retry it. Run the research again or add pasted data first.",
+  dataGapFewYears: "fewer than three fiscal years",
+  dataGapRowsMissing: "the rows the method needs are missing",
+  dataGapRowsOrSharesMissing: "the rows the method needs or the number of shares are missing",
+  notAShare: "This instrument is not a company's share: the app does not value it.",
+  notAShareNotAdded: "This instrument is not a company's share: the app does not value it, so it was not added.",
   valuationChecksNoPrice: "Deterministic checks need a price: no live quote and no price saved with this analysis.",
   analystFinalCardTitle: "Final valuation checks",
   groundingCrossCheckBridgeLabel: "Cross-check bridge",
@@ -2303,6 +2349,29 @@ const it: Translations = {
   reliabilityReasonLensOutside: "una lente è fuori dall'intervallo delle valutazioni",
   reliabilityReasonGateFailed: "un controllo di conto è fallito",
   reliabilityReasonWeakSignal: "il prezzo è troppo vicino alla base per scenari così larghi",
+  verdictUnvaluable: "NON SO VALUTARLA",
+  unvaluableTitle: "Non so valutarla",
+  unvaluableNotAPrice: "Sono tentativi, non un prezzo d'acquisto.",
+  unvaluableTried: "Che cosa è stato provato",
+  unvaluablePrimary: "Metodo principale: {method}, base {value}",
+  unvaluableCross: "Metodo di controllo: {method}, {value}",
+  unvaluableSamples: "{count} valutazioni, base {range}",
+  unvaluableReasonDataInsufficient: "i dati non bastano per valutarla",
+  unvaluableReasonValueNotPositive: "il valore base è zero o negativo",
+  unvaluableReasonSamplesDisagree: "le valutazioni distano più del 50%",
+  unvaluableReasonMethodsFar: "i due metodi distano più del 60%",
+  reliabilityReasonDataWeak: "i dati sotto la valutazione sono deboli",
+  dataWeakUnverifiedSources: "un prospetto dell'ultimo esercizio ha solo una fonte che nessuno ha aperto",
+  dataWeakHistoryShort: "la storia del multiplo ha meno di tre anni",
+  dataWeakCheckUnavailable: "un controllo di conto non si è potuto fare: manca un dato",
+  blockNotAShare: "Non è l'azione di una società: non si valuta",
+  blockProfileUnconfirmed: "Conferma il profilo della società prima di valutarla",
+  dataGapsWarning: "I dati sono pochi ({gaps}): l'analisi partirà e, se abbastanza valutazioni sono complete, dirà che non sa valutare il titolo; altrimenti resterà fallita, con Riprova. Prima rifai la ricerca o aggiungi dati incollati.",
+  dataGapFewYears: "meno di tre esercizi",
+  dataGapRowsMissing: "mancano le righe che il metodo usa",
+  dataGapRowsOrSharesMissing: "mancano le righe che il metodo usa o il numero di azioni",
+  notAShare: "Questo strumento non è l'azione di una società: l'app non lo valuta.",
+  notAShareNotAdded: "Questo strumento non è l'azione di una società: l'app non lo valuta, quindi non è stato aggiunto.",
   valuationChecksNoPrice: "Le verifiche deterministiche richiedono un prezzo: nessuna quotazione live e nessun prezzo salvato con questa analisi.",
   analystFinalCardTitle: "Verifiche sulla valutazione finale",
   groundingCrossCheckBridgeLabel: "Ponte del cross-check",

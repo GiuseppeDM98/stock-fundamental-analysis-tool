@@ -11,6 +11,7 @@
 //
 // It never throws: an absent or unparseable block yields null, and a parseable one is
 // shape-sanitized field by field (see sanitizeDeepValueResult) rather than cast.
+import { DATA_WEAKNESSES } from "@/components/report/types";
 import type {
   AnalystResult,
   CostOfCapital,
@@ -40,6 +41,7 @@ import {
   type MosFactorCode,
   type ValuationJudgments,
 } from "@/lib/report/margin-of-safety";
+import { DATA_GAPS, UNVALUABLE_REASONS } from "@/lib/report/valuability";
 import { VALUATION_SAMPLES, type ValuationSample } from "@/lib/report/valuation-samples";
 
 /** What the parser can prove about a JSON block: every scenario may be missing, because
@@ -525,9 +527,16 @@ function marginOfSafetyOf(raw: unknown): MarginOfSafety | undefined {
   return { percent, factors };
 }
 
+/** A closed list of a stored `run`, or undefined when it is absent, empty or names a value this
+ *  code does not know: read in part, it would say less than the server wrote. */
+function knownList<T extends string>(raw: unknown, known: readonly T[]): T[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  return raw.every((value): value is T => (known as readonly unknown[]).includes(value)) ? raw : undefined;
+}
+
 /** The `run` of a stored result, whole or not at all: a half-read one would show a range or a
- *  spread that no run produced. Its profile alone may be missing (a run before 2026-12-25) or
- *  unknown: then the checks that read it say so. */
+ *  spread that no run produced. Its profile (missing on a run before 2026-12-25) and its three
+ *  lists of reasons may be missing or unknown on their own: they are then left out. */
 function runFactsOf(raw: unknown): RunFacts | undefined {
   const run = isObject(raw) ? raw.run : undefined;
   if (!isObject(run) || !Array.isArray(run.samples) || !Array.isArray(run.failedGates)) return undefined;
@@ -540,7 +549,10 @@ function runFactsOf(raw: unknown): RunFacts | undefined {
     samples.push({ method: entry.method, bear, base, bull });
   }
   const profile = VALUATION_PROFILES.find((p) => p === run.profile);
-  return { samples, failedGates: run.failedGates, ...(profile && { profile }) };
+  const unvaluable = knownList(run.unvaluable, UNVALUABLE_REASONS);
+  const dataGaps = knownList(run.dataGaps, DATA_GAPS);
+  const dataWeak = knownList(run.dataWeak, DATA_WEAKNESSES);
+  return { samples, failedGates: run.failedGates, ...(profile && { profile }), ...(unvaluable && { unvaluable }), ...(dataGaps && { dataGaps }), ...(dataWeak && { dataWeak }) };
 }
 
 /** A path year as the report reads it: its cover named for what it is, an amount per share, with
@@ -561,8 +573,9 @@ function describeCover(year: unknown): unknown {
 /**
  * The stored valuation as the report's prompt carries it: without `run`, and with what pays
  * each dividend spelled out. The report explains the valuation that was chosen; shown the
- * others, it would argue with numbers it is told are final. A text that is not a JSON object
- * comes back as it is.
+ * others, it would argue with numbers it is told are final. Of a valuation the code did not
+ * accept, the scenarios lose their `fairValue` too: it repeats the intrinsic value, and there is
+ * no buy price to name. A text that is not a JSON object comes back as it is.
  */
 export function resultJsonForPrompt(resultJson: string): string {
   let raw: unknown;
@@ -572,7 +585,15 @@ export function resultJsonForPrompt(resultJson: string): string {
     return resultJson;
   }
   if (!isObject(raw)) return resultJson;
-  const { run: _run, ...rest } = raw;
+  const { run, ...rest } = raw;
+  if (isObject(run) && knownList(run.unvaluable, UNVALUABLE_REASONS)) {
+    for (const key of ["bull", "base", "bear"]) {
+      const scenario = rest[key];
+      if (!isObject(scenario)) continue;
+      const { fairValue: _attempt, ...declared } = scenario;
+      rest[key] = declared;
+    }
+  }
   const { dividends } = rest;
   if (isObject(dividends) && Array.isArray(dividends.path)) rest.dividends = { ...dividends, path: dividends.path.map(describeCover) };
   return JSON.stringify(rest);

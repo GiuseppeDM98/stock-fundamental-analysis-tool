@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { quoteWithin } from "@/lib/quote-within";
+import { isShare } from "@/lib/report/valuability";
 import { tickerSchema } from "@/lib/ticker";
 
 const createSchema = z.object({
@@ -44,6 +46,11 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ error: "Invalid request" }, { status: 400 });
   }
+
+  // The app is for shares: a fund or a currency is refused here, where every way in passes. A
+  // quote that does not come, or does not say its type, blocks nothing.
+  const quote = await quoteWithin(body.ticker);
+  if (quote && !isShare(quote.quoteType)) return NextResponse.json({ error: "not a share" }, { status: 400 });
 
   const position = await db.position.create({
     data: {

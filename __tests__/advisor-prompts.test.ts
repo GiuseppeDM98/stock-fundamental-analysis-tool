@@ -105,3 +105,16 @@ describe("buildAdvisorSystemPrompt — ticker summaries", () => {
     expect(prompt).not.toContain("price at analysis");
   });
 });
+
+describe("buildAdvisorSystemPrompt — what it may not conclude from", () => {
+  const prompt = buildAdvisorSystemPrompt(context([]));
+
+  it("explains the reason of thin data", () => {
+    expect(prompt).toContain("weak data (a statement with no opened source, a multiple with under three years of history, or a check that could not be made for a missing figure)");
+  });
+
+  it("forbids an opinion on an analysis that could not value the stock", () => {
+    expect(prompt).toContain('A line that reads "not valuable" is an analysis that ran and could not reach a value: never give a buy or a sell opinion on it; say it has to be redone when its reasons change.');
+    expect(prompt).toContain("A line without a verdict has no comparable live price, or is not valuable.");
+  });
+});

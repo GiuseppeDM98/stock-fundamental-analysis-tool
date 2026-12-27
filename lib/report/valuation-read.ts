@@ -10,7 +10,9 @@ import type { MarginOfSafety } from "@/lib/report/margin-of-safety";
 import { readSavedResult } from "@/lib/report/parse-deep-value-json";
 import { computeReliability } from "@/lib/report/reliability";
 import { getSignalStrength, type SignalStrength } from "@/lib/report/signal";
+import type { UnvaluableReason } from "@/lib/report/valuability";
 import { grossUpToIntrinsic, type Triple } from "@/lib/report/valuation";
+import type { ValuationSample } from "@/lib/report/valuation-samples";
 import { getVerdict, type Verdict } from "@/lib/report/verdict";
 
 export type ReliabilityLevel = "high" | "medium" | "low";
@@ -20,7 +22,8 @@ export type ReliabilityReason =
   | "cross_check_far"
   | "lens_outside"
   | "gate_failed"
-  | "weak_signal";
+  | "weak_signal"
+  | "data_weak";
 export type Reliability = { level: ReliabilityLevel; reasons: ReliabilityReason[] };
 
 /** The live quote in its own currency; null when it could not be fetched. */
@@ -64,6 +67,13 @@ export type ValuationRead = {
   reliability: Reliability | null;
 };
 
+/** Lowest and highest base of a run's valuations; null under two, which make no range. */
+function rangeOf(samples: ValuationSample[]): { low: number; high: number; count: number } | null {
+  if (samples.length < 2) return null;
+  const bases = samples.map((s) => s.base);
+  return { low: Math.min(...bases), high: Math.max(...bases), count: bases.length };
+}
+
 function hasTriple(a: SavedAnalysis): boolean {
   return a.fairValueBear != null && a.fairValueBase != null && a.fairValueBull != null;
 }
@@ -71,7 +81,8 @@ function hasTriple(a: SavedAnalysis): boolean {
 /**
  * Reads one saved analysis against a quote. Null for a run that did not finish (a retry
  * resets its numbers, and a failed run's figures were never reviewed as a report) and for
- * a row without the full bear/base/bull triple.
+ * a row without the full bear/base/bull triple: one that says «I cannot value it» is among
+ * them, so ask readUnvaluable first before concluding that a row holds no valuation.
  */
 export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRead | null {
   if (!isDone(a) || !hasTriple(a)) return null;
@@ -90,9 +101,7 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
   const result = readSavedResult(a.resultJson);
   const marginOfSafety = result?.marginOfSafety ?? null;
   const run = result?.run ?? null;
-  const sampleBases = run?.samples.map((s) => s.base) ?? [];
-  const samplesRange =
-    sampleBases.length >= 2 ? { low: Math.min(...sampleBases), high: Math.max(...sampleBases), count: sampleBases.length } : null;
+  const samplesRange = rangeOf(run?.samples ?? []);
 
   // A GBp quote against GBP values is off by a factor of 100: only a quote in the
   // analysis's own currency is weighed, never converted.
@@ -113,6 +122,7 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
         lensBases: lensBases(a),
         failedGates: run.failedGates,
         signal,
+        dataWeak: run.dataWeak ?? [],
       })
     : null;
 
@@ -138,14 +148,45 @@ export function readValuation(a: SavedAnalysis, quote: QuoteInput): ValuationRea
   };
 }
 
-/** The newest finished analysis with a full triple, read against the quote. */
+export type UnvaluableRead = {
+  analysis: SavedAnalysis;
+  reasons: UnvaluableReason[];
+  /** The run's own valuations, lowest and highest intrinsic base: what was tried. Null with one. */
+  samplesRange: { low: number; high: number; count: number } | null;
+};
+
+/** A finished analysis whose run recorded that it is no price to buy at; null on any other. */
+export function readUnvaluable(a: SavedAnalysis): UnvaluableRead | null {
+  if (!isDone(a)) return null;
+  const run = readSavedResult(a.resultJson)?.run;
+  if (!run?.unvaluable?.length) return null;
+  return { analysis: a, reasons: run.unvaluable, samplesRange: rangeOf(run.samples) };
+}
+
+export type LatestRead =
+  | { kind: "valued"; read: ValuationRead }
+  | { kind: "unvaluable"; read: UnvaluableRead }
+  | { kind: "none" };
+
+/** Which finished analysis speaks for a ticker: the newest that either values it or says it
+ *  cannot. An older verdict never shows through a newer «I cannot value it». A finished row
+ *  that does neither (its JSON was incomplete) is skipped, as before. */
+export function readLatest(analysesNewestFirst: SavedAnalysis[], quote: QuoteInput): LatestRead {
+  for (const a of analysesNewestFirst) {
+    const unvaluable = readUnvaluable(a);
+    if (unvaluable) return { kind: "unvaluable", read: unvaluable };
+    const read = readValuation(a, quote);
+    if (read) return { kind: "valued", read };
+  }
+  return { kind: "none" };
+}
+
+/** The valuation that speaks for the ticker, read against the quote; null when there is none,
+ *  or when the newest analysis says it cannot value it (readLatest tells the two apart). */
 export function readLatestValuation(
   analysesNewestFirst: SavedAnalysis[],
   quote: QuoteInput
 ): ValuationRead | null {
-  for (const a of analysesNewestFirst) {
-    const read = readValuation(a, quote);
-    if (read) return read;
-  }
-  return null;
+  const latest = readLatest(analysesNewestFirst, quote);
+  return latest.kind === "valued" ? latest.read : null;
 }

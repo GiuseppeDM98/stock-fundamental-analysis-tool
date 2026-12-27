@@ -17,6 +17,7 @@ export const RELIABILITY_REASON_KEY: Record<ReliabilityReason, keyof Translation
   lens_outside: "reliabilityReasonLensOutside",
   gate_failed: "reliabilityReasonGateFailed",
   weak_signal: "reliabilityReasonWeakSignal",
+  data_weak: "reliabilityReasonDataWeak",
 };
 
 export function ReliabilityBadge({ reliability }: { reliability: Reliability | null }) {

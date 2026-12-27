@@ -2,18 +2,20 @@
 // what one model answer is worth, and what the run keeps of the answers it got. Pure, with no
 // client and no database, so that the app's valuation phase and the /deep-value command, whose
 // answers are written by agents of a Claude Code session, close a valuation with the same code:
-// the largest group in one currency, the median one, the margin the code computes, the gates
-// it fails. Nothing here reads a number the model wrote for the server's own fields.
+// the largest group in one currency, the median one, whether it is a price to buy at, the
+// margin the code computes, the gates it fails. Nothing here reads a number the model wrote for the server's own fields.
 import { VALUATION_CONTRACT } from "@/lib/ai/valuation-constants";
 import { classifyValuationEnd } from "@/lib/ai/run-outcome";
 import { sameCurrency } from "@/lib/grounding/currency";
-import { checkValuationBridges, type GateCode } from "@/lib/grounding/postcheck";
+import { checkValuationBridges, type Gate } from "@/lib/grounding/postcheck";
 import { applyMarginOfSafety, computeMarginOfSafety, majorityJudgments, type ValuationJudgments } from "@/lib/report/margin-of-safety";
 import { hasDeclaredIntrinsic, hasFullTriple, parseDeepValueJson, stripJsonBlock } from "@/lib/report/parse-deep-value-json";
+import { dataWeaknessOf } from "@/lib/report/reliability";
 import { UNIT_SCALE } from "@/lib/report/units";
 import { parseUpdateFacts } from "@/lib/report/update-facts";
+import { dataGaps, unvaluableReasons, type UnvaluableReason } from "@/lib/report/valuability";
 import { intrinsicTriple, pickMedianSample, type ValuationSample } from "@/lib/report/valuation-samples";
-import type { AnalystResult } from "@/components/report/types";
+import type { AnalystResult, RunFacts } from "@/components/report/types";
 import type { GroundedFinancials, ValuationProfile } from "@/types/grounding";
 
 /** A valuation of the run that counts: intrinsic values, currency and a normal end. */
@@ -46,7 +48,8 @@ export type CloseContext = {
   profile: ValuationProfile;
 };
 
-export type ClosedValuation = { result: AnalystResult; memo: string; mosPercent: number; chosenIndex: number };
+/** `unvaluable`: why the valuation is no price to buy at; empty on one that is. */
+export type ClosedValuation = { result: AnalystResult; memo: string; mosPercent: number; chosenIndex: number; unvaluable: UnvaluableReason[] };
 
 /** The largest group of candidates that share a currency: figures in different currencies are
  *  never ranked together, and never converted. Two groups that tie are both under
@@ -104,12 +107,11 @@ function pricedValuation(ctx: CloseContext, chosen: ValuationCandidate, group: V
   return { result: applyMarginOfSafety(completed, marginOfSafety.percent), percent: marginOfSafety.percent };
 }
 
-/** The gates the valuation fails at the price of the run, with the facts of its own notes.
+/** The gates of the valuation at the price of the run, with the facts of its own notes.
  *  `mosPercent` is the margin the buy prices were just written with, never the row's: on a
  *  retry the row still holds the one of the attempt before. */
-function failedGatesOf(ctx: CloseContext, result: AnalystResult, mosPercent: number): GateCode[] {
-  const check = checkValuationBridges(result, mosPercent, ctx.currentPrice, ctx.currency, ctx.extract, parseUpdateFacts(ctx.updateNotesMd), { profile: ctx.profile });
-  return check?.gates.filter((gate) => gate.status === "fail").map((gate) => gate.code) ?? [];
+function gatesOf(ctx: CloseContext, result: AnalystResult, mosPercent: number): Gate[] {
+  return checkValuationBridges(result, mosPercent, ctx.currentPrice, ctx.currency, ctx.extract, parseUpdateFacts(ctx.updateNotesMd), { profile: ctx.profile })?.gates ?? [];
 }
 
 /**
@@ -117,21 +119,42 @@ function failedGatesOf(ctx: CloseContext, result: AnalystResult, mosPercent: num
  * whole, the margin the code computes, the gates it fails. The one place the margin, the
  * contract and the run's facts are written: from here on a missing declaration is a failed
  * check, not an analysis saved before the checks existed.
+ *
+ * A valuation that is no price to buy at (unvaluableReasons) is closed too, as an attempt: its
+ * scenarios as declared, no margin, no judgments, no gates, and the reasons in `run`.
  * @param minValid - The samples the run needs in one currency (three of five on Claude, one
  *   where a single valuation is asked).
- * @returns null with fewer than `minValid` usable samples: the run has no valuation.
+ * @returns null with fewer than `minValid` usable samples, thin data included: the run has no
+ *   valuation, and «I cannot value it» always has an attempt to show (owner, 2026-12-26).
  */
 export function closeValuation(candidates: ValuationCandidate[], ctx: CloseContext, minValid: number): ClosedValuation | null {
   const group = largestCurrencyGroup(candidates);
   const picked = pickMedianSample(group, minValid);
   if (!picked) return null;
   const { chosen, samples } = picked;
+  // The web update's count comes first in the valuation, so it counts as known here too.
+  const gaps = dataGaps(ctx.extract, (parseUpdateFacts(ctx.updateNotesMd)?.sharesOutstanding?.value ?? 0) > 0);
+  const unvaluable = unvaluableReasons({
+    baseIntrinsic: intrinsicTriple(chosen.result).base,
+    crossCheckIntrinsic: chosen.result.crossCheck?.intrinsicPerShare ?? null,
+    samples,
+    gaps,
+  });
+  if (unvaluable.length > 0) {
+    const { judgments: _own, ...declared } = chosen.result;
+    const run: RunFacts = { samples, failedGates: [], profile: ctx.profile, unvaluable, ...(gaps.length > 0 && { dataGaps: gaps }) };
+    return { result: { ...declared, contract: VALUATION_CONTRACT, run }, memo: chosen.memo, mosPercent: 0, chosenIndex: chosen.index, unvaluable };
+  }
+
   const priced = pricedValuation(ctx, chosen, group, samples);
-  const failedGates = failedGatesOf(ctx, priced.result, priced.percent);
+  const gates = gatesOf(ctx, priced.result, priced.percent);
+  const failedGates = gates.filter((gate) => gate.status === "fail").map((gate) => gate.code);
+  const dataWeak = dataWeaknessOf(ctx.extract, priced.result.method, gates);
   return {
-    result: { ...priced.result, run: { samples, failedGates, profile: ctx.profile } },
+    result: { ...priced.result, run: { samples, failedGates, profile: ctx.profile, ...(dataWeak.length > 0 && { dataWeak }) } },
     memo: chosen.memo,
     mosPercent: priced.percent,
     chosenIndex: chosen.index,
+    unvaluable,
   };
 }

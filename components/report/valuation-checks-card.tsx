@@ -14,6 +14,8 @@
 // implied multiples are not drawn, and one line says so. The subtitle names the price every gate was checked against
 // (live, or the price saved with the analysis). Rendered after status === "done" on the
 // live Deep Value panel, and on the saved-analysis detail page (AnalysisDetailBody).
+// On an analysis that could not value the stock the arithmetic and the gates stay, and what
+// speaks of a buy price goes: the expected value line and the margin's own tick.
 import { useLanguage } from "@/context/language-context";
 import { formatBarePrice } from "@/lib/format";
 import type { Translations } from "@/lib/i18n/translations";
@@ -179,6 +181,7 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
   }
 
   const { postCheck, gates, warnings, hasDataset, profile } = data;
+  const isUnvaluable = (result.run?.unvaluable?.length ?? 0) > 0;
   // A bank has no EBITDA to be on a basis of, nor one the price implies a multiple of: their
   // absence is no caveat on its valuation. Old datasets of a bank that carry one still show both.
   const hasNoEbitdaRead = profile === "financial" && postCheck.basis.kE == null;
@@ -209,6 +212,8 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
             const check = postCheck.scenarios.find((sc) => sc.scenario === s);
             if (!check) return null;
             const noBridge = check.arithmeticOk == null && check.mosOk == null;
+            // A bridge with no arithmetic tick (a DCF's) has only the margin's to show.
+            if (isUnvaluable && !noBridge && check.arithmeticOk == null) return null;
             return (
               <p key={s} className="text-sm text-slate-300">
                 <span className="font-medium text-slate-100">{scenarioLabel(s)}</span>{" "}
@@ -221,10 +226,14 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
                         {check.arithmeticOk ? "✓" : "✗"} {t("groundingCardArithmeticLabel")}
                       </span>
                     )}
-                    {check.arithmeticOk != null && " · "}
-                    <span className={check.mosOk ? "text-success" : "text-danger"}>
-                      {check.mosOk ? "✓" : "✗"} {t("groundingCardMosLabel")}
-                    </span>
+                    {!isUnvaluable && (
+                      <>
+                        {check.arithmeticOk != null && " · "}
+                        <span className={check.mosOk ? "text-success" : "text-danger"}>
+                          {check.mosOk ? "✓" : "✗"} {t("groundingCardMosLabel")}
+                        </span>
+                      </>
+                    )}
                   </>
                 )}
               </p>
@@ -321,7 +330,7 @@ export function ValuationChecksCard({ result, extract, mosPercent, currentPrice,
           </p>
         )}
 
-        {postCheck.expectedValue && (
+        {!isUnvaluable && postCheck.expectedValue && (
           <p className="text-sm text-slate-300">
             <span className="font-medium text-slate-100">{t("groundingExpectedValueTitle")}</span>:{" "}
             {t("groundingExpectedValueIntrinsicLabel")} {formatBarePrice(postCheck.expectedValue.intrinsic)} · {t("groundingExpectedValueBuyTargetLabel")}{" "}
