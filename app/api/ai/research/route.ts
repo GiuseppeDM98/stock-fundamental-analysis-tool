@@ -57,7 +57,7 @@ const startSchema = z
   .object({
     ticker: tickerSchema,
     // The same optional override as /api/ai/deep-value's model/effort/thinking, nested: only
-    // the body carries it (/deep-value, tests); /analyze has no research selector of its own.
+    // the body carries it (tests); /analyze has no research selector of its own.
     aiSettings: z
       .object({
         model: aiModelIdSchema.optional(),

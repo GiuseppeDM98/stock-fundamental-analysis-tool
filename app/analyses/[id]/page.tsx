@@ -55,6 +55,7 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
             runError: analysis.runError,
             datasetId: analysis.datasetId,
             runPhase: isDeepValuePhase(analysis.runPhase) ? analysis.runPhase : null,
+            aiModel: analysis.aiModel,
             createdAt: analysis.createdAt.toISOString(),
           }}
         />
@@ -126,6 +127,8 @@ export default async function AnalysisDetailPage({ params }: PageProps) {
     qualityFairValueBase: analysis.qualityFairValueBase,
     qualityFairValueBear: analysis.qualityFairValueBear,
     runStatus: "done",
+    // Who wrote the analysis: the page names a Claude Code session beside the method.
+    aiModel: analysis.aiModel,
     createdAt: analysis.createdAt.toISOString(),
   };
 

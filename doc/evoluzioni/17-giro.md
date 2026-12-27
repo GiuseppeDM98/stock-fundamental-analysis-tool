@@ -264,7 +264,7 @@ Nessun test di codice: i lotti non cambiano il repo. Le eccezioni con un test lo
 | Componente | `__tests__/deep-value-panel.test.tsx` | su Opus 5.6 a `high`: `deepValueWithLensesCost` a casella accesa, `deepValueAloneCost` a casella spenta; con Sonnet 5.6 a `high`, `deepValueCostUnmeasured` in entrambi i casi e nessuna cifra | lasciare `lenses` a `null`; mostrare le cifre senza `isCostMeasured` |
 | Componente | `__tests__/analyst-panel.test.tsx` | tre lenti da lanciare: `analystRunAllCost` su Opus 5.6 a `high`, `deepValueCostUnmeasured` su Sonnet 5.6; con una sola lente nessuno dei due | lasciare `lenses` a `null`; mostrare `analystRunAllCost` ogni volta che sono tre |
 
-Le cifre in sé non hanno un test: sono testo. Le correzioni di una sospensione e delle tornate portano i test nelle loro spec. Ciò che il comando deve fare coi lotti (`lotti.json`, `iniziati`, i titoli «fatti» e i `fermati`, quale dataset si riusa) è provato dai test della spec 10 (`scripts/deep-value`), che questa spec precisa.
+Le cifre in sé non hanno un test: sono testo. Le correzioni di una sospensione e delle tornate portano i test nelle loro spec. Ciò che il comando deve fare coi lotti (`lotti.json`, `iniziati`, i titoli «fatti» e i `fermati`, quale dataset si riusa) è provato da `__tests__/deep-value-cli.test.ts`, che questa spec precisa.
 
 ## 7. Il collaudo
 

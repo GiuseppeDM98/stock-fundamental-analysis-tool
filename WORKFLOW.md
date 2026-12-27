@@ -261,6 +261,7 @@ Started with `run_in_background`, checked with a `curl` on `http://localhost:320
 - **A**: `e2e-a@example.test`, password `e2e-password-123`: the analyses, positions, watchlist, snapshots and advisor session. **B**: `e2e-b@example.test`, same password: one analysis, one position, one dataset. Inventory: the guide, § 4; ids, decoys and stub prices: `e2e/support/fixtures.ts`.
 - **A throwaway user**: `POST /api/auth/register` with `{ "email": "e2e+<tag>@example.test", "password": "<8+ chars>" }` (201 unless `DISABLE_REGISTRATION` is `true`), then the sign-in over HTTP of the guide, § 4.
 - **Reading the state**: `sqlite3 .e2e/e2e.db "SELECT …"` (where installed), the read-only helper in `e2e/support/db.ts`, or `DATABASE_URL="file:$PWD/.e2e/e2e.db" npx prisma studio`.
+- **Proofs with the command**: `/deep-value` without `--produzione`, on `~/Documents/stock-analysis-runs/prove/` (guide § 6).
 - **Production**, read-only `SELECT`s and never a write during a collaudo: `turso db shell stock-analysis`, after the owner's login (`! turso auth login` in the prompt: the CLI session expires). The Windows checkout has no `turso` CLI (2026-11-22): install it there first. Check that a throwaway user is **absent** there when a manual run is the first one after a change to the env handling.
 
 ### Obligation 5: how to photograph the before and the after

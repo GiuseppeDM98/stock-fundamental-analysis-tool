@@ -19,7 +19,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { getQuote } from "@/lib/yahoo-client";
+import { getQuote, isYahooUserMessage } from "@/lib/yahoo-client";
 import { buildThinkingParam } from "@/lib/ai/client";
 import { resolveAiSettings, aiModelIdSchema } from "@/lib/ai/ai-preferences";
 import { routeErrorStatus, runErrorMessage, isRetryableRunError } from "@/lib/ai/error-status";
@@ -32,7 +32,8 @@ import { getFinancialDataset } from "@/lib/datasets/store";
 import { normalizeTicker } from "@/lib/ticker";
 import { createSseChannel, sseResponse } from "@/lib/ai/sse";
 import { phaseModelSettings, runReportPart, runUpdatePhase, runValuationPhase, type PhaseContext } from "@/lib/ai/deep-value-phases";
-import { claimRunPhase, failAnalysisRun, setRunPrice, startAnalysisRun, type ClaimedPhase } from "@/lib/analyses-store";
+import { claimRunPhase, failAnalysisRun, findTwinRun, readRunModel, setRunPrice, startAnalysisRun, type ClaimedPhase, type TwinKey } from "@/lib/analyses-store";
+import { producedByCommand } from "@/lib/report/produced-by";
 import { AnalysisRunConflict, AnalysisRunNotFound } from "@/lib/analysis-run-errors";
 
 const DEFAULT_SETTINGS: AiSettings = { model: "claude-opus-5-5", effort: "high", thinking: true };
@@ -88,7 +89,15 @@ function thinkingRecorded(settings: AiSettings): boolean {
   return buildThinkingParam(settings.thinking, settings.model).type !== "disabled";
 }
 
-/** A new run: dataset → quote → settings, then the row is created at `update`. Answers a
+const NOT_STARTED = {
+  en: "The analysis could not start because of an error. Generate it again.",
+  it: "L'analisi non è partita per un errore. Generala di nuovo.",
+} as const;
+const isItalian = (language: string) => language === "Italiano" || language === "Italian";
+
+const alreadyRunning = (analysisId: string) => NextResponse.json({ error: "this analysis is already running", analysisId }, { status: 409 });
+
+/** A new run: dataset → settings → quote, then the row is created at `update`. Answers a
  *  Response for every refusal before the row exists. */
 async function prepareNewRun(userId: string, body: z.infer<typeof newRunSchema>): Promise<PhaseContext | Response> {
   const stored = await getFinancialDataset(userId, body.datasetId);
@@ -97,16 +106,30 @@ async function prepareNewRun(userId: string, body: z.infer<typeof newRunSchema>)
   if (stored.dataset.datasetMeta.ticker !== ticker) {
     return NextResponse.json({ error: "dataset ticker mismatch" }, { status: 400 });
   }
-  const quote = await getQuote(body.ticker);
   const aiSettings = await resolveNewRunSettings(userId, body);
-  const input = {
+  const key: TwinKey = {
     ticker,
-    companyName: quote.shortName || ticker,
     datasetId: stored.id,
     reportLanguage: body.language,
     aiModel: aiSettings.model,
     aiEffort: aiSettings.effort,
     aiThinking: thinkingRecorded(aiSettings),
+  };
+  // The same run, made moments ago and still in progress: a first request whose answer was
+  // lost, or a second click. No second row, and no second bill: the answer names the first,
+  // which the client takes up. Looked for before the quote (nothing is spent on a run that
+  // will not start) and again right before the row is made, since the quote takes a network
+  // round trip: two requests that both pass the second look within milliseconds still make
+  // two rows (no unique key holds them).
+  const profile = datasetProfile(stored.dataset);
+  const twinBefore = await findTwinRun(userId, key, profile);
+  if (twinBefore) return alreadyRunning(twinBefore);
+  const quote = await getQuote(body.ticker);
+  const twinAfter = await findTwinRun(userId, key, profile);
+  if (twinAfter) return alreadyRunning(twinAfter);
+  const input = {
+    ...key,
+    companyName: quote.shortName || ticker,
     priceAtAnalysis: quote.regularMarketPrice > 0 ? quote.regularMarketPrice : null,
     priceCurrency: quote.currency ?? null,
   };
@@ -123,13 +146,47 @@ async function prepareNewRun(userId: string, body: z.infer<typeof newRunSchema>)
     valuationMemo: null,
     reportMd: "",
   };
-  return phaseContext(claimed, stored, aiSettings);
+  // The row exists from here on: a failure before the stream is written on it and names it.
+  try {
+    return phaseContext(claimed, stored, aiSettings);
+  } catch (err) {
+    return failBeforeStream(claimed, err, body.language);
+  }
+}
+
+/** A failure after the row was made or claimed and before its stream opened: the row is
+ *  marked failed (it would stay «running» until someone retried it, a Retry refused for
+ *  330 s and its line «in progress» for 20 minutes), and the answer names it, so the client
+ *  knows the row: it reads it again and offers Retry on it, whatever status this answer has. */
+async function failBeforeStream(claimed: ClaimedPhase, err: unknown, language: string): Promise<Response> {
+  console.error(`[ai-run] deep-value ${claimed.phase} failed before its stream`, err);
+  try {
+    await failAnalysisRun(claimed, runErrorMessage(err, language));
+  } catch (dbErr) {
+    console.error(`[ai-run] deep-value ${claimed.phase}: could not mark the row failed`, dbErr);
+  }
+  return NextResponse.json({ error: shownMessage(err, language), analysisId: claimed.id }, { status: routeErrorStatus(err) });
+}
+
+/** What a refusal says of an unexpected failure: the quote adapter's own messages, written
+ *  for the user (in English), as they are; for anything else the fixed sentence a row holds
+ *  (Italian for an Italian report, else English; English when the language is not known). A database or network error's own text is for
+ *  the log. */
+function shownMessage(err: unknown, language: string | null): string {
+  return isYahooUserMessage(err) ? (err as Error).message : runErrorMessage(err, language);
 }
 
 /** A chained phase or a Retry: the row first (404/409 before any quote or dataset), then the
  *  quote when the phase runs without one, then the dataset the row names. A failure after
- *  the claim marks the row failed. */
+ *  the claim marks the row failed. A row of the /deep-value command answers 409 untouched. */
 async function prepareContinuation(userId: string, body: z.infer<typeof continueSchema>): Promise<PhaseContext | Response> {
+  // A run the /deep-value command started is resumed there, never here: this route would pay
+  // for it on the user's own model while the row still says a Claude Code session wrote it.
+  // Checked before the claim, which writes (past the hour it clears the notes, the valuation,
+  // the report and the price).
+  if (producedByCommand(await readRunModel(userId, body.analysisId)) != null) {
+    return NextResponse.json({ error: "this run belongs to /deep-value: resume it there" }, { status: 409 });
+  }
   let claimed: ClaimedPhase;
   try {
     claimed = await claimRunPhase(userId, body.analysisId, body.phase ?? null);
@@ -140,36 +197,37 @@ async function prepareContinuation(userId: string, body: z.infer<typeof continue
   }
   const language = claimed.reportLanguage ?? "English";
 
-  // A restart (or a resume of the first phase) cleared the price: this run takes a new one,
-  // the price every later phase reads from the row.
-  if (claimed.phase === "update" && claimed.priceAtAnalysis == null) {
-    try {
+  // Everything after the claim: a failure here (the quote, the database, the dataset's
+  // blocks) is written on the row, never left as a «running» row with no request in flight.
+  try {
+    // A restart (or a resume of the first phase) cleared the price: this run takes a new one,
+    // the price every later phase reads from the row.
+    if (claimed.phase === "update" && claimed.priceAtAnalysis == null) {
       const quote = await getQuote(claimed.ticker);
       claimed.priceAtAnalysis = quote.regularMarketPrice > 0 ? quote.regularMarketPrice : null;
       claimed.priceCurrency = quote.currency ?? null;
       await setRunPrice(claimed, claimed.priceAtAnalysis, claimed.priceCurrency);
-    } catch (err) {
-      await failAnalysisRun(claimed, runErrorMessage(err, language));
-      return NextResponse.json({ error: err instanceof Error ? err.message : "quote failed" }, { status: routeErrorStatus(err) });
     }
-  }
 
-  const stored = await getFinancialDataset(userId, claimed.datasetId);
-  if (!stored) {
-    await failAnalysisRun(claimed, runErrorMessage(new AnalysisRunConflict("dataset no longer available"), language));
-    return NextResponse.json({ error: "dataset no longer available" }, { status: 409 });
-  }
+    const stored = await getFinancialDataset(userId, claimed.datasetId);
+    if (!stored) {
+      await failAnalysisRun(claimed, runErrorMessage(new AnalysisRunConflict("dataset no longer available"), language));
+      return NextResponse.json({ error: "dataset no longer available" }, { status: 409 });
+    }
 
-  // The settings recorded on the row (its effort already capped by the claim), clamped again
-  // to what the model supports today.
-  const aiSettings = await resolveAiSettings(
-    userId,
-    claimed.aiModel && claimed.aiEffort && isAiEffort(claimed.aiEffort) && claimed.aiThinking != null
-      ? { model: claimed.aiModel, effort: claimed.aiEffort, thinking: claimed.aiThinking }
-      : undefined,
-    DEFAULT_SETTINGS
-  );
-  return phaseContext(claimed, stored, aiSettings);
+    // The settings recorded on the row (its effort already capped by the claim), clamped again
+    // to what the model supports today.
+    const aiSettings = await resolveAiSettings(
+      userId,
+      claimed.aiModel && claimed.aiEffort && isAiEffort(claimed.aiEffort) && claimed.aiThinking != null
+        ? { model: claimed.aiModel, effort: claimed.aiEffort, thinking: claimed.aiThinking }
+        : undefined,
+      DEFAULT_SETTINGS
+    );
+    return phaseContext(claimed, stored, aiSettings);
+  } catch (err) {
+    return failBeforeStream(claimed, err, language);
+  }
 }
 
 /** The phase's frozen inputs, all from the row: its price (0 without one: only a row saved
@@ -224,7 +282,12 @@ export async function POST(request: Request) {
     if (prepared instanceof Response) return prepared;
     ctx = prepared;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Analysis failed";
+    // Before any row was made or claimed (the database, the quote of a new run). A
+    // continuation's language is on the row, which was not read: its sentence is in English.
+    console.error("[ai-run] deep-value failed before its row", error);
+    // A new run has no row and no Retry: its sentence says to generate again, not to retry.
+    const message =
+      "analysisId" in body || isYahooUserMessage(error) ? shownMessage(error, null) : NOT_STARTED[isItalian(body.language) ? "it" : "en"];
     return NextResponse.json({ error: message }, { status: routeErrorStatus(error) });
   }
 

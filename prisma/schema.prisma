@@ -107,7 +107,8 @@ model Analysis {
   // Result persistence (2026-10): the sanitized final JSON block (and what the
   // server adds to it: read it with readSavedResult), so no surface has to
   // re-parse reportMd, plus the run's own metadata as RESOLVED by the server (which model
-  // produced the number — the client only asked).
+  // produced the number — the client only asked; `claude-code:<model>` in aiModel when the
+  // /deep-value command wrote the analysis).
   resultJson       String?
   currency         String?
   sector           String?

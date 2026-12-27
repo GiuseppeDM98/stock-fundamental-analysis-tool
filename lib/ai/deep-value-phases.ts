@@ -10,38 +10,17 @@
 // under the 300 s a function lives on Vercel Hobby. The report explains numbers already
 // fixed: the server, not the model, appends the valuation's JSON as its last fence.
 import "server-only";
-import type Anthropic from "@anthropic-ai/sdk";
 import { getAiClient, buildThinkingParam, buildEffortConfig, buildWebSearchTools } from "@/lib/ai/client";
 import { runStreamWithToolLoop, buildPromptCacheParam, type StreamParams } from "@/lib/ai/tool-loop";
 import { createStreamGate } from "@/lib/ai/stream-gate";
 import { fallbackNote } from "@/lib/ai/fallback";
-import { VALUATION_CONTRACT } from "@/lib/ai/valuation-constants";
-import { classifyRunEnd, classifyValuationEnd, type FailedRunEnd } from "@/lib/ai/run-outcome";
+import { classifyRunEnd, type FailedRunEnd } from "@/lib/ai/run-outcome";
 import { runErrorMessage } from "@/lib/ai/error-status";
 import { updatePhaseSettings } from "@/lib/ai/ai-preferences";
 import type { createSseChannel } from "@/lib/ai/sse";
-import {
-  UPDATE_MAX_SEARCHES,
-  buildUpdateSystemPrompt,
-  buildUpdateUserPrompt,
-  buildValuationSystemPrompt,
-  buildValuationUserPrompt,
-  buildReportSystemPrompt,
-  buildReportUserPrompt,
-  buildReportContinuationPrompt,
-} from "@/lib/ai/deep-value-prompts";
-import {
-  readSavedResult,
-  NOTES_START_MARKER,
-  REPORT_START_MARKER,
-  hasDeclaredIntrinsic,
-  hasFullTriple,
-  parseDeepValueJson,
-  resultJsonForPrompt,
-  stripJsonBlock,
-  stripTrailingOpenJsonFence,
-  withResultFence,
-} from "@/lib/report/parse-deep-value-json";
+import { UPDATE_MAX_SEARCHES } from "@/lib/ai/deep-value-prompts";
+import { reportRequest, updateRequest, valuationRequest, type RunTexts } from "@/lib/ai/deep-value-requests";
+import { NOTES_START_MARKER, REPORT_START_MARKER, parseDeepValueJson, stripTrailingOpenJsonFence, withResultFence } from "@/lib/report/parse-deep-value-json";
 import {
   failAnalysisRun,
   finishReportPart,
@@ -50,16 +29,11 @@ import {
   VALUATION_MEMO_MAX_CHARS,
   type ClaimedPhase,
 } from "@/lib/analyses-store";
-import { parseUpdateFacts, stripUpdateFacts } from "@/lib/report/update-facts";
-import { applyMarginOfSafety, computeMarginOfSafety, majorityJudgments, type ValuationJudgments } from "@/lib/report/margin-of-safety";
-import { UNIT_SCALE } from "@/lib/report/units";
-import { MIN_VALID_SAMPLES, intrinsicTriple, pickMedianSample, valuationSampleCount, type ValuationSample } from "@/lib/report/valuation-samples";
-import { checkValuationBridges, type GateCode } from "@/lib/grounding/postcheck";
-import { sameCurrency } from "@/lib/grounding/currency";
-import { datasetProfile, formatMethodRuleForPrompt, requiredMethods } from "@/lib/grounding/method-rule";
+import { candidateFromText, closeValuation, type ValuationCandidate } from "@/lib/report/valuation-close";
+import { MIN_VALID_SAMPLES, valuationSampleCount } from "@/lib/report/valuation-samples";
+import { datasetProfile } from "@/lib/grounding/method-rule";
 import { AnalysisRunGone } from "@/lib/analysis-run-errors";
 import { callSiteDefaultEffort, capEffort, type AiEffort, type AiModelId, type AiSettings } from "@/types/ai-settings";
-import type { AnalystResult } from "@/components/report/types";
 import type { DeepValuePhase } from "@/types/ai-run";
 import type { GroundingPromptContext } from "@/lib/grounding/prompt-format";
 import type { StoredDataset } from "@/types/dataset";
@@ -120,6 +94,25 @@ function modelBase(settings: AiSettings) {
   };
 }
 
+/** The row and its dataset as the shared request builders read them (lib/ai/deep-value-requests.ts). */
+function runTextsOf(ctx: PhaseContext): RunTexts {
+  const { claimed } = ctx;
+  return {
+    ticker: claimed.ticker,
+    companyName: claimed.companyName,
+    language: ctx.language,
+    currentDate: ctx.currentDate,
+    currentPrice: ctx.currentPrice,
+    currency: ctx.currency,
+    grounding: ctx.grounding,
+    updateNotesMd: claimed.updateNotesMd,
+    resultJson: claimed.resultJson,
+    valuationMemo: claimed.valuationMemo,
+    reportMd: claimed.reportMd,
+    mosPercent: claimed.mosPercent,
+  };
+}
+
 /** Ends the phase failed: the row says why, the client gets the same sentence. */
 async function failPhase(ctx: PhaseContext, ch: Channel, message: string, retryable: boolean): Promise<void> {
   await failAnalysisRun(ctx.claimed, message);
@@ -165,7 +158,7 @@ function gatedForwarder(marker: string, ch: Channel) {
 /** The web update: notes on what the dataset cannot hold, a source per fact. */
 export async function runUpdatePhase(ctx: PhaseContext, ch: Channel): Promise<string> {
   const settings = phaseModelSettings("update", ctx.aiSettings);
-  const meta = ctx.stored.dataset.meta;
+  const request = updateRequest(runTextsOf(ctx));
   const out = gatedForwarder(NOTES_START_MARKER, ch);
   const turn = await runStreamWithToolLoop(
     getAiClient(settings.model),
@@ -174,23 +167,10 @@ export async function runUpdatePhase(ctx: PhaseContext, ch: Channel): Promise<st
       // Notes under 600 words, the facts block and the reasoning between searches: a ceiling,
       // not a target.
       max_tokens: 16000,
-      system: buildUpdateSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate, units: meta.units, reportingCurrency: meta.reportingCurrency }),
+      system: request.system,
       // On DeepSeek the search is the client's tool and has no cap of its own: the rounds bind.
       tools: buildWebSearchTools(settings.model, { maxUses: UPDATE_MAX_SEARCHES }),
-      messages: [
-        {
-          role: "user",
-          content: buildUpdateUserPrompt({
-            ticker: ctx.claimed.ticker,
-            companyName: ctx.claimed.companyName,
-            currency: ctx.currency,
-            latestPeriodLabel: meta.latestPeriodLabel,
-            fiscalYearEnd: meta.fiscalYearEnd,
-            reportingCurrency: meta.reportingCurrency,
-            researchNotes: ctx.stored.research?.notes ?? null,
-          }),
-        },
-      ],
+      messages: request.messages,
     },
     out.push,
     UPDATE_MAX_TOOL_ITERATIONS
@@ -221,46 +201,22 @@ export async function runUpdatePhase(ctx: PhaseContext, ch: Channel): Promise<st
   return turn.stopReason ?? "unknown";
 }
 
-/** A valuation of the run that counts: intrinsic values, currency and a normal end. */
-type Candidate = { index: number; result: AnalystResult; memo: string; stopReason: string | null };
-
 type SampleOutcome =
-  | { ok: true; candidate: Candidate }
+  | { ok: true; candidate: ValuationCandidate }
   | { ok: false; reason: "refusal" | "max_tokens" | "no_valuation" | "deadline" }
   | { ok: false; reason: "error"; error: unknown };
 
-/** The methods `profile` sets on this run's dataset, as the prompts print them. The shares are the
- *  web update's where the dataset has none. */
-function methodRuleText(ctx: PhaseContext, profile: ValuationProfile, updateNotes: string): string {
-  const shares = parseUpdateFacts(updateNotes)?.sharesOutstanding?.value ?? null;
-  return formatMethodRuleForPrompt(requiredMethods(ctx.grounding.extract, profile, shares));
-}
-
 /** The request every valuation of the run sends, byte for byte the same: the second to the
  *  fifth read the prompt cache the first one writes, and none can know which one it is. */
-function valuationParams(ctx: PhaseContext, settings: AiSettings, updateNotes: string, profile: ValuationProfile): StreamParams {
-  const { claimed } = ctx;
+function valuationParams(ctx: PhaseContext, settings: AiSettings, profile: ValuationProfile): StreamParams {
+  const request = valuationRequest(runTextsOf(ctx), profile);
   return {
     ...modelBase(settings),
     // A rationale under 400 words and a JSON of about 3.5k tokens, plus the reasoning.
     max_tokens: 32000,
-    system: buildValuationSystemPrompt({ language: ctx.language, currentDate: ctx.currentDate, grounding: ctx.grounding, profile }),
+    system: request.system,
     ...buildPromptCacheParam(settings.model),
-    messages: [
-      {
-        role: "user",
-        content: buildValuationUserPrompt({
-          ticker: claimed.ticker,
-          currentPrice: ctx.currentPrice,
-          currency: ctx.currency,
-          currentDate: ctx.currentDate,
-          grounding: ctx.grounding,
-          updateNotes,
-          facts: parseUpdateFacts(updateNotes),
-          methodRuleText: methodRuleText(ctx, profile, updateNotes),
-        }),
-      },
-    ],
+    messages: request.messages,
   };
 }
 
@@ -274,19 +230,10 @@ async function runOneSample(ctx: PhaseContext, params: StreamParams, index: numb
     // Nothing is streamed: the rationale is the report's input, not something to read
     // while it is written.
     const turn = await runStreamWithToolLoop(getAiClient(params.model as AiModelId), params, () => {}, 1, { ...options, logLabel: `sample ${index}` });
-    const result = parseDeepValueJson(turn.text);
-    const full = hasFullTriple(result);
-    console.info("[valuation-sample]", ctx.claimed.id, index, elapsed(), turn.stopReason, turn.servedBy ?? "-", JSON.stringify(result));
-    const end = classifyValuationEnd({ stopReason: turn.stopReason, hasTriple: full });
-    if (end.kind === "failed") return { ok: false, reason: end.reason === "refusal" || end.reason === "max_tokens" ? end.reason : "no_valuation" };
-    // Without a currency its figures cannot be ranked with the others'.
-    if (!full || !result.currency.trim()) return { ok: false, reason: "no_valuation" };
-    // Nor without its intrinsic values: a lone `fairValue` is a figure nobody can place, before
-    // or after a margin the prompt no longer names.
-    if (!hasDeclaredIntrinsic(result)) return { ok: false, reason: "no_valuation" };
-    // The rationale is the text before the JSON; an empty one is accepted (the numbers are
-    // the contract).
-    return { ok: true, candidate: { index, result, memo: stripJsonBlock(turn.text).trim(), stopReason: turn.stopReason } };
+    // The log line keeps the whole JSON also when the sample is discarded: the row keeps a summary.
+    console.info("[valuation-sample]", ctx.claimed.id, index, elapsed(), turn.stopReason, turn.servedBy ?? "-", JSON.stringify(parseDeepValueJson(turn.text)));
+    const candidate = candidateFromText(turn.text, turn.stopReason, index);
+    return typeof candidate === "string" ? { ok: false, reason: candidate } : { ok: true, candidate };
   } catch (error) {
     if (options.signal?.aborted) {
       console.warn("[valuation-sample]", ctx.claimed.id, index, "lost", elapsed(), "deadline");
@@ -334,20 +281,6 @@ async function runSamples(ctx: PhaseContext, params: StreamParams, count: number
   }
 }
 
-/** The largest group of candidates that share a currency: figures in different currencies are
- *  never ranked together, and never converted. Two groups that tie are both under
- *  MIN_VALID_SAMPLES (it is more than half of VALUATION_SAMPLES), so which one comes back does
- *  not matter: the run fails either way. */
-function largestCurrencyGroup(candidates: Candidate[]): Candidate[] {
-  const groups: Candidate[][] = [];
-  for (const candidate of candidates) {
-    const group = groups.find((g) => sameCurrency(g[0].result.currency, candidate.result.currency));
-    if (group) group.push(candidate);
-    else groups.push([candidate]);
-  }
-  return groups.sort((a, b) => b.length - a.length)[0] ?? [];
-}
-
 /** Why a run with too few valuations failed. When every one was refused, or cut by max_tokens,
  *  that is the reason (a refusal is then final); otherwise there is simply no valuation, and a
  *  retry asks for all of them again.
@@ -363,56 +296,6 @@ function failedValuation(outcomes: SampleOutcome[]): FailedRunEnd {
   return { kind: "failed", reason: "no_valuation", retryable: true };
 }
 
-/** The two judgments of the run: the majority of the valuations that were ranked together. The
- *  sentence is the chosen one's, or the first by index, among those that said both levels: a
- *  note arguing "low cyclicality" beside a "high" would make the report contradict its own
- *  margin. None said both: no sentence. The chosen one's memo is kept whole, and may still argue
- *  for its own level. */
-function judgmentsOf(group: Candidate[], chosen: Candidate): ValuationJudgments | null {
-  const judgments = majorityJudgments(group.map((c) => c.result.judgments), "");
-  if (!judgments) return null;
-  const agrees = ({ result }: Candidate) =>
-    result.judgments?.cyclicality === judgments.cyclicality && result.judgments.predictability === judgments.predictability;
-  return { ...judgments, note: (agrees(chosen) ? chosen : group.find(agrees))?.result.judgments?.note ?? "" };
-}
-
-/** Price × shares in the analysis's currency, or null when the pieces do not allow it: a price
- *  in another currency (never converted), no scale, no share count. The scale is the dataset's,
- *  the one the prompt asks the figures in: a wrong label from the model fails the units gate,
- *  and must not move the margin too (figures really converted would be misread, against the
- *  prompt's own rule). The model's own serves a dataset that states none. */
-function marketCapOf(ctx: PhaseContext, result: AnalystResult): number | null {
-  const shares = result.base.bridge?.shares;
-  const units = ctx.grounding.extract?.meta.units ?? result.units;
-  if (shares == null || !units || !sameCurrency(ctx.currency, result.currency)) return null;
-  const marketCap = ctx.currentPrice * shares * UNIT_SCALE[units];
-  return Number.isFinite(marketCap) && marketCap > 0 ? marketCap : null;
-}
-
-/** The chosen valuation as the server completes it: the judgments, the computed margin, the
- *  buy prices written with it, and the contract. */
-function pricedValuation(ctx: PhaseContext, chosen: Candidate, group: Candidate[], samples: ValuationSample[]): { result: AnalystResult; percent: number } {
-  const judgments = judgmentsOf(group, chosen);
-  const marginOfSafety = computeMarginOfSafety({
-    intrinsic: intrinsicTriple(chosen.result),
-    crossCheckIntrinsic: chosen.result.crossCheck?.intrinsicPerShare ?? null,
-    samples,
-    marketCap: marketCapOf(ctx, chosen.result),
-    judgments,
-  });
-  const { judgments: _own, ...declared } = chosen.result;
-  const completed: AnalystResult = { ...declared, ...(judgments && { judgments }), marginOfSafety, contract: VALUATION_CONTRACT };
-  return { result: applyMarginOfSafety(completed, marginOfSafety.percent), percent: marginOfSafety.percent };
-}
-
-/** The gates the valuation fails at the price of the run, with the facts of its own notes.
- *  `mosPercent` is the margin the buy prices were just written with, never the row's: on a
- *  retry the row still holds the one of the attempt before. */
-function failedGatesOf(ctx: PhaseContext, result: AnalystResult, mosPercent: number, profile: ValuationProfile): GateCode[] {
-  const check = checkValuationBridges(result, mosPercent, ctx.currentPrice, ctx.currency, ctx.grounding.extract, parseUpdateFacts(ctx.claimed.updateNotesMd), { profile });
-  return check?.gates.filter((gate) => gate.status === "fail").map((gate) => gate.code) ?? [];
-}
-
 /** The valuation: a rationale, then the JSON that fixes the numbers. On Claude five are asked
  *  of the same prompt and the median one is kept whole; elsewhere there is one, with no
  *  deadline, as before 2026-12-25 (but it too must now name its currency). Nothing is streamed but the count. */
@@ -423,29 +306,27 @@ export async function runValuationPhase(ctx: PhaseContext, ch: Channel): Promise
   // The profile of this request, for its prompt, its gates and the row: a correction made while
   // it runs is for the next one.
   const profile = datasetProfile(ctx.grounding.extract);
-  const params = valuationParams(ctx, settings, claimed.updateNotesMd, profile);
+  const params = valuationParams(ctx, settings, profile);
   const count = valuationSampleCount(settings.model);
 
   const outcomes = count === 1 ? [await runOneSample(ctx, params, 1)] : await runSamples(ctx, params, count, ch);
   const candidates = outcomes.flatMap((o) => (o.ok ? [o.candidate] : []));
-  const group = largestCurrencyGroup(candidates);
-  const picked = pickMedianSample(group, Math.min(count, MIN_VALID_SAMPLES));
-  if (!picked) {
+  const closed = closeValuation(
+    candidates,
+    { extract: ctx.grounding.extract, currentPrice: ctx.currentPrice, currency: ctx.currency, updateNotesMd: claimed.updateNotesMd, profile },
+    Math.min(count, MIN_VALID_SAMPLES)
+  );
+  if (!closed) {
     const failed = failedValuation(outcomes);
     await failPhase(ctx, ch, runErrorMessage(failed, ctx.language), failed.retryable);
     return failed.reason;
   }
 
-  const { chosen, samples } = picked;
   // Both report requests carry the rationale, so the store cuts a long one.
-  if (chosen.memo.length > VALUATION_MEMO_MAX_CHARS) console.warn("[deep-value] memo truncated", chosen.memo.length);
-  // The one place the margin, the contract and the run's facts are written: from here on a
-  // missing declaration is a failed check, not an analysis saved before the checks existed.
-  const priced = pricedValuation(ctx, chosen, group, samples);
-  const result: AnalystResult = { ...priced.result, run: { samples, failedGates: failedGatesOf(ctx, priced.result, priced.percent, profile), profile } };
-  if ((await finishValuationPhase(claimed, { result, memo: chosen.memo, mosPercent: priced.percent })) === 0) return sendGone(ctx, ch);
+  if (closed.memo.length > VALUATION_MEMO_MAX_CHARS) console.warn("[deep-value] memo truncated", closed.memo.length);
+  if ((await finishValuationPhase(claimed, { result: closed.result, memo: closed.memo, mosPercent: closed.mosPercent })) === 0) return sendGone(ctx, ch);
   ch.send({ type: "done", analysisId: claimed.id });
-  return chosen.stopReason ?? "unknown";
+  return candidates.find((c) => c.index === closed.chosenIndex)?.stopReason ?? "unknown";
 }
 
 /** A half of the report: sections 1-4, or 5-10 continuing the first half stored on the row. */
@@ -456,33 +337,10 @@ export async function runReportPart(ctx: PhaseContext, ch: Channel): Promise<str
   if (last && !claimed.reportMd) return failMissingInput(ctx, ch, "first half of the report");
   const settings = phaseModelSettings(claimed.phase, ctx.aiSettings);
 
-  // Byte for byte the same in both halves, every input read from the row: the second half
-  // reads the first one's prompt cache only on an identical prefix.
-  const firstMessage = buildReportUserPrompt({
-    ticker: claimed.ticker,
-    currentPrice: ctx.currentPrice,
-    currency: ctx.currency,
-    language: ctx.language,
-    currentDate: ctx.currentDate,
-    mosPercent: claimed.mosPercent,
-    grounding: ctx.grounding,
-    // Without the facts block: the rate and the beta are in the fixed valuation, and the prose
-    // of the notes keeps every fact with its date and source.
-    updateNotes: stripUpdateFacts(claimed.updateNotesMd ?? ""),
-    // The chosen valuation alone, without the others it was picked from.
-    resultJson: resultJsonForPrompt(claimed.resultJson),
-    memo: claimed.valuationMemo ?? "",
-    // The rule the valuation was made under, also when the dataset's profile was corrected since.
-    methodRuleText: methodRuleText(ctx, readSavedResult(claimed.resultJson)?.run?.profile ?? datasetProfile(ctx.grounding.extract), claimed.updateNotesMd ?? ""),
-  });
-  const messages: Anthropic.MessageParam[] = last
-    ? [
-        { role: "user", content: firstMessage },
-        // The first half as the server saved it: what the model continues.
-        { role: "assistant", content: `${REPORT_START_MARKER}\n${claimed.reportMd}` },
-        { role: "user", content: buildReportContinuationPrompt({ language: ctx.language }) },
-      ]
-    : [{ role: "user", content: firstMessage }];
+  // The first message is byte for byte the same in both halves (the second reads the first
+  // one's prompt cache only on an identical prefix); the continuation carries the first half
+  // the row holds as the assistant turn.
+  const request = reportRequest(runTextsOf(ctx), last ? 2 : 1);
 
   const out = gatedForwarder(REPORT_START_MARKER, ch);
   const turn = await runStreamWithToolLoop(
@@ -492,12 +350,12 @@ export async function runReportPart(ctx: PhaseContext, ch: Channel): Promise<str
       // Half a report, 5-8k tokens, plus the reasoning. A ceiling, not a target: at 16000 a
       // first half came to 96% of it (2026-12-25), and one cut there is a failed phase.
       max_tokens: 24000,
-      system: buildReportSystemPrompt({ language: ctx.language, mosPercent: claimed.mosPercent }),
+      system: request.system,
       // The two halves share system prompt and first message: the second reads the cache
       // the first wrote, seconds earlier (a read happens only at a breakpoint of the current
       // request, so both set it).
       ...buildPromptCacheParam(settings.model),
-      messages,
+      messages: request.messages,
     },
     out.push,
     1

@@ -143,7 +143,10 @@ export type ResearchPartSummary = {
  *  effort, the searches and fetches it made, how long it took, the cited URLs the run never
  *  opened, and the model's own notes (the EBITDA definition used, gaps). `model` is the
  *  resolved one; `servedBy` names the model that answered instead through Sonnet 5.5's
- *  refusal fallback (lib/ai/fallback.ts), null when the resolved model answered itself.
+ *  refusal fallback (lib/ai/fallback.ts), null when the resolved model answered itself. On a
+ *  dataset the /deep-value command researched, `model` is the catalog id the app's research
+ *  would run on and `servedBy` the Claude Code session that wrote it (`claude-code:<model>`),
+ *  and `searches` count only what that session's summary told apart (0 when it did not).
  *  Since 2026-11-22 a research is three requests: searches, fetches and duration are their
  *  sums, notes the parts' notes joined, and `parts` one line per request (absent on a dataset
  *  researched in one request before then). */

@@ -66,6 +66,8 @@ const panel = (props: Record<string, unknown> = {}) => (
   <DeepValuePanel ticker="ORNT" companyName="Orient Co" currentPrice={150} currency="USD" dataset={DATASET} {...props} />
 );
 
+/** Every piece of the report on screen, joined (the body is rendered in more than one place). */
+const reportText = () => screen.queryAllByTestId("report").map((node) => node.textContent).join("\n");
 const phaseItem = (phase: DeepValuePhase) => screen.getByTestId("deep-value-phases").querySelector(`[data-phase="${phase}"]`) as HTMLElement;
 
 describe("DeepValuePanel — a run in four requests written by the server", () => {
@@ -296,8 +298,470 @@ describe("DeepValuePanel — a run in four requests written by the server", () =
     expect(screen.getByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation)).closest("button")).toBeEnabled();
     expect(phaseItem("update")).toHaveAttribute("data-state", "done");
     expect(phaseItem("valuation")).toHaveAttribute("data-state", "failed");
+    expect(screen.getByTestId("deep-value-cut")).toHaveAttribute("data-tone", "warning");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls.some(([url]) => url === "/api/ai/deep-value")).toBe(false);
+  });
+
+  it("with ?resume= on a run the /deep-value command started: no Retry, the command to resume it with instead", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, row({ runStatus: "running", runPhase: "valuation", runStartedAt: null, updateNotesMd: "saved notes", aiModel: "claude-code:claude-fable-5-2" }))
+    );
+    render(panel({ resumeId: "an1" }));
+
+    // Its session may be at work between two phases: the row is not called interrupted.
+    expect(await screen.findByText(en.runCommandAtPhase.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+    expect(screen.queryByText(en.deepValueCut)).not.toBeInTheDocument();
+    // The row is inside the hour: only who started it takes the button away.
+    expect(screen.queryByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("deep-value-cut")).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByTestId("run-resume-with-command").textContent).toContain("in Claude Code, from the folder it was started in, with /deep-value ORNT --riprendi");
+    // Drawn as a run in progress, not as a failure: the phase reached, with no seconds of its own.
+    expect(phaseItem("update")).toHaveAttribute("data-state", "done");
+    expect(phaseItem("valuation")).toHaveAttribute("data-state", "running");
+    expect(phaseItem("valuation").textContent).toBe("●" + en.runPhaseValuation);
+    // No usual minutes on the phases to come: those are the durations of the app's own calls.
+    expect(phaseItem("report1").textContent).toBe("○" + en.runPhaseReport1);
+    const box = screen.getByTestId("deep-value-cut");
+    expect(box).toHaveAttribute("data-tone", "progress");
+    expect(box.outerHTML).not.toContain("amber");
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/ai/deep-value")).toBe(false);
+  });
+
+  it("with ?resume= on a run of the app left between two phases: amber, the phase failed, Retry — never the colours of a command run", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "running", runPhase: "valuation", runStartedAt: null, updateNotesMd: "saved notes" })));
+    render(panel({ resumeId: "an1" }));
+
+    expect(await screen.findByText(en.deepValueCut)).toBeInTheDocument();
+    expect(phaseItem("valuation")).toHaveAttribute("data-state", "failed");
+    expect(within(phaseItem("report1")).getByText(en.runPhaseTypical.replace("{minutes}", "2"))).toBeInTheDocument();
+    const box = screen.getByTestId("deep-value-cut");
+    expect(box).toHaveAttribute("data-tone", "warning");
+    expect(box.className).toContain("amber");
+    expect(screen.getByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation)).closest("button")).toBeEnabled();
+  });
+
+  it("with ?resume= on a run of the command started over an hour ago: not called interrupted, as on the status line, and the command for a new analysis", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T11:01:00.000Z"));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, row({ runStatus: "running", runPhase: "valuation", runStartedAt: null, updateNotesMd: "saved notes", aiModel: "claude-code:claude-fable-5-2" }))
+    );
+    render(panel({ resumeId: "an1" }));
+
+    expect(await screen.findByText(en.runCommandPastHour)).toBeInTheDocument();
+    expect(screen.queryByText(en.deepValueCut)).not.toBeInTheDocument();
+    expect(screen.queryByText(en.runCommandAtPhase.replace("{phase}", en.runPhaseValuation))).not.toBeInTheDocument();
+    expect(screen.getByTestId("run-resume-with-command").textContent).toContain("in Claude Code run /deep-value ORNT for a new analysis");
+    // Past the hour it is no longer drawn as in progress; its phases still carry no usual minutes.
+    expect(phaseItem("report1").textContent).toBe("○" + en.runPhaseReport1);
+    expect(phaseItem("valuation")).toHaveAttribute("data-state", "failed");
+    expect(screen.getByTestId("deep-value-cut")).toHaveAttribute("data-tone", "warning");
+    expect(within(screen.getByTestId("deep-value-cut")).queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("a ?resume= panel left open past the hour reads the clock again: the command run is no longer in progress, with no reload", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:58:00.000Z"));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, row({ runStatus: "running", runPhase: "valuation", runStartedAt: null, aiModel: "claude-code:claude-fable-5-2" }))
+    );
+    render(panel({ resumeId: "an1" }));
+
+    expect(await screen.findByText(en.runCommandAtPhase.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+    expect(screen.getByTestId("deep-value-cut")).toHaveAttribute("data-tone", "progress");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+    });
+
+    expect(screen.getByText(en.runCommandPastHour)).toBeInTheDocument();
+    expect(screen.getByTestId("deep-value-cut")).toHaveAttribute("data-tone", "warning");
+    expect(phaseItem("valuation")).toHaveAttribute("data-state", "failed");
+    expect(screen.getByTestId("run-resume-with-command").textContent).toContain("in Claude Code run /deep-value ORNT for a new analysis");
+    expect(screen.getByTestId("run-resume-with-command").textContent).not.toContain("--riprendi");
+    // One read of the row, at the opening: the hour is told by the clock alone.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a ?resume= panel of the app left open past the hour: Retry says it will start over", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:58:00.000Z"));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null })));
+    render(panel({ resumeId: "an1" }));
+
+    expect(await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+    });
+
+    expect(screen.getByText(en.runRetryRestart)).toBeInTheDocument();
+    expect(screen.queryByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).not.toBeInTheDocument();
+  });
+
+  it("a ?resume= panel reads the clock at the hour's end itself, not at the next half minute", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:59:50.000Z"));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null })));
+    render(panel({ resumeId: "an1" }));
+    expect(await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15 * 1000);
+    });
+
+    expect(screen.getByText(en.runRetryRestart)).toBeInTheDocument();
+  });
+
+  it("a ?resume= panel reads the clock every half minute until the hour is over: a timer that slept past it is not the only reader", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:58:00.000Z"));
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null })));
+    render(panel({ resumeId: "an1" }));
+    expect(await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+
+    // The clock jumps past the hour while the end-of-hour timer still has two minutes to run.
+    vi.setSystemTime(new Date("2026-11-20T11:05:00.000Z"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31 * 1000);
+    });
+
+    expect(screen.getByText(en.runRetryRestart)).toBeInTheDocument();
+  });
+
+  it("a ?resume= panel that goes away leaves no listener behind", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    const added = vi.spyOn(document, "addEventListener");
+    const removed = vi.spyOn(document, "removeEventListener");
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null })));
+    const { unmount } = render(panel({ resumeId: "an1" }));
+    await screen.findByText(en.deepValueCut);
+    const listeners = added.mock.calls.filter(([type]) => type === "visibilitychange").map(([, listener]) => listener);
+    expect(listeners).toHaveLength(1);
+
+    unmount();
+
+    expect(removed.mock.calls.some(([type, listener]) => type === "visibilitychange" && listener === listeners[0])).toBe(true);
+    added.mockRestore();
+    removed.mockRestore();
+  });
+
+  it("a ?resume= panel reads the clock when the tab comes back, even if no timer fired", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:58:00.000Z"));
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(200, row({ runStatus: "running", runPhase: "valuation", runStartedAt: null, aiModel: "claude-code:claude-fable-5-2" }))
+    );
+    render(panel({ resumeId: "an1" }));
+    expect(await screen.findByText(en.runCommandAtPhase.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+
+    // The clock jumps (the computer slept) and no timer runs: only the tab coming back tells.
+    vi.setSystemTime(new Date("2026-11-20T11:05:00.000Z"));
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    expect(screen.getByText(en.runCommandPastHour)).toBeInTheDocument();
+  });
+
+  it("an error box left open past the hour: its Retry says it will start over", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:58:00.000Z"));
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockResolvedValueOnce(sseOk([stage("valuation"), { type: "error", error: "busy", retryable: true }]))
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null, runError: "busy" })));
+    render(panel());
+    fireEvent.click(screen.getByRole("button", { name: en.deepAnalysisBtn }));
+
+    expect(await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3 * 60 * 1000);
+    });
+
+    expect(screen.getByText(en.runRetryRestart)).toBeInTheDocument();
+    expect(screen.queryByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).not.toBeInTheDocument();
+  });
+
+  it("from a ?resume= panel, a new run the server refuses at once goes back to the row: the refusal above it, its Retry still there", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null, updateNotesMd: "saved notes" })))
+      .mockResolvedValueOnce(jsonResponse(500, { error: "boom" }));
+    render(panel({ resumeId: "an1" }));
+    await screen.findByText(en.deepValueCut);
+
+    fireEvent.click(screen.getByRole("button", { name: en.deepAnalysisBtn }));
+
+    expect(await screen.findByTestId("deep-value-refused")).toHaveTextContent("boom");
+    // The row of before, untouched: its phases, its notes, and the way back into it.
+    expect(phaseItem("update")).toHaveAttribute("data-state", "done");
+    expect(phaseItem("valuation")).toHaveAttribute("data-state", "failed");
+    expect(screen.getByTestId("web-update-card").textContent).toContain("saved notes");
+    expect(screen.getByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation)).closest("button")).toBeEnabled();
+    expect(screen.queryByText(en.deepValueRelaunch)).not.toBeInTheDocument();
+  });
+
+  it("a new run refused after a Retry that finished goes back to the finished analysis, never to the row as ?resume= first read it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    const finished = row({ runStatus: "done", runPhase: null, runStartedAt: null, updateNotesMd: "saved notes", reportMd: "# Finished report" });
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "report2", runStartedAt: null, updateNotesMd: "saved notes", reportMd: "# Part one" })))
+      .mockResolvedValueOnce(phaseOk("report2", "# Part two"))
+      .mockResolvedValueOnce(jsonResponse(200, finished))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "provider busy" }));
+    render(panel({ resumeId: "an1" }));
+    fireEvent.click((await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseReport2))).closest("button") as HTMLElement);
+    await waitFor(() => expect(reportText()).toContain("# Finished report"));
+
+    fireEvent.click(screen.getByRole("button", { name: en.deepAnalysisBtn }));
+
+    expect(await screen.findByTestId("deep-value-refused")).toHaveTextContent("provider busy");
+    expect(reportText()).toContain("# Finished report");
+    expect(screen.queryByTestId("deep-value-cut")).not.toBeInTheDocument();
+    expect(screen.queryByText(en.runRetryFrom.replace("{phase}", en.runPhaseReport2))).not.toBeInTheDocument();
+  });
+
+  it("a new run refused over a finished ?resume= row of another dataset never checks that row against the page's dataset", async () => {
+    const scenario = (fairValue: number) => ({ fairValue });
+    const costOfCapital = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9 };
+    const notes = 'Notes.\n\n```json\n{ "riskFree": { "value": 3.5 }, "beta": { "value": 1.4, "kind": "company" } }\n```';
+    const finished = (datasetId: string) =>
+      row({
+        datasetId, runStatus: "done", runPhase: null, runStartedAt: null, reportMd: "# Report", updateNotesMd: notes, priceAtAnalysis: 10, priceCurrency: "USD",
+        resultJson: JSON.stringify({ method: "P/B", sector: "S", currency: "USD", bull: scenario(12), base: scenario(10), bear: scenario(8), assumptions: { wacc: 9 }, costOfCapital, contract: 2 }),
+      });
+    // The control: on the row's own dataset the card is there once the page's dataset is known.
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, finished("ds1"))).mockResolvedValueOnce(jsonResponse(503, { error: "provider busy" }));
+    const own = render(panel({ resumeId: "an1" }));
+    await screen.findAllByTestId("report");
+    fireEvent.click(screen.getByRole("button", { name: en.deepAnalysisBtn }));
+    await screen.findByTestId("deep-value-refused");
+    expect(screen.getByText(new RegExp(en.groundingGateFixedInputs))).toBeInTheDocument();
+    own.unmount();
+
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, finished("another-dataset"))).mockResolvedValueOnce(jsonResponse(503, { error: "provider busy" }));
+    render(panel({ resumeId: "an1" }));
+    await screen.findAllByTestId("report");
+    fireEvent.click(screen.getByRole("button", { name: en.deepAnalysisBtn }));
+    await screen.findByTestId("deep-value-refused");
+    expect(screen.queryByText(new RegExp(en.groundingGateFixedInputs))).not.toBeInTheDocument();
+  });
+
+  it("a run cut with its row unreadable, then retried, is still checked against its own dataset", async () => {
+    const scenario = (fairValue: number) => ({ fairValue });
+    const costOfCapital = { riskFree: 3.5, equityRiskPremium: 5.5, beta: 1, extraPremium: 0, costOfEquity: 9, costOfDebt: null, taxRate: null, debtWeight: 0, wacc: 9 };
+    const notes = 'Notes.\n\n```json\n{ "riskFree": { "value": 3.5 }, "beta": { "value": 1.4, "kind": "company" } }\n```';
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", notes))
+      // The valuation request and the read of the row both lost: a cut with no row on screen.
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(phaseOk("valuation"))
+      .mockResolvedValueOnce(phaseOk("report1", "# Part one"))
+      .mockResolvedValueOnce(phaseOk("report2", "# Part two"))
+      .mockResolvedValueOnce(
+        jsonResponse(
+          200,
+          row({
+            runStatus: "done", runPhase: null, runStartedAt: null, reportMd: "# Report", updateNotesMd: notes, priceAtAnalysis: 10, priceCurrency: "USD",
+            resultJson: JSON.stringify({ method: "P/B", sector: "S", currency: "USD", bull: scenario(12), base: scenario(10), bear: scenario(8), assumptions: { wacc: 9 }, costOfCapital, contract: 2 }),
+          })
+        )
+      );
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+    const retry = await screen.findByText(en.deepValueRetry);
+
+    fireEvent.click(retry.closest("button") as HTMLElement);
+
+    expect(await screen.findByText(new RegExp(en.groundingGateFixedInputs))).toBeInTheDocument();
+  });
+
+  it("a run cut with its row unread reads the row again five seconds later: Retry then says where it will resume", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:02:00.000Z"));
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null, updateNotesMd: "notes" })));
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+    // No row: the button cannot say where it will resume.
+    expect(await screen.findByText(en.deepValueRetry)).toBeInTheDocument();
+
+    const reads = fetchMock.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    // Not before the five seconds.
+    expect(fetchMock.mock.calls.length).toBe(reads);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(screen.getByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+    expect(screen.queryByText(en.deepValueRetry)).not.toBeInTheDocument();
+  });
+
+  it("a run cut with its row unread reads the row again when the tab comes back, not when it hides, and listens no more once it is read", async () => {
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null, updateNotesMd: "notes", createdAt: new Date().toISOString() })));
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+    await screen.findByText(en.deepValueRetry);
+    const reads = fetchMock.mock.calls.length;
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+
+    visibility.mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(fetchMock.mock.calls.length).toBe(reads);
+
+    visibility.mockReturnValue("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+    expect(fetchMock.mock.calls.length).toBe(reads + 1);
+
+    // Read: the effect is gone, a later «online» reads nothing.
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(fetchMock.mock.calls.length).toBe(reads + 1);
+    visibility.mockRestore();
+  });
+
+  it("a new run the server answers is already running says so, on that run's row", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(409, { error: "this analysis is already running", analysisId: "an-first" }))
+      .mockResolvedValueOnce(jsonResponse(200, row({ id: "an-first", runStatus: "running", runPhase: "update", runStartedAt: new Date().toISOString(), createdAt: new Date().toISOString() })));
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+
+    expect(await screen.findByText(en.deepValueAlreadyRunning)).toBeInTheDocument();
+    expect(screen.queryByText(en.deepValueCut)).not.toBeInTheDocument();
+    // That run's row: its request may still be alive, so Retry waits.
+    const wait = screen.getByText(new RegExp(en.deepValueRetryIn.replace("{s}", "\\d+")));
+    expect(wait.closest("button")).toBeDisabled();
+  });
+
+  it("a run cut with its row unread reads the row again when the connection is back", async () => {
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null, updateNotesMd: "notes", createdAt: new Date().toISOString() })));
+    render(panel());
+    fireEvent.click(screen.getByText(en.deepAnalysisBtn));
+    await screen.findByText(en.deepValueRetry);
+
+    act(() => {
+      window.dispatchEvent(new Event("online"));
+    });
+
+    expect(await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).toBeInTheDocument();
+  });
+
+  it("a Retry refused on a row the server would not take yet shows the wait, not a live button", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    const cut = row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null });
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, cut))
+      .mockResolvedValueOnce(jsonResponse(400, { error: "boom" }))
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "running", runPhase: "valuation", runStartedAt: "2026-11-20T10:29:30.000Z" })));
+    render(panel({ resumeId: "an1" }));
+    fireEvent.click((await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).closest("button") as HTMLElement);
+
+    const wait = await screen.findByText(new RegExp(en.deepValueRetryIn.replace("{s}", "\\d+")));
+    expect(wait.closest("button")).toBeDisabled();
+    expect(screen.queryByText("boom")).not.toBeInTheDocument();
+  });
+
+  it("a sign-in lost halfway through a new run leaves the row of before on screen, and its Retry sends that row's id", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, row({ id: "an-old", runStatus: "failed", runPhase: "valuation", runStartedAt: null })))
+      // The new run makes its own row (an1), then the session expires on the next request.
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockResolvedValueOnce(jsonResponse(401, { error: "Unauthorized" }))
+      .mockReturnValueOnce(pending());
+    render(panel({ resumeId: "an-old" }));
+    await screen.findByText(en.deepValueCut);
+    fireEvent.click(screen.getByRole("button", { name: en.deepAnalysisBtn }));
+    const retry = await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation));
+
+    fireEvent.click(retry.closest("button") as HTMLElement);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(JSON.parse((fetchMock.mock.calls[3][1] as RequestInit).body as string)).toEqual({ analysisId: "an-old" });
+  });
+
+  it("an error the server answers with 400 after it took the row still offers Retry on that row", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    const cut = row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null, updateNotesMd: "saved notes" });
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, cut))
+      .mockResolvedValueOnce(jsonResponse(400, { error: "database unreachable", analysisId: "an1" }))
+      .mockResolvedValueOnce(jsonResponse(200, cut));
+    render(panel({ resumeId: "an1" }));
+    fireEvent.click((await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).closest("button") as HTMLElement);
+
+    expect(await screen.findByText("database unreachable")).toBeInTheDocument();
+    expect(screen.getByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation)).closest("button")).toBeEnabled();
+    expect(screen.queryByText(en.deepValueRelaunch)).not.toBeInTheDocument();
+  });
+
+  it("Retry from a ?resume= row keeps its saved notes and its phases on screen while the request is in flight", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null, updateNotesMd: "saved notes" })))
+      .mockReturnValueOnce(pending());
+    render(panel({ resumeId: "an1" }));
+    const retry = (await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).closest("button") as HTMLElement;
+
+    fireEvent.click(retry);
+
+    await waitFor(() => expect(phaseItem("valuation")).toHaveAttribute("data-state", "running"));
+    expect(phaseItem("update")).toHaveAttribute("data-state", "done");
+    expect(screen.getByTestId("web-update-card").textContent).toContain("saved notes");
+    expect(JSON.parse((fetchMock.mock.calls[1][1] as RequestInit).body as string)).toEqual({ analysisId: "an1" });
+  });
+
+  it("a Retry the server refuses shows the row as the server has it, not four phases waiting", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-11-20T10:30:00.000Z"));
+    const cut = row({ runStatus: "failed", runPhase: "valuation", runStartedAt: null, updateNotesMd: "saved notes" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, cut)).mockResolvedValueOnce(jsonResponse(503, { error: "provider busy" })).mockResolvedValueOnce(jsonResponse(200, cut));
+    render(panel({ resumeId: "an1" }));
+    fireEvent.click((await screen.findByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation))).closest("button") as HTMLElement);
+
+    expect(await screen.findByText("provider busy")).toBeInTheDocument();
+    expect(phaseItem("update")).toHaveAttribute("data-state", "done");
+    expect(phaseItem("valuation")).toHaveAttribute("data-state", "failed");
+    expect(screen.getByTestId("web-update-card").textContent).toContain("saved notes");
+    expect(screen.getByText(en.runRetryFrom.replace("{phase}", en.runPhaseValuation)).closest("button")).toBeEnabled();
   });
 
   it("with ?resume= on a row started over an hour ago: Retry starts over, with a new quote", async () => {

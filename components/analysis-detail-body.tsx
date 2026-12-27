@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "@/context/language-context";
 import ReportShell, { type VerdictLabels } from "@/components/report/report-shell";
+import { producedByCommand } from "@/lib/report/produced-by";
 import ReportBody from "@/components/report/report-body";
 import { MarginReliabilityCard } from "@/components/report/margin-reliability-card";
 import { ValuationChecksCard } from "@/components/report/valuation-checks-card";
@@ -199,6 +200,7 @@ function ValuationBody({
         read={read}
         verdictLabels={verdictLabels}
         placeholderRead={placeholderRead}
+        producedBy={producedByCommand(loadedAnalysis.aiModel)}
         labels={{
           recapTableTitle: t("recapTableTitle"),
           recapCurrentPrice: ready?.source === "analysis" ? t("recapPriceAtAnalysis") : t("recapCurrentPrice"),

@@ -186,8 +186,85 @@ describe("useDeepValueRun — four requests chained", () => {
 
     act(() => result.current.retry("an1"));
     await waitFor(() => expect(result.current.state).toBe("error"));
-    expect(result.current.error).toEqual({ message: "dataset no longer available", retryable: false });
+    expect(result.current.error).toEqual({ message: en.runDatasetGone, retryable: false });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new run refused at once leaves no phase in flight: nothing started, every phase waits", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: "boom" }));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.phases).toEqual({ update: "waiting", valuation: "waiting", report1: "waiting", report2: "waiting" });
+    expect(result.current.error).toEqual({ message: "boom", retryable: false });
+  });
+
+  it("a chained request refused with a 500 marks the phase it asked for failed, not in flight", async () => {
+    fetchMock.mockResolvedValueOnce(phaseOk("update", "notes")).mockResolvedValueOnce(jsonResponse(500, { error: "boom" }));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+    expect(result.current.error).toEqual({ message: "boom", retryable: true });
+  });
+
+  it("a first request that never reaches the server leaves no phase in flight", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.phases).toEqual({ update: "waiting", valuation: "waiting", report1: "waiting", report2: "waiting" });
+  });
+
+  it("a chained request lost with the row unreadable: a cut, the phase it asked for failed", async () => {
+    fetchMock.mockResolvedValueOnce(phaseOk("update", "notes")).mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+  });
+
+  it("a 409 on a chained request with the row unreadable: a cut, the phase it asked for failed", async () => {
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockResolvedValueOnce(jsonResponse(409, { error: "run still in progress" }))
+      .mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+  });
+
+  it("a dataset gone on a chained request: a final error, the phase it asked for failed", async () => {
+    fetchMock.mockResolvedValueOnce(phaseOk("update", "notes")).mockResolvedValueOnce(jsonResponse(409, { error: "dataset no longer available" }));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+    expect(result.current.error).toEqual({ message: en.runDatasetGone, retryable: false });
+  });
+
+  it("a 401 on a new run goes to the login and leaves no phase in flight", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(401, { error: "unauthorized" }));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/login"));
+    await waitFor(() => expect(result.current.state).toBe("idle"));
+
+    expect(result.current.phases).toEqual({ update: "waiting", valuation: "waiting", report1: "waiting", report2: "waiting" });
   });
 
   it("a 404 says the analysis is gone; a 401 goes to the login", async () => {
@@ -228,6 +305,340 @@ describe("useDeepValueRun — four requests chained", () => {
     expect(result.current.error).toEqual({ message: "Refused.", retryable: false });
     expect(result.current.phases.valuation).toBe("failed");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retry from a row keeps its notes and its report on screen and marks the phase the server will take", async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => {}));
+    const { result } = renderHook(() => useDeepValueRun());
+    const from = row({ runStatus: "failed", runPhase: "report2", updateNotesMd: "notes", reportMd: "# Part one" });
+
+    act(() => result.current.retry("an1", from as never, new Date("2026-11-20T10:30:00.000Z").getTime()));
+
+    expect(result.current.state).toBe("running");
+    expect(result.current.notes).toBe("notes");
+    expect(result.current.report).toBe("# Part one");
+    expect(result.current.phases).toEqual({ update: "done", valuation: "done", report1: "done", report2: "running" });
+    expect(bodies(fetchMock)).toEqual([{ analysisId: "an1" }]);
+  });
+
+  it("retry from a row started over an hour ago marks the web update: the server will start over", async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => {}));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", row({ runStatus: "failed", runPhase: "report2", updateNotesMd: "old notes", reportMd: "# Old half" }) as never, new Date("2026-11-20T11:01:00.000Z").getTime()));
+
+    expect(result.current.phases).toEqual({ update: "running", valuation: "waiting", report1: "waiting", report2: "waiting" });
+    // The server clears them on a restart: they are not shown as if they were arriving.
+    expect(result.current.notes).toBe("");
+    expect(result.current.report).toBe("");
+  });
+
+  it("a refusal with any status on a row that can be read is retryable: the server answers 400 for a database failure too", async () => {
+    const onServer = row({ runStatus: "failed", runPhase: "report1", updateNotesMd: "notes", runError: "The run stopped because of an error. Retry." });
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockResolvedValueOnce(phaseOk("valuation"))
+      .mockResolvedValueOnce(jsonResponse(400, { error: "database unreachable", analysisId: "an1" }))
+      .mockResolvedValueOnce(jsonResponse(200, onServer));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.error).toEqual({ message: "database unreachable", retryable: true });
+    expect(result.current.row).toEqual(onServer);
+    expect(result.current.phases).toEqual({ update: "done", valuation: "done", report1: "failed", report2: "waiting" });
+  });
+
+  it("a refusal on a row that is known but cannot be read is retryable all the same", async () => {
+    fetchMock.mockResolvedValueOnce(phaseOk("update", "notes")).mockResolvedValueOnce(jsonResponse(400, { error: "database unreachable" })).mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.error).toEqual({ message: "database unreachable", retryable: true });
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+  });
+
+  it("a new run refused with no row made is not retryable: there is nothing to retry", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(503, { error: "provider busy" }));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.error).toEqual({ message: "provider busy", retryable: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a refusal on a row that finished meanwhile ends done on that row, with no error", async () => {
+    const finished = row({ runStatus: "done", runPhase: null, updateNotesMd: "notes", reportMd: "# Whole" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(400, { error: "boom" })).mockResolvedValueOnce(jsonResponse(200, finished));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", row({ runStatus: "failed", runPhase: "report2" }) as never, new Date("2026-11-20T10:30:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("done"));
+
+    expect(result.current.row).toEqual(finished);
+    expect(result.current.error).toBeNull();
+    expect(result.current.phases).toEqual({ update: "done", valuation: "done", report1: "done", report2: "done" });
+  });
+
+  it("a Retry lost in flight on a row that finished meanwhile ends done, not a cut that can never be retried", async () => {
+    const finished = row({ runStatus: "done", runPhase: null, reportMd: "# Whole" });
+    fetchMock.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(jsonResponse(200, finished));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", row({ runStatus: "failed", runPhase: "report2" }) as never, new Date("2026-11-20T10:30:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("done"));
+
+    expect(result.current.row).toEqual(finished);
+  });
+
+  it("a refusal on a row the server would not take yet is a cut whose Retry waits, not an error with a live button", async () => {
+    const inFlight = row({ runStatus: "running", runPhase: "valuation", runStartedAt: new Date().toISOString() });
+    fetchMock.mockResolvedValueOnce(jsonResponse(400, { error: "boom" })).mockResolvedValueOnce(jsonResponse(200, inFlight));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", row({ runStatus: "failed", runPhase: "valuation" }) as never, new Date("2026-11-20T10:30:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.row).toEqual(inFlight);
+  });
+
+  it("a Retry that never reaches the server puts back what the row showed, its texts and its phases", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useDeepValueRun());
+    const from = row({ runStatus: "failed", runPhase: "report2", updateNotesMd: "old notes", reportMd: "# Old half" });
+
+    // Past the hour: the texts are hidden and the web update is marked, for the restart.
+    act(() => result.current.retry("an1", from as never, new Date("2026-11-20T11:01:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    expect(result.current.notes).toBe("old notes");
+    expect(result.current.report).toBe("# Old half");
+    expect(result.current.phases).toEqual({ update: "done", valuation: "done", report1: "done", report2: "failed" });
+    expect(result.current.row).toEqual(from);
+  });
+
+  it("an error the stream gives as final drops the row the Retry started from: the run has moved past it", async () => {
+    fetchMock.mockResolvedValueOnce(phaseOk("update", "notes")).mockResolvedValueOnce(sseOk([stage("valuation"), { type: "error", error: "refused", retryable: false }]));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", row({ runStatus: "failed", runPhase: "update" }) as never, new Date("2026-11-20T10:30:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.row).toBeNull();
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+  });
+
+  it("a retryable error on a row the server would not take yet is a cut whose Retry waits", async () => {
+    const inFlight = row({ runStatus: "running", runPhase: "valuation", runStartedAt: new Date().toISOString() });
+    fetchMock
+      .mockResolvedValueOnce(sseOk([stage("valuation"), { type: "error", error: "busy", retryable: true }]))
+      .mockResolvedValueOnce(jsonResponse(200, inFlight));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1"));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    expect(result.current.error).toBeNull();
+    expect(result.current.row).toEqual(inFlight);
+  });
+
+  it("a Retry refused before any phase opened, with the row unreadable, puts the row's texts back", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: "boom" })).mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    // Past the hour the texts are hidden for the restart; nothing restarted, so they come back.
+    act(() => result.current.retry("an1", row({ runStatus: "failed", runPhase: "report2", updateNotesMd: "old notes", reportMd: "# Old half" }) as never, new Date("2026-11-20T11:01:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.notes).toBe("old notes");
+    expect(result.current.report).toBe("# Old half");
+  });
+
+  it("a Retry the server refuses reads the row again: its phases, its error and what Retry will do are the server's", async () => {
+    const onServer = row({ runStatus: "failed", runPhase: "valuation", updateNotesMd: "fresh notes", runError: "busy" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(503, { error: "provider busy" })).mockResolvedValueOnce(jsonResponse(200, onServer));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", row({ runStatus: "failed", runPhase: "report1", updateNotesMd: "old notes" }) as never, new Date("2026-11-20T10:30:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.row).toEqual(onServer);
+    expect(result.current.notes).toBe("fresh notes");
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+    expect(result.current.error).toEqual({ message: "provider busy", retryable: true });
+  });
+
+  it("a refusal that names the row the server made: the run is known by its id from then on", async () => {
+    const made = row({ id: "an9", runStatus: "failed", runPhase: "update", runError: "x" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: "boom", analysisId: "an9" })).mockResolvedValueOnce(jsonResponse(200, made));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.analysisId).toBe("an9");
+    expect(result.current.row).toEqual(made);
+    expect(result.current.phases).toEqual({ update: "failed", valuation: "waiting", report1: "waiting", report2: "waiting" });
+    expect(result.current.error).toEqual({ message: "boom", retryable: true });
+  });
+
+  it("a run that moved past the row it was retried from, then stops unread, drops that row", async () => {
+    fetchMock.mockResolvedValueOnce(phaseOk("update", "notes")).mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", row({ runStatus: "failed", runPhase: "update", runError: "old error" }) as never, new Date("2026-11-20T10:30:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    expect(result.current.row).toBeNull();
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+  });
+
+  it("a Retry refused before any phase opened, with the row unreadable, keeps the row it started from", async () => {
+    const from = row({ runStatus: "failed", runPhase: "valuation" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(500, { error: "boom" })).mockRejectedValueOnce(new Error("offline"));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", from as never, new Date("2026-11-20T10:30:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.row).toEqual(from);
+    expect(result.current.phases).toEqual({ update: "done", valuation: "failed", report1: "waiting", report2: "waiting" });
+  });
+
+  it("a new run the server answers is already running takes that run up: its id, a cut whose Retry waits, no second row", async () => {
+    const first = row({ id: "an-first", runStatus: "running", runPhase: "update", runStartedAt: new Date().toISOString() });
+    fetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "this analysis is already running", analysisId: "an-first" })).mockResolvedValueOnce(jsonResponse(200, first));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    expect(result.current.analysisId).toBe("an-first");
+    expect(result.current.row).toEqual(first);
+    expect(result.current.error).toBeNull();
+    expect(result.current.tookUp).toBe(true);
+    expect(fetchMock.mock.calls[1][0]).toContain("an-first");
+    // One refused start and one read: no second run was asked for.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("a cut for any other conflict is not said to be a run taken up", async () => {
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockResolvedValueOnce(jsonResponse(409, { error: "run still in progress" }))
+      .mockResolvedValueOnce(jsonResponse(200, row({ runStatus: "running", runPhase: "valuation", runStartedAt: new Date().toISOString() })));
+    const { result } = renderHook(() => useDeepValueRun());
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+    expect(result.current.tookUp).toBe(false);
+  });
+
+  it("a row read again whose answer comes after the panel was reset changes nothing", async () => {
+    let answer: (r: unknown) => void = () => {};
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { result } = renderHook(() => useDeepValueRun());
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    let reading: Promise<void> = Promise.resolve();
+    act(() => {
+      reading = result.current.reread();
+    });
+    act(() => result.current.reset());
+    await act(async () => {
+      answer(jsonResponse(200, row({ runStatus: "failed", runPhase: "report1", updateNotesMd: "old notes", reportMd: "# Old" })));
+      await reading;
+    });
+
+    expect(result.current.state).toBe("idle");
+    expect(result.current.row).toBeNull();
+    expect(result.current.notes).toBe("");
+    expect(result.current.report).toBe("");
+  });
+
+  it("says when a run stopped with its row unread, and reads it again on request: the phases and what Retry will do become the server's", async () => {
+    const onServer = row({ runStatus: "failed", runPhase: "report1", updateNotesMd: "notes" });
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(jsonResponse(200, onServer));
+    const { result } = renderHook(() => useDeepValueRun());
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+    expect(result.current.rowUnread).toBe(true);
+    expect(result.current.row).toBeNull();
+
+    await act(() => result.current.reread());
+
+    expect(result.current.rowUnread).toBe(false);
+    expect(result.current.row).toEqual(onServer);
+    expect(result.current.phases).toEqual({ update: "done", valuation: "done", report1: "failed", report2: "waiting" });
+    expect(result.current.state).toBe("cut");
+  });
+
+  it("a row read again that finished meanwhile ends the run done; one still unreadable changes nothing", async () => {
+    const finished = row({ runStatus: "done", runPhase: null, reportMd: "# Whole" });
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(jsonResponse(200, finished));
+    const { result } = renderHook(() => useDeepValueRun());
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("cut"));
+
+    await act(() => result.current.reread());
+    expect(result.current.state).toBe("cut");
+    expect(result.current.rowUnread).toBe(true);
+
+    await act(() => result.current.reread());
+    expect(result.current.state).toBe("done");
+    expect(result.current.row).toEqual(finished);
+    expect(result.current.rowUnread).toBe(false);
+  });
+
+  it("a row read again that the server would not take yet turns an error into a cut whose Retry waits", async () => {
+    const inFlight = row({ runStatus: "running", runPhase: "valuation", runStartedAt: new Date().toISOString() });
+    fetchMock
+      .mockResolvedValueOnce(phaseOk("update", "notes"))
+      .mockResolvedValueOnce(jsonResponse(500, { error: "boom" }))
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(jsonResponse(200, inFlight));
+    const { result } = renderHook(() => useDeepValueRun());
+    act(() => result.current.start(BODY));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+    expect(result.current.rowUnread).toBe(true);
+
+    await act(() => result.current.reread());
+
+    expect(result.current.state).toBe("cut");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("a dataset gone on a Retry past the hour puts back what the row showed and drops nothing it did not move past", async () => {
+    const from = row({ runStatus: "failed", runPhase: "report2", updateNotesMd: "old notes", reportMd: "# Old half" });
+    fetchMock.mockResolvedValueOnce(jsonResponse(409, { error: "dataset no longer available" }));
+    const { result } = renderHook(() => useDeepValueRun());
+
+    act(() => result.current.retry("an1", from as never, new Date("2026-11-20T11:01:00.000Z").getTime()));
+    await waitFor(() => expect(result.current.state).toBe("error"));
+
+    expect(result.current.notes).toBe("old notes");
+    expect(result.current.report).toBe("# Old half");
+    expect(result.current.phases).toEqual({ update: "done", valuation: "done", report1: "done", report2: "failed" });
+    expect(result.current.row).toEqual(from);
   });
 
   it("retry sends only the row, and goes on from the phase the server announces", async () => {

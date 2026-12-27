@@ -161,7 +161,7 @@ L'indirizzo non compare in nessun log, errore, prompt o risposta dello strumento
 
 `cli.ts scarica` (`scripts/deep-value/commands.ts`, scritto dalla 10) prende le stesse intestazioni: segue i rinvii uno alla volta con `redirect: "manual"`, al più 5, e chiama `documentRequestHeaders` a ogni passo (con i rinvii seguiti da `fetch` il contatto arriverebbe anche al sito d'arrivo); oltre 5 rinvii, o con un rinvio senza `Location`, esce con 1 come per uno stato fuori da 2xx. I suoi limiti (80 MB, 60 s in tutto) e il registro restano quelli della 10.
 
-`tsx` non carica i file d'ambiente e `useTarget` senza `--produzione` non li legge (10 § 4.2). Prima della prima richiesta `scarica` chiama quindi `loadDocumentContact(envDir)`, che nasce in `scripts/deep-value/target.ts` accanto a `loadEnvFiles`; `envDir` è un argomento facoltativo di `scarica`, di default la radice del repo:
+`tsx` non carica i file d'ambiente e `useTarget` senza `--produzione` non li legge (`scripts/deep-value/target.ts`; `doc/guide/collaudo.md` § 6). Prima della prima richiesta `scarica` chiama quindi `loadDocumentContact(envDir)`, che nasce in `scripts/deep-value/target.ts` accanto a `loadEnvFiles`; `envDir` è un argomento facoltativo di `scarica`, di default la radice del repo:
 
 ```ts
 /** `tsx` loads no env file: this takes DOCUMENT_CONTACT_EMAIL from it, and nothing else, so the

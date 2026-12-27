@@ -11,7 +11,7 @@ Una strategia messa in vigore e poi dimenticata non è un consulente che segue. 
 2. **Niente confronta due analisi dello stesso titolo per dire «il valore è sceso»**: `computeEvolution` (`lib/report/evolution.ts:47`) dà lo scarto fra due valori base e lo mostra `/analyses`; nessuno ne trae un avviso.
 3. **Dopo la 23c esiste una strategia** (`Strategy`: limiti e pesi) e niente la confronta col portafoglio di oggi.
 4. **Il prossimo passo** (23b, 23c) si ferma ad «applica»: non sa che cosa fare dopo.
-5. **Il comando finisce con «Aperta su `/analyses/<id>`»** (spec 10, § 4.4 punto 3): non dice il passo seguente (D-268).
+5. **Il comando finisce con «Aperta su `/analyses/<id>`»** (`.claude/commands/deep-value.md` § 3): non dice il passo seguente (D-268).
 
 ## 2. Obiettivo e criteri
 
@@ -165,7 +165,7 @@ Un titolo in `inFlight` (23b § 4.5) non entra in `resume_run`, in `redo_analysi
 
 ### 4.4 Il comando (`scripts/deep-value/`, `.claude/commands/deep-value.md`)
 
-`scripts/deep-value/commands.ts` guadagna `prossimoPasso({ target, workDir }, tickers: string[]): Promise<{ righe: string[] }>`, che legge `<workDir>/<T>/run.json` di ogni titolo (`{ id, userId, runStartedAt }`, spec 10 § 4.2). Un titolo senza `run.json` si salta; se non ce n'è nessuno, `righe` è vuoto. L'utente è quello del primo `run.json` trovato. Con `target.kind === "produzione"` chiama `loadAdvisorState(userId)` e rende `describeNextStep(nextStep(state), "it")` (la frase e, se c'è, la riga da incollare); altrimenti una riga «Aperta su `/analyses/<id>`» per titolo. `cli.ts`: il comando `prossimo-passo <T…>`. Nel testo del comando (§ 4.4 punto 3 della spec 10) l'ultima riga del resoconto diventa l'uscita di `prossimo-passo`, a cui si passano solo i titoli la cui analisi è finita in questa corsa; se nessuna è finita non si chiama.
+`scripts/deep-value/commands.ts` guadagna `prossimoPasso({ target, workDir }, tickers: string[]): Promise<{ righe: string[] }>`, che legge `<workDir>/<T>/run.json` di ogni titolo (`{ id, userId, runStartedAt }`: l'analisi a cui appartengono i file del titolo, C-35). Un titolo senza `run.json` si salta; se non ce n'è nessuno, `righe` è vuoto. L'utente è quello del primo `run.json` trovato. Con `target.kind === "produzione"` chiama `loadAdvisorState(userId)` e rende `describeNextStep(nextStep(state), "it")` (la frase e, se c'è, la riga da incollare); altrimenti una riga «Aperta su `/analyses/<id>`» per titolo. `cli.ts`: il comando `prossimo-passo <T…>`. Nel testo del comando (`.claude/commands/deep-value.md` § 3) l'ultima riga del resoconto diventa l'uscita di `prossimo-passo`, a cui si passano solo i titoli la cui analisi è finita in questa corsa; se nessuna è finita non si chiama.
 
 ### 4.5 A schermo
 

@@ -13,6 +13,7 @@ import { APP_TO_AI_LANGUAGE } from "@/lib/i18n/translations";
 import { AiSettingsControl } from "@/components/ai-settings-control";
 import { fetchAiSettings } from "@/lib/ai-settings-client";
 import { DEFAULT_AI_SETTINGS, type AiSettings } from "@/types/ai-settings";
+import { advisorContextCounts } from "@/lib/advisor-context-counts";
 
 type ChatMessage = { id: string; role: "user" | "assistant"; content: string };
 type AdvisorSession = { id: string; title: string; createdAt: string; updatedAt: string };
@@ -297,13 +298,8 @@ export default function AdvisorClient() {
       fetch("/api/analyses").then((r) => r.json()),
     ])
       .then(([positions, analyses]) => {
-        setContextCounts({
-          // Open lots only — the same set the Advisor's prompt receives.
-          positions: Array.isArray(positions)
-            ? positions.filter((p: { closedAt?: string | null }) => p.closedAt == null).length
-            : 0,
-          analyses: Array.isArray(analyses) ? analyses.length : 0,
-        });
+        // Open lots and finished analyses only — the same sets the Advisor's prompt receives.
+        setContextCounts(advisorContextCounts(positions, analyses));
       })
       .catch(() => {});
   // eslint-disable-next-line react-hooks/exhaustive-deps

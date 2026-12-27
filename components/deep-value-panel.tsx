@@ -37,11 +37,13 @@ import { MarginReliabilityCard } from "@/components/report/margin-reliability-ca
 import { ValuationChecksCard } from "@/components/report/valuation-checks-card";
 import type { DeepValueRunInputs } from "@/lib/report/deep-value-run";
 import { readValuation } from "@/lib/report/valuation-read";
-import { canRetry, isDone, RUN_RETRY_AFTER_MS } from "@/lib/report/run-status";
+import { canRetry, isDone, RUN_RESUME_WINDOW_MS, RUN_RETRY_AFTER_MS } from "@/lib/report/run-status";
 import { DEEP_VALUE_PHASES, type DeepValuePhase } from "@/types/ai-run";
 import type { SavedAnalysis } from "@/types/analysis";
 import { useDeepValueRun, DEEP_VALUE_PHASE_TYPICAL_SECONDS, type DeepValuePhaseState, type SampleProgress } from "@/components/use-deep-value-run";
-import { DEEP_VALUE_PHASE_LABEL, retryPlanText } from "@/components/analysis-run-status";
+import { DEEP_VALUE_PHASE_LABEL, ResumeWithCommand, commandRunHeadline, commandRunResumable, retryPlanText } from "@/components/analysis-run-status";
+import { producedByCommand } from "@/lib/report/produced-by";
+import { watchResumeEnds } from "@/components/use-run-clock";
 
 type Props = {
   ticker: string | null;
@@ -70,7 +72,11 @@ function resultOfRow(row: SavedAnalysis): ParsedAnalystResult | null {
   return readSavedResult(row.resultJson) ?? parseDeepValueJson(row.reportMd);
 }
 
-// The mark of each phase state in the list; the running one shows its seconds instead.
+/** How long after a run stopped with its row unread the panel tries the row again. */
+const ROW_REREAD_AFTER_MS = 5000;
+
+// The mark of each phase state in the list; the running one of a run of the app shows its
+// seconds beside it.
 const PHASE_MARK: Record<DeepValuePhaseState, string> = { waiting: "○", running: "●", done: "✓", failed: "✕" };
 const PHASE_TEXT: Record<DeepValuePhaseState, string> = {
   waiting: "text-slate-500",
@@ -169,11 +175,16 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resumeId, session, ticker]);
 
-  // What the screen shows: the run once a click started one, else the ?resume= row.
-  const fromResume = run.state === "idle" && resumeRow != null;
+  // What the screen shows: the run once a click started one, else the row the screen held
+  // before it (the ?resume= row, or the one the last run stopped on: handleGenerate keeps
+  // it). A new run that ended with no row known (refused, or lost before its first event)
+  // leaves that row on screen, its Retry still one click away, with the refusal above it.
+  const newRunRefused = run.state === "error" && run.analysisId == null && resumeRow != null;
+  const fromResume = (run.state === "idle" || newRunRefused) && resumeRow != null;
   const view = fromResume ? (isDone(resumeRow) ? "done" : "cut") : run.state;
   const row = fromResume ? resumeRow : run.row;
-  const analysisId = run.analysisId ?? resumeRow?.id ?? null;
+  // The id of the row on screen: the row gone back to, never a newer run's under it.
+  const analysisId = fromResume ? resumeRow.id : (run.analysisId ?? resumeRow?.id ?? null);
   const notes = fromResume ? (resumeRow.updateNotesMd ?? "") : run.notes;
   const report = fromResume ? resumeRow.reportMd : run.report;
   const isStreaming = view === "running";
@@ -191,6 +202,36 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [isStreaming, view, retryReady]);
+  // A stopped row reads differently once the hour it can be resumed in is over (what Retry
+  // will do, how a run of the command is drawn and which command it names), in the cut box
+  // and in the error box alike: the clock is read again when that hour ends, so a panel left
+  // open says so without a reload (use-run-clock.ts, shared with the status lines).
+  const resumeEndsAt = (view === "cut" || view === "error") && row?.createdAt ? new Date(row.createdAt).getTime() + RUN_RESUME_WINDOW_MS : null;
+  useEffect(() => {
+    if (resumeEndsAt == null || !Number.isFinite(resumeEndsAt)) return;
+    return watchResumeEnds([resumeEndsAt], () => setNow(Date.now()));
+  }, [resumeEndsAt]);
+  // A run that stopped with its row unread (no connection, usually) is read again some
+  // seconds later, when the connection is back and when the tab comes back: until then the
+  // screen guesses what Retry will do and whether the server would take it.
+  const rereadRow = run.reread;
+  const rowUnread = run.rowUnread && (view === "cut" || view === "error");
+  useEffect(() => {
+    if (!rowUnread) return;
+    const read = () => void rereadRow();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") read();
+    };
+    const later = setTimeout(read, ROW_REREAD_AFTER_MS);
+    window.addEventListener("online", read);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearTimeout(later);
+      window.removeEventListener("online", read);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowUnread]);
   const retryInSeconds =
     row?.runStartedAt != null ? Math.max(0, Math.ceil((new Date(row.runStartedAt).getTime() + RUN_RETRY_AFTER_MS - now) / 1000)) : 0;
   // What Retry will do, said on its button (resume from a phase, or start over).
@@ -205,6 +246,10 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
     }
     setRunInputs({ ticker, companyName: companyName ?? ticker, currentPrice: currentPrice ?? null, currency: currency ?? null, dataset, language });
     setWatchlistStatus("idle");
+    // The row on screen now (the one the last run or Retry read, not the one ?resume= first
+    // read) is what the screen goes back to if this run is refused before a row is made; with
+    // none on screen (it could not be read) there is nothing to go back to.
+    setResumeRow(row);
     run.start({
       ticker,
       language,
@@ -223,7 +268,9 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
       return;
     }
     setWatchlistStatus("idle");
-    run.retry(analysisId);
+    // The retry runs on the dataset the row names: one a refused new run left here is dropped.
+    if (runInputs?.dataset && row != null && row.datasetId !== runInputs.dataset.id) setRunInputs({ ...runInputs, dataset: null });
+    run.retry(analysisId, row);
   }
 
   /** Back to a fresh panel: a new run on the dataset the page has now. */
@@ -270,10 +317,18 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
     day: "numeric",
   });
   const showPhases = view === "running" || view === "cut" || (view === "error" && analysisId != null);
-  const phaseStates = fromResume && row ? phasesOfResumeRow(row) : run.phases;
+  // A run of the command inside the hour it can be resumed in may still be at work: the panel
+  // draws it as in progress, as its status line does, not as a failure.
+  const commandMaybeAlive = fromResume && row != null && now > 0 && producedByCommand(row.aiModel) != null && commandRunResumable(row, now);
+  const phaseStates = fromResume && row ? phasesOfResumeRow(row, commandMaybeAlive) : run.phases;
+  // Any ?resume= row of the command, within the hour and past it: its phases carry no time.
+  const commandRow = fromResume && row != null && producedByCommand(row.aiModel) != null;
   const elapsed = runningPhase && phaseStartMs > 0 && now >= phaseStartMs ? Math.floor((now - phaseStartMs) / 1000) : 0;
   const sampleProgress = sampleProgressText(run.samples, t("valuationSampleProgress"));
   const cutHasDataset = row?.datasetId != null || row == null;
+  // The dataset the page holds describes the row on screen only when it is the row's own: a
+  // new run refused over a ?resume= row leaves the page's dataset in the inputs.
+  const shownDataset = runInputs?.dataset && row != null && row.datasetId !== runInputs.dataset.id ? null : (runInputs?.dataset ?? null);
 
   return (
     <div className="card space-y-4 print:border-0 print:bg-transparent print:p-0 print:shadow-none">
@@ -332,7 +387,9 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
         </p>
       )}
 
-      {/* The four phases: done, running (with its seconds), waiting with their usual minutes. */}
+      {/* The four phases: done, running (with its seconds), waiting with their usual minutes.
+          A ?resume= row of the command has neither, within the hour and past it: the app has
+          no clock on its agents, and the usual minutes are those of the app's own calls. */}
       {showPhases && (
         <ol className="grid gap-1.5 sm:grid-cols-2 print:hidden" data-testid="deep-value-phases">
           {DEEP_VALUE_PHASES.map((phase: DeepValuePhase) => {
@@ -344,12 +401,19 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
                 </span>
                 <span>{t(DEEP_VALUE_PHASE_LABEL[phase])}</span>
                 <span className="font-mono text-xs text-muted">
-                  {state === "running" ? `${elapsed} s${sampleProgress}` : state === "waiting" ? t("runPhaseTypical").replace("{minutes}", String(Math.round(DEEP_VALUE_PHASE_TYPICAL_SECONDS[phase] / 60))) : ""}
+                  {commandRow ? "" : state === "running" ? `${elapsed} s${sampleProgress}` : state === "waiting" ? t("runPhaseTypical").replace("{minutes}", String(Math.round(DEEP_VALUE_PHASE_TYPICAL_SECONDS[phase] / 60))) : ""}
                 </span>
               </li>
             );
           })}
         </ol>
+      )}
+
+      {/* A new run refused while a ?resume= row is on screen: the refusal, above the row. */}
+      {newRunRefused && run.error && (
+        <p role="alert" className="rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-400 print:hidden" data-testid="deep-value-refused">
+          {run.error.message}
+        </p>
       )}
 
       {/* Error */}
@@ -373,12 +437,23 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
           Retry resumes it once the server would accept it (330 s from the request's start;
           at once when no request was in flight). */}
       {view === "cut" && (
-        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-amber-500/10 px-3 py-2 print:hidden" data-testid="deep-value-cut">
+        <div
+          className={`flex flex-wrap items-center gap-3 rounded-lg px-3 py-2 print:hidden ${commandMaybeAlive ? "bg-slate-800/40" : "bg-amber-500/10"}`}
+          data-testid="deep-value-cut"
+          data-tone={commandMaybeAlive ? "progress" : "warning"}
+        >
           <div className="space-y-1">
-            <p className="text-sm text-amber-300">{t("deepValueCut")}</p>
+            {/* A run of the command may still be at work between two of its phases: the row
+                cannot tell, so it is not called interrupted (as the status line). */}
+            <p className={`text-sm ${commandMaybeAlive ? "text-slate-300" : "text-amber-300"}`}>
+              {(row && now > 0 ? commandRunHeadline(t, globalLanguage, row, now) : null) ?? t(run.tookUp ? "deepValueAlreadyRunning" : "deepValueCut")}
+            </p>
             {row?.runError && <p className="text-xs text-amber-200/80">{row.runError}</p>}
           </div>
-          {cutHasDataset && analysisId ? (
+          {producedByCommand(row?.aiModel) != null && row ? (
+            // A run of the /deep-value command is resumed there: Retry here would pay for it.
+            <ResumeWithCommand ticker={row.ticker} resumable={now > 0 && commandRunResumable(row, now)} className="text-sm text-slate-300" />
+          ) : cutHasDataset && analysisId ? (
             <button onClick={handleRetry} disabled={!retryReady} className="tap rounded-lg border border-violet-600 px-4 py-2 text-sm text-violet-200 transition hover:bg-violet-900/30 disabled:cursor-not-allowed disabled:opacity-50">
               {retryReady ? retryLabel : t("deepValueRetryIn").replace("{s}", String(retryInSeconds))}
             </button>
@@ -391,7 +466,7 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
       )}
 
       {/* The web update's notes, once that phase has written them. */}
-      {notes && (view !== "running" || runningPhase !== "update") && <WebUpdateCard notesMd={notes} datasetMeta={runInputs?.dataset?.extract.meta} />}
+      {notes && (view !== "running" || runningPhase !== "update") && <WebUpdateCard notesMd={notes} datasetMeta={shownDataset?.extract.meta} />}
       {notes && view === "running" && runningPhase === "update" && (
         <div className="print-report rounded-xl border border-slate-700/60 bg-slate-900/50 p-5">
           <span className="mb-2 inline-block h-3 w-1.5 animate-pulse bg-violet-400" />
@@ -445,10 +520,10 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
       {/* Deterministic checks card — every run with a complete block and a stored price.
           Recomputes the model's own declared bridge from the extract this run used (not the
           live input, which may have been edited since), at the price the run was valued at. */}
-      {view === "done" && hasFullTriple(result) && runPrice != null && runInputs?.dataset && (
+      {view === "done" && hasFullTriple(result) && runPrice != null && shownDataset && (
         <ValuationChecksCard
           result={result}
-          extract={runInputs.dataset.extract}
+          extract={shownDataset.extract}
           mosPercent={row?.mosPercent ?? 0}
           currentPrice={runPrice}
           // An unknown quote currency stays unknown: assuming the report's would compare
@@ -527,10 +602,11 @@ export default function DeepValuePanel({ ticker, companyName, currentPrice, curr
   );
 }
 
-/** The phases of a ?resume= row: those before its phase done, its phase failed. */
-function phasesOfResumeRow(row: SavedAnalysis): Record<DeepValuePhase, DeepValuePhaseState> {
+/** The phases of a ?resume= row: those before its phase done, its phase failed, or running
+ *  when the row is a run of the command that may still be at work. */
+function phasesOfResumeRow(row: SavedAnalysis, maybeAlive: boolean): Record<DeepValuePhase, DeepValuePhaseState> {
   const at = typeof row.runPhase === "string" ? DEEP_VALUE_PHASES.indexOf(row.runPhase as DeepValuePhase) : -1;
   return Object.fromEntries(
-    DEEP_VALUE_PHASES.map((p, i) => [p, isDone(row) || i < at ? "done" : i === at ? "failed" : "waiting"])
+    DEEP_VALUE_PHASES.map((p, i) => [p, isDone(row) || i < at ? "done" : i === at ? (maybeAlive ? "running" : "failed") : "waiting"])
   ) as Record<DeepValuePhase, DeepValuePhaseState>;
 }
